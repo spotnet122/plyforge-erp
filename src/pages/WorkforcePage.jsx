@@ -1,0 +1,518 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Users,
+  CheckCircle2,
+  HandCoins,
+  Wallet,
+  Plus,
+  Printer,
+  Calendar,
+} from 'lucide-react';
+import { factoryStore } from '../services/factoryStore';
+import { currentMonthISO, fmtINR, todayISO } from '../utils/plywoodMath';
+
+export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast }) {
+  const [subTab, setSubTab] = useState('haziri');
+  const [attDate, setAttDate] = useState(todayISO());
+  const [payFilter, setPayFilter] = useState('ALL');
+  const [payMonth, setPayMonth] = useState(currentMonthISO());
+
+  const [showAddEmp, setShowAddEmp] = useState(false);
+  const [newEmp, setNewEmp] = useState({
+    name: '',
+    phone: '',
+    role: 'Press Operator',
+    department: 'Pressing',
+    payType: 'DAILY',
+    basePay: '600',
+    otRatePerHr: '75',
+  });
+
+  const [advForm, setAdvForm] = useState({
+    empId: data.employees[0]?.id || '',
+    amount: '',
+    mode: 'Cash',
+    date: todayISO(),
+    note: 'Weekly Kharchi / Advance',
+  });
+
+  const [settleModal, setSettleModal] = useState(null);
+  const [settleForm, setSettleForm] = useState({
+    periodLabel: `Month (${currentMonthISO()})`,
+    daysWorked: '26',
+    otHours: '0',
+    grossEarned: '0',
+    advanceDeducted: '0',
+    mode: 'Cash',
+  });
+
+  const employees = useMemo(() => {
+    return data.employees.filter((e) => payFilter === 'ALL' || e.payType === payFilter);
+  }, [data.employees, payFilter]);
+
+  const getMonthAttendanceSummary = (emp) => {
+    let days = 0;
+    let otHours = 0;
+    Object.entries(data.attendance || {}).forEach(([key, rec]) => {
+      const [id, d] = key.split('__');
+      if (id === emp.id && d?.startsWith(payMonth)) {
+        if (rec.status === 'P') days += 1;
+        else if (rec.status === 'HD') days += 0.5;
+        otHours += Number(rec.otHours || 0);
+      }
+    });
+    return { days, otHours };
+  };
+
+  const handleMarkAllPresent = () => {
+    employees.forEach((emp) => {
+      const existing = data.attendance?.[`${emp.id}__${attDate}`];
+      factoryStore.setAttendance({
+        empId: emp.id,
+        date: attDate,
+        status: 'P',
+        otHours: existing?.otHours || 0,
+      });
+    });
+    showToast(`Marked ${employees.length} workers Present for ${attDate}`);
+  };
+
+  const handleGiveAdvance = (e) => {
+    e.preventDefault();
+    if (!advForm.empId || Number(advForm.amount) <= 0) return;
+    factoryStore.recordAdvance(advForm);
+    const emp = data.employees.find((x) => x.id === advForm.empId);
+    showToast(`Recorded ${fmtINR(advForm.amount)} Kharchi Advance for ${emp?.name}`);
+    setAdvForm({ ...advForm, amount: '' });
+  };
+
+  const openSettleModal = (emp) => {
+    const marked = getMonthAttendanceSummary(emp);
+    const defaultDays = emp.payType === 'MONTHLY' ? Math.max(26, marked.days || 26) : Math.max(6, marked.days || 6);
+    const defaultOt = marked.otHours || 0;
+    const baseEarned =
+      emp.payType === 'MONTHLY'
+        ? Math.round((Number(emp.basePay) / 30) * defaultDays)
+        : Math.round(Number(emp.basePay) * defaultDays);
+    const otEarned = Math.round(defaultOt * Number(emp.otRatePerHr || 0));
+    const gross = baseEarned + otEarned;
+    const deduct = Math.min(Number(emp.advanceBalance || 0), gross);
+
+    setSettleModal(emp);
+    setSettleForm({
+      periodLabel: emp.payType === 'DAILY' ? `Weekly Payout (${attDate})` : `Monthly Salary (${payMonth})`,
+      daysWorked: String(defaultDays),
+      otHours: String(defaultOt),
+      grossEarned: String(gross),
+      advanceDeducted: String(deduct),
+      mode: emp.payType === 'MONTHLY' ? 'Bank / UPI' : 'Cash',
+    });
+  };
+
+  const recalcGrossFromDays = (emp, daysStr, otStr) => {
+    const d = Math.max(0, Number(daysStr || 0));
+    const ot = Math.max(0, Number(otStr || 0));
+    const base = emp.payType === 'MONTHLY' ? (Number(emp.basePay) / 30) * d : Number(emp.basePay) * d;
+    return String(Math.round(base + ot * Number(emp.otRatePerHr || 0)));
+  };
+
+  const handleConfirmSettlement = (e) => {
+    e.preventDefault();
+    if (!settleModal) return;
+    const payout = factoryStore.settlePayroll({
+      empId: settleModal.id,
+      periodLabel: settleForm.periodLabel,
+      daysWorked: Number(settleForm.daysWorked),
+      otHours: Number(settleForm.otHours),
+      grossEarned: Number(settleForm.grossEarned),
+      advanceDeducted: Number(settleForm.advanceDeducted),
+      mode: settleForm.mode,
+    });
+    showToast(`Settled ${settleModal.name} — Net: ${fmtINR(payout.netPaid)}`);
+    setSettleModal(null);
+    if (payout) onPreviewPayslip(payout);
+  };
+
+  const handleAddWorker = (e) => {
+    e.preventDefault();
+    if (!newEmp.name.trim()) return;
+    factoryStore.addEmployee(newEmp);
+    showToast(`Added "${newEmp.name}" (${newEmp.payType})`);
+    setShowAddEmp(false);
+    setNewEmp({ name: '', phone: '', role: 'Press Operator', department: 'Pressing', payType: 'DAILY', basePay: '600', otRatePerHr: '75' });
+  };
+
+  const totalPendingAdv = data.employees.reduce((a, e) => a + Number(e.advanceBalance || 0), 0);
+
+  return (
+    <div className="space-y-3.5 animate-enter">
+      {/* Header + Add Staff + Full-Fit SubTabs */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="p-2 rounded-xl bg-cyan-100 text-cyan-700 shrink-0"><Users className="w-4 h-4" /></span>
+            <div className="min-w-0">
+              <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Workforce &amp; Payroll</h2>
+              <p className={`text-[11px] truncate ${theme.textMuted}`}>Daily Haziri, Kharchi Advances &amp; Monthly Salaries</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowAddEmp(true)}
+            className="sm:hidden px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-extrabold flex items-center gap-1 shadow whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" /> Add Staff
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+          <div className="grid grid-cols-3 sm:flex items-center gap-1 p-1 rounded-xl bg-cyan-950/10 border border-cyan-500/20 w-full sm:w-auto">
+            {[
+              { id: 'haziri', label: 'Haziri' },
+              { id: 'advance', label: `Kharchi (${fmtINR(totalPendingAdv)})` },
+              { id: 'payroll', label: 'Salary Slips' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                className={`px-2 sm:px-3 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-extrabold text-center whitespace-nowrap truncate cursor-pointer ${
+                  subTab === t.id ? 'bg-cyan-600 text-white shadow' : `${theme.textSoft}`
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowAddEmp(true)}
+            className="hidden sm:flex px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-extrabold items-center gap-1 shadow whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" /> Add Staff
+          </button>
+        </div>
+      </div>
+
+      {/* Consolidated Compact Control Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+          {[
+            { id: 'ALL', label: `All (${data.employees.length})` },
+            { id: 'DAILY', label: `Daily (${data.employees.filter((e) => e.payType === 'DAILY').length})` },
+            { id: 'MONTHLY', label: `Monthly (${data.employees.filter((e) => e.payType === 'MONTHLY').length})` },
+          ].map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setPayFilter(f.id)}
+              className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                payFilter === f.id ? 'bg-cyan-600 text-white' : `${theme.cardBg} ${theme.textSoft}`
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        {subTab === 'haziri' && (
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1 text-xs">
+              <Calendar className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
+              <input type="date" value={attDate} onChange={(e) => setAttDate(e.target.value)} className={`px-2 py-1 rounded-lg font-mono text-[11px] ${theme.inputBg}`} />
+            </div>
+            <button
+              type="button"
+              onClick={handleMarkAllPresent}
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" /> Mark All P
+            </button>
+          </div>
+        )}
+
+        {subTab === 'payroll' && (
+          <div className="flex items-center gap-2 text-xs shrink-0">
+            <span className={`text-[11px] font-bold ${theme.textSoft}`}>Month:</span>
+            <input type="month" value={payMonth} onChange={(e) => setPayMonth(e.target.value)} className={`px-2 py-1 rounded-lg font-mono text-[11px] ${theme.inputBg}`} />
+          </div>
+        )}
+      </div>
+
+      {/* TAB 1: DAILY HAZIRI */}
+      {subTab === 'haziri' && (
+        <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[600px] text-left text-xs">
+              <thead className={theme.tableHead}>
+                <tr>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Worker / Staff</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Type &amp; Rate</th>
+                  <th className="px-3 py-2.5 text-center whitespace-nowrap">Haziri ({attDate})</th>
+                  <th className="px-3 py-2.5 text-center whitespace-nowrap">OT Hrs</th>
+                  <th className="px-3 py-2.5 text-right whitespace-nowrap">Kharchi Due</th>
+                </tr>
+              </thead>
+              <tbody className={`divide-y ${theme.divideCls}`}>
+                {employees.map((emp) => {
+                  const rec = data.attendance?.[`${emp.id}__${attDate}`] || { status: '', otHours: 0 };
+                  return (
+                    <tr key={emp.id} className={theme.tableRowHover}>
+                      <td className="px-3 py-2.5">
+                        <div className={`font-extrabold ${theme.textMain}`}>{emp.name}</div>
+                        <div className={`text-[10px] ${theme.textMuted}`}>{emp.role} • {emp.department}</div>
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-black ${
+                          emp.payType === 'DAILY' ? 'bg-amber-100 text-amber-900' : 'bg-indigo-100 text-indigo-800'
+                        }`}>
+                          {emp.payType}
+                        </span>
+                        <span className={`ml-1.5 font-mono text-[11px] font-bold ${theme.textSoft}`}>
+                          {fmtINR(emp.basePay)}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                        <div className="inline-flex gap-1">
+                          {[
+                            { code: 'P', label: 'P', active: 'bg-emerald-600 text-white shadow' },
+                            { code: 'HD', label: 'Half', active: 'bg-amber-500 text-zinc-950 shadow' },
+                            { code: 'A', label: 'A', active: 'bg-rose-600 text-white shadow' },
+                          ].map((btn) => (
+                            <button
+                              key={btn.code}
+                              type="button"
+                              onClick={() => factoryStore.setAttendance({ empId: emp.id, date: attDate, status: btn.code, otHours: rec.otHours })}
+                              className={`px-2 py-1 rounded-lg text-[10px] font-black cursor-pointer ${
+                                rec.status === btn.code ? btn.active : `${theme.subtleBg} ${theme.textSoft}`
+                              }`}
+                            >
+                              {btn.label}
+                            </button>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        <input
+                          type="number"
+                          min="0"
+                          max="12"
+                          step="0.5"
+                          value={rec.otHours || 0}
+                          onChange={(e) => factoryStore.setAttendance({ empId: emp.id, date: attDate, status: rec.status || 'P', otHours: e.target.value })}
+                          className={`w-14 px-2 py-1 rounded-lg text-center font-mono font-bold ${theme.inputBg}`}
+                        />
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono font-black text-rose-600 whitespace-nowrap">
+                        {fmtINR(emp.advanceBalance)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: KHARCHI ADVANCE */}
+      {subTab === 'advance' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <form onSubmit={handleGiveAdvance} className={`lg:col-span-4 ${theme.cardBg} rounded-2xl p-4 space-y-2.5 border-t-4 border-t-rose-500 text-xs`}>
+            <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
+              <HandCoins className="w-4 h-4 text-rose-500" /> Record Kharchi Advance
+            </h3>
+            <select value={advForm.empId} onChange={(e) => setAdvForm({ ...advForm, empId: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl font-bold ${theme.inputBg}`}>
+              {data.employees.map((e) => (
+                <option key={e.id} value={e.id}>{e.name} (Due: {fmtINR(e.advanceBalance)})</option>
+              ))}
+            </select>
+            <div className="grid grid-cols-2 gap-2">
+              <input type="number" min="1" placeholder="Amount ₹" value={advForm.amount} onChange={(e) => setAdvForm({ ...advForm, amount: e.target.value })} className={`px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} required />
+              <select value={advForm.mode} onChange={(e) => setAdvForm({ ...advForm, mode: e.target.value })} className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}>
+                <option>Cash</option>
+                <option>UPI</option>
+                <option>Bank</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input type="date" value={advForm.date} onChange={(e) => setAdvForm({ ...advForm, date: e.target.value })} className={`px-2.5 py-1.5 rounded-xl ${theme.inputBg}`} />
+              <input type="text" placeholder="Note" value={advForm.note} onChange={(e) => setAdvForm({ ...advForm, note: e.target.value })} className={`px-2.5 py-1.5 rounded-xl ${theme.inputBg}`} />
+            </div>
+            <button type="submit" className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black uppercase cursor-pointer">
+              Give Kharchi
+            </button>
+          </form>
+
+          <div className={`lg:col-span-8 ${theme.cardBg} rounded-2xl overflow-hidden`}>
+            <div className="px-4 py-2.5 border-b border-stone-200/70 flex justify-between items-center text-xs">
+              <h3 className={`font-black ${theme.textMain}`}>Advance Ledger</h3>
+              <span className="font-mono font-black text-rose-600">Pending: {fmtINR(totalPendingAdv)}</span>
+            </div>
+            <div className={`divide-y ${theme.divideCls}`}>
+              {data.advances.map((adv) => (
+                <div key={adv.id} className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${theme.tableRowHover}`}>
+                  <div className="min-w-0">
+                    <div className={`font-extrabold truncate ${theme.textMain}`}>{adv.empName}</div>
+                    <div className={`text-[10px] truncate ${theme.textMuted}`}>{adv.date} • {adv.mode} • {adv.note}</div>
+                  </div>
+                  <span className="font-mono font-black text-rose-600 bg-rose-100 px-2 py-0.5 rounded-lg shrink-0 whitespace-nowrap">
+                    +{fmtINR(adv.amount)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: SALARY SETTLEMENT */}
+      {subTab === 'payroll' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {employees.map((emp) => {
+              const marked = getMonthAttendanceSummary(emp);
+              return (
+                <div key={emp.id} className={`${theme.cardBg} rounded-2xl p-3.5 flex items-center justify-between gap-3 border-l-4 ${emp.payType === 'DAILY' ? 'border-l-amber-500' : 'border-l-indigo-600'}`}>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className={`font-black text-sm truncate ${theme.textMain}`}>{emp.name}</span>
+                      <span className={`text-[9px] font-black px-2 py-0.5 rounded-full shrink-0 ${emp.payType === 'DAILY' ? 'bg-amber-100 text-amber-900' : 'bg-indigo-100 text-indigo-800'}`}>
+                        {emp.payType}
+                      </span>
+                    </div>
+                    <div className={`text-[10px] truncate ${theme.textMuted}`}>{emp.role} • {marked.days}d / {marked.otHours}h OT</div>
+                    <div className="flex gap-3 text-[11px] font-mono">
+                      <span className={theme.textSoft}>Base: <strong>{fmtINR(emp.basePay)}</strong></span>
+                      <span className="text-rose-600 font-bold">Adv: {fmtINR(emp.advanceBalance)}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openSettleModal(emp)}
+                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
+                  >
+                    <Wallet className="w-3.5 h-3.5" /> Settle
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
+            <div className="px-4 py-2.5 border-b border-stone-200/70">
+              <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Settled Salary Slips</h3>
+            </div>
+            <div className={`divide-y ${theme.divideCls}`}>
+              {data.salaryPayouts.map((p) => (
+                <div key={p.id} className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${theme.tableRowHover}`}>
+                  <div className="min-w-0">
+                    <div className={`font-extrabold truncate ${theme.textMain}`}>{p.empName} <span className={`font-normal ${theme.textMuted}`}>({p.periodLabel})</span></div>
+                    <div className={`text-[10px] truncate ${theme.textMuted}`}>Gross {fmtINR(p.grossEarned)} • Deducted -{fmtINR(p.advanceDeducted)}</div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+                    <strong className="font-mono text-emerald-600">{fmtINR(p.netPaid)}</strong>
+                    <button type="button" onClick={() => onPreviewPayslip(p)} className="px-2 py-1 rounded-lg bg-cyan-100 text-cyan-800 hover:bg-cyan-200 font-bold flex items-center gap-1 cursor-pointer">
+                      <Printer className="w-3 h-3" /> Slip
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Settle Payroll Modal */}
+      {settleModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={handleConfirmSettlement} className={`${theme.cardBg} w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
+            <h3 className={`text-sm font-black ${theme.textMain}`}>Settle Pay — {settleModal.name}</h3>
+            <input type="text" value={settleForm.periodLabel} onChange={(e) => setSettleForm({ ...settleForm, periodLabel: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-semibold ${theme.inputBg}`} required />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Days</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={settleForm.daysWorked}
+                  onChange={(e) => {
+                    const nextDays = e.target.value;
+                    setSettleForm({ ...settleForm, daysWorked: nextDays, grossEarned: recalcGrossFromDays(settleModal, nextDays, settleForm.otHours) });
+                  }}
+                  className={`w-full px-3 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
+                />
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>OT Hrs</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={settleForm.otHours}
+                  onChange={(e) => {
+                    const nextOt = e.target.value;
+                    setSettleForm({ ...settleForm, otHours: nextOt, grossEarned: recalcGrossFromDays(settleModal, settleForm.daysWorked, nextOt) });
+                  }}
+                  className={`w-full px-3 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Gross ₹</label>
+                <input type="number" value={settleForm.grossEarned} onChange={(e) => setSettleForm({ ...settleForm, grossEarned: e.target.value })} className={`w-full px-3 py-1.5 rounded-xl font-mono font-bold ${theme.inputBg}`} required />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold mb-1 text-rose-600">Deduct Adv (Max {fmtINR(settleModal.advanceBalance)})</label>
+                <input type="number" min="0" max={settleModal.advanceBalance} value={settleForm.advanceDeducted} onChange={(e) => setSettleForm({ ...settleForm, advanceDeducted: e.target.value })} className={`w-full px-3 py-1.5 rounded-xl font-mono font-bold ${theme.inputBg}`} />
+              </div>
+            </div>
+            <div className="rounded-xl bg-emerald-600 text-white p-3 flex justify-between items-center font-black">
+              <span>Net Payable</span>
+              <span className="font-mono text-base">{fmtINR(Math.max(0, Number(settleForm.grossEarned || 0) - Number(settleForm.advanceDeducted || 0)))}</span>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setSettleModal(null)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-black cursor-pointer">Pay &amp; Print</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Add Employee Modal */}
+      {showAddEmp && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={handleAddWorker} className={`${theme.cardBg} w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
+            <h3 className={`text-sm font-black ${theme.textMain}`}>Add Factory Worker / Staff</h3>
+            <input type="text" placeholder="Full Name" value={newEmp.name} onChange={(e) => setNewEmp({ ...newEmp, name: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} required />
+            <div className="grid grid-cols-2 gap-2">
+              <input type="text" placeholder="Role" value={newEmp.role} onChange={(e) => setNewEmp({ ...newEmp, role: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`} />
+              <select value={newEmp.department} onChange={(e) => setNewEmp({ ...newEmp, department: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`}>
+                <option>Pressing</option>
+                <option>Peeling</option>
+                <option>Finishing</option>
+                <option>Boiler</option>
+                <option>Dispatch</option>
+                <option>Office</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <select value={newEmp.payType} onChange={(e) => setNewEmp({ ...newEmp, payType: e.target.value, basePay: e.target.value === 'MONTHLY' ? '18000' : '600' })} className={`px-2 py-2 rounded-xl font-bold ${theme.inputBg}`}>
+                <option value="DAILY">Daily</option>
+                <option value="MONTHLY">Monthly</option>
+              </select>
+              <input type="number" placeholder="Base ₹" value={newEmp.basePay} onChange={(e) => setNewEmp({ ...newEmp, basePay: e.target.value })} className={`px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`} required />
+              <input type="number" placeholder="OT/Hr ₹" value={newEmp.otRatePerHr} onChange={(e) => setNewEmp({ ...newEmp, otRatePerHr: e.target.value })} className={`px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setShowAddEmp(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-cyan-600 text-white font-black cursor-pointer">Save</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

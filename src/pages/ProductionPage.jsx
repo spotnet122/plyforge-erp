@@ -1,0 +1,632 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Factory,
+  Trees,
+  Plus,
+  ArrowDownToLine,
+  Layers,
+  Calculator,
+  Truck,
+  Wallet,
+  Sparkles,
+  Save,
+  FileSpreadsheet,
+} from 'lucide-react';
+import { factoryStore } from '../services/factoryStore';
+import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
+
+export default function ProductionPage({ data, theme, showToast }) {
+  const [subTab, setSubTab] = useState('press'); // 'press' | 'raw' | 'suppliers'
+  const [batchError, setBatchError] = useState('');
+  const [inwardModal, setInwardModal] = useState(null);
+  const [inwardForm, setInwardForm] = useState({ qty: '', rate: '', freight: '0', paidNow: '', vehicleNo: '', date: todayISO() });
+
+  const [paySupModal, setPaySupModal] = useState(null);
+  const [paySupAmt, setPaySupAmt] = useState('');
+  const [showAddSup, setShowAddSup] = useState(false);
+  const [newSup, setNewSup] = useState({ name: '', phone: '', city: '', category: 'Timber Logs', payableBalance: '0' });
+
+  const [showAddRaw, setShowAddRaw] = useState(false);
+  const [newRaw, setNewRaw] = useState({ name: '', category: 'Timber', unit: 'CFT', stockQty: '', minQty: '500', avgCost: '', supplier: data.suppliers?.[0]?.name || '' });
+
+  const coreOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('core') || r.category === 'Timber');
+  const faceOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('face') || r.category.toLowerCase().includes('core'));
+  const glueOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('glue'));
+
+  const [batchForm, setBatchForm] = useState({
+    date: todayISO(),
+    shift: 'Day Shift (Press #1)',
+    productId: data.finishedProducts[0]?.id || '',
+    bGradeProductId: data.finishedProducts.find((p) => p.name.toLowerCase().includes('b-grade'))?.id || '',
+    coreId: coreOptions[0]?.id || data.rawMaterials[0]?.id || '',
+    coreUsed: '1100',
+    faceId: faceOptions[0]?.id || data.rawMaterials[0]?.id || '',
+    faceUsed: '200',
+    glueId: glueOptions[0]?.id || data.rawMaterials[0]?.id || '',
+    glueUsedKg: '280',
+    otherCost: '4200',
+    aGradeSheets: '100',
+    bGradeSheets: '8',
+    scrapSheets: '2',
+    supervisor: data.employees.find((e) => e.role.toLowerCase().includes('supervisor'))?.name || 'Ramesh Verma',
+  });
+
+  // Apply Saved BOM Formula automatically for selected product & target sheet count
+  const applyBomForProduct = (prodId, sheetsCount) => {
+    const recipe = data.bomRecipes?.[prodId];
+    const totalSheets = Math.max(1, Number(sheetsCount || 0));
+    if (!recipe) {
+      setBatchForm((prev) => ({ ...prev, productId: prodId }));
+      return;
+    }
+    setBatchForm((prev) => ({
+      ...prev,
+      productId: prodId,
+      coreUsed: String(Math.round(recipe.corePerSheet * totalSheets)),
+      faceUsed: String(Math.round(recipe.facePerSheet * totalSheets)),
+      glueUsedKg: String(Math.round(recipe.glueKgPerSheet * totalSheets)),
+      otherCost: String(Math.round(recipe.overheadPerSheet * totalSheets)),
+    }));
+  };
+
+  const handleSaveBomFromCurrent = () => {
+    const sheets = Math.max(1, Number(batchForm.aGradeSheets || 1) + Number(batchForm.bGradeSheets || 0));
+    factoryStore.saveBomRecipe(batchForm.productId, {
+      corePerSheet: Number(batchForm.coreUsed || 0) / sheets,
+      facePerSheet: Number(batchForm.faceUsed || 0) / sheets,
+      glueKgPerSheet: Number(batchForm.glueUsedKg || 0) / sheets,
+      overheadPerSheet: Number(batchForm.otherCost || 0) / sheets,
+    });
+    showToast('BOM recipe updated for this Plywood SKU!');
+  };
+
+  const liveEstimate = useMemo(() => {
+    const getCost = (id, qty) => {
+      const rm = data.rawMaterials.find((r) => r.id === id);
+      return Number(rm?.avgCost || 0) * Math.max(0, Number(qty || 0));
+    };
+    const total =
+      getCost(batchForm.coreId, batchForm.coreUsed) +
+      getCost(batchForm.faceId, batchForm.faceUsed) +
+      getCost(batchForm.glueId, batchForm.glueUsedKg) +
+      Math.max(0, Number(batchForm.otherCost || 0));
+    const usable = Math.max(1, Number(batchForm.aGradeSheets || 0) + Number(batchForm.bGradeSheets || 0));
+    return {
+      totalBatchCost: round2(total),
+      costPerSheet: Math.round(round2(total) / usable),
+    };
+  }, [batchForm, data.rawMaterials]);
+
+  const handleLogBatch = (e) => {
+    e.preventDefault();
+    try {
+      const created = factoryStore.logProductionBatch(batchForm);
+      setBatchError('');
+      showToast(`Batch ${created.batchNo} logged! +${created.aGradeSheets} A-Grade added.`);
+    } catch (error) {
+      setBatchError(error.message || 'Could not save the batch. Please retry.');
+    }
+  };
+
+  const handleConfirmInward = (e) => {
+    e.preventDefault();
+    if (!inwardModal || Number(inwardForm.qty) <= 0) return;
+    const po = factoryStore.inwardRawMaterial({
+      id: inwardModal.id,
+      addQty: Number(inwardForm.qty),
+      unitCost: Number(inwardForm.rate || inwardModal.avgCost),
+      freight: Number(inwardForm.freight || 0),
+      paidNow: inwardForm.paidNow === '' ? Number(inwardForm.qty) * Number(inwardForm.rate || inwardModal.avgCost) + Number(inwardForm.freight || 0) : Number(inwardForm.paidNow),
+      vehicleNo: inwardForm.vehicleNo,
+      date: inwardForm.date,
+    });
+    showToast(`GRN ${po.grnNumber}: +${inwardForm.qty} ${inwardModal.unit} added to ${inwardModal.name}`);
+    setInwardModal(null);
+  };
+
+  const handleCreateRaw = (e) => {
+    e.preventDefault();
+    if (!newRaw.name.trim()) return;
+    factoryStore.addRawMaterial(newRaw);
+    showToast(`Raw item "${newRaw.name}" added.`);
+    setShowAddRaw(false);
+    setNewRaw({ name: '', category: 'Timber', unit: 'CFT', stockQty: '', minQty: '500', avgCost: '', supplier: '' });
+  };
+
+  const handlePaySupplier = (e) => {
+    e.preventDefault();
+    if (!paySupModal || Number(paySupAmt) <= 0) return;
+    factoryStore.paySupplier({ supplierId: paySupModal.id, amount: Number(paySupAmt) });
+    showToast(`Paid ${fmtINR(paySupAmt)} to ${paySupModal.name}`);
+    setPaySupModal(null);
+    setPaySupAmt('');
+  };
+
+  const handleAddSupplier = (e) => {
+    e.preventDefault();
+    if (!newSup.name.trim()) return;
+    factoryStore.addSupplier(newSup);
+    showToast(`Supplier "${newSup.name}" added.`);
+    setShowAddSup(false);
+    setNewSup({ name: '', phone: '', city: '', category: 'Timber Logs', payableBalance: '0' });
+  };
+
+  const activeRecipe = data.bomRecipes?.[batchForm.productId];
+
+  return (
+    <div className="space-y-4 animate-enter">
+      {/* Unified Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="p-2 rounded-xl bg-emerald-100 text-emerald-700 shrink-0"><Factory className="w-4 h-4" /></span>
+          <div className="min-w-0">
+            <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Factory Floor &amp; Purchase</h2>
+            <p className={`text-[11px] truncate ${theme.textMuted}`}>BOM Auto-Formula, Press Logs, Raw GRN &amp; Suppliers</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-emerald-950/10 border border-emerald-500/20 overflow-x-auto scrollbar-none shrink-0">
+          {[
+            { id: 'press', label: 'Press + BOM' },
+            { id: 'raw', label: `Raw Stock (${data.rawMaterials.length})` },
+            { id: 'suppliers', label: `Purchase & Suppliers` },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setSubTab(t.id)}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition ${
+                subTab === t.id ? 'bg-emerald-600 text-white shadow' : `${theme.textSoft} hover:bg-emerald-500/10`
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* SUB-TAB 1: PRESS PRODUCTION + BOM FORMULA */}
+      {subTab === 'press' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <form onSubmit={handleLogBatch} onChange={() => setBatchError('')} className={`lg:col-span-5 ${theme.cardBg} rounded-2xl p-4 space-y-3 border-t-4 border-t-emerald-600 text-xs`}>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
+                <Layers className="w-4 h-4 text-emerald-600" /> Press Batch Entry
+              </h3>
+              <button
+                type="button"
+                onClick={handleSaveBomFromCurrent}
+                className="px-2 py-1 rounded-lg bg-amber-100 text-amber-900 hover:bg-amber-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                title="Save current ratio as standard BOM formula"
+              >
+                <Save className="w-3 h-3" /> Save BOM
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Date</label>
+                <input type="date" value={batchForm.date} onChange={(e) => setBatchForm({ ...batchForm, date: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-lg ${theme.inputBg}`} />
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Press / Shift</label>
+                <select value={batchForm.shift} onChange={(e) => setBatchForm({ ...batchForm, shift: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-lg ${theme.inputBg}`}>
+                  <option>Day Shift (Press #1)</option>
+                  <option>Night Shift (Press #2)</option>
+                  <option>Hot Press #3 (Doors)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Target A-Grade SKU</label>
+                <select
+                  value={batchForm.productId}
+                  onChange={(e) => applyBomForProduct(e.target.value, Number(batchForm.aGradeSheets || 0) + Number(batchForm.bGradeSheets || 0))}
+                  className={`w-full px-2.5 py-1.5 rounded-lg font-semibold ${theme.inputBg}`}
+                >
+                  {data.finishedProducts.map((fp) => (
+                    <option key={fp.id} value={fp.id}>
+                      {fp.name} ({fp.thickness} • {fp.sizeId.replace('x', '×')})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>B-Grade Route</label>
+                <select value={batchForm.bGradeProductId} onChange={(e) => setBatchForm({ ...batchForm, bGradeProductId: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-lg ${theme.inputBg}`}>
+                  <option value="">Ignore B-Grade Stock</option>
+                  {data.finishedProducts.map((fp) => (
+                    <option key={fp.id} value={fp.id}>{fp.name} ({fp.thickness})</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Output Counts + Instant BOM Auto-Calc */}
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold text-emerald-700 mb-1">A-Grade</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={batchForm.aGradeSheets}
+                  onChange={(e) => {
+                    const nextA = e.target.value;
+                    setBatchForm((prev) => ({ ...prev, aGradeSheets: nextA }));
+                  }}
+                  className={`w-full px-2.5 py-1.5 rounded-lg font-mono font-bold ${theme.inputBg}`}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-amber-700 mb-1">B-Grade</label>
+                <input type="number" min="0" value={batchForm.bGradeSheets} onChange={(e) => setBatchForm({ ...batchForm, bGradeSheets: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-lg font-mono ${theme.inputBg}`} />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-rose-600 mb-1">Scrap</label>
+                <input type="number" min="0" value={batchForm.scrapSheets} onChange={(e) => setBatchForm({ ...batchForm, scrapSheets: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-lg font-mono ${theme.inputBg}`} />
+              </div>
+            </div>
+
+            {/* Raw Consumption with 1-Click BOM Auto-Fill */}
+            <div className={`${theme.subtleBg} rounded-xl p-2.5 space-y-2`}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-black uppercase text-emerald-700">Raw Consumed</span>
+                {activeRecipe && (
+                  <button
+                    type="button"
+                    onClick={() => applyBomForProduct(batchForm.productId, Number(batchForm.aGradeSheets || 0) + Number(batchForm.bGradeSheets || 0))}
+                    className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3" /> Auto-Fill BOM
+                  </button>
+                )}
+              </div>
+              {[
+                { keyId: 'coreId', keyQty: 'coreUsed', label: 'Core' },
+                { keyId: 'faceId', keyQty: 'faceUsed', label: 'Face' },
+                { keyId: 'glueId', keyQty: 'glueUsedKg', label: 'Glue' },
+              ].map((row) => (
+                <div key={row.keyId} className="flex items-center gap-2">
+                  <select
+                    value={batchForm[row.keyId]}
+                    onChange={(e) => setBatchForm({ ...batchForm, [row.keyId]: e.target.value })}
+                    className={`flex-1 min-w-0 px-2 py-1.5 rounded-lg text-[11px] ${theme.inputBg}`}
+                  >
+                    {data.rawMaterials.map((r) => (
+                      <option key={r.id} value={r.id}>{r.name} ({r.stockQty} {r.unit})</option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={batchForm[row.keyQty]}
+                    onChange={(e) => setBatchForm({ ...batchForm, [row.keyQty]: e.target.value })}
+                    className={`w-20 shrink-0 px-2 py-1.5 rounded-lg font-mono text-[11px] text-right ${theme.inputBg}`}
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Fuel / Labour ₹</label>
+                <input type="number" min="0" value={batchForm.otherCost} onChange={(e) => setBatchForm({ ...batchForm, otherCost: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-lg font-mono ${theme.inputBg}`} />
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Supervisor</label>
+                <input type="text" value={batchForm.supervisor} onChange={(e) => setBatchForm({ ...batchForm, supervisor: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-lg ${theme.inputBg}`} />
+              </div>
+            </div>
+
+            {batchError && <p role="alert" className="rounded-lg bg-rose-100 px-3 py-2 font-semibold text-rose-900">{batchError}</p>}
+            <div className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[9px] font-bold uppercase text-emerald-100 flex items-center gap-1">
+                  <Calculator className="w-3 h-3" /> Cost / Sheet
+                </div>
+                <div className="text-base font-black font-mono">{fmtINR(liveEstimate.costPerSheet)}</div>
+              </div>
+              <div className="text-right shrink-0">
+                <div className="text-[9px] text-emerald-100">Batch Total</div>
+                <div className="text-sm font-black font-mono">{fmtINR(liveEstimate.totalBatchCost)}</div>
+              </div>
+            </div>
+
+            <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider shadow cursor-pointer">
+              Complete Batch (+{batchForm.aGradeSheets || 0} A-Grade)
+            </button>
+          </form>
+
+          {/* Press Batch Register */}
+          <div className={`lg:col-span-7 ${theme.cardBg} rounded-2xl overflow-hidden`}>
+            <div className="px-4 py-3 border-b border-stone-200/70 flex items-center justify-between">
+              <h3 className={`text-xs sm:text-sm font-black ${theme.textMain}`}>Press Batch Register</h3>
+              <span className="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                {data.productionBatches.length} Batches
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[540px] text-left text-xs">
+                <thead className={theme.tableHead}>
+                  <tr>
+                    <th className="px-3 py-2.5">Batch</th>
+                    <th className="px-3 py-2.5">Product</th>
+                    <th className="px-3 py-2.5 text-right">Output</th>
+                    <th className="px-3 py-2.5 text-right">Cost / Sheet</th>
+                  </tr>
+                </thead>
+                <tbody className={`divide-y ${theme.divideCls}`}>
+                  {data.productionBatches.map((pb) => (
+                    <tr key={pb.id} className={theme.tableRowHover}>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span className="font-mono font-black text-emerald-700 block">{pb.batchNo}</span>
+                        <span className={`text-[10px] ${theme.textMuted}`}>{pb.date}</span>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className={`font-bold ${theme.textMain}`}>{pb.productName}</div>
+                        <div className={`text-[10px] ${theme.textMuted}`}>{pb.shift} • {pb.supervisor}</div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono">
+                        <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black">+{pb.aGradeSheets} A</span>
+                        <div className={`text-[10px] mt-0.5 ${theme.textMuted}`}>{pb.bGradeSheets} B • {pb.scrapSheets} Scr</div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono">
+                        <div className={`font-black ${theme.textMain}`}>{fmtINR(pb.costPerSheet)}</div>
+                        <div className={`text-[10px] ${theme.textMuted}`}>Tot: {fmtINR(pb.totalBatchCost)}</div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUB-TAB 2: RAW STOCK */}
+      {subTab === 'raw' && (
+        <div className="space-y-3">
+          <div className="flex justify-between items-center gap-2">
+            <span className={`text-xs font-semibold truncate ${theme.textSoft}`}>Timber Logs, Veneers, Chemicals &amp; Fuel</span>
+            <button type="button" onClick={() => setShowAddRaw(true)} className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-extrabold flex items-center gap-1 shrink-0 cursor-pointer">
+              <Plus className="w-3.5 h-3.5" /> Add Raw Item
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {data.rawMaterials.map((rm) => {
+              const isLow = Number(rm.stockQty) <= Number(rm.minQty);
+              const pct = Math.min(100, Math.round((Number(rm.stockQty) / Math.max(1, Number(rm.minQty) * 3)) * 100));
+              return (
+                <div key={rm.id} className={`${theme.cardBg} rounded-2xl p-3.5 space-y-2.5 border-l-4 ${isLow ? 'border-l-rose-500' : 'border-l-teal-500'}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-teal-100 text-teal-800">{rm.category}</span>
+                      <h4 className={`font-extrabold text-sm truncate mt-1 ${theme.textMain}`}>{rm.name}</h4>
+                      <p className={`text-[10px] truncate ${theme.textMuted}`}>Supplier: {rm.supplier}</p>
+                    </div>
+                    <Trees className="w-4 h-4 text-teal-600 shrink-0" />
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className={`text-lg font-black font-mono ${isLow ? 'text-rose-600' : theme.textMain}`}>
+                      {Number(rm.stockQty).toLocaleString('en-IN')} <span className="text-xs">{rm.unit}</span>
+                    </span>
+                    <span className={`text-[11px] font-mono font-bold ${theme.textSoft}`}>{fmtINR(rm.avgCost)}/{rm.unit}</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-stone-200 overflow-hidden">
+                    <div className={`h-full rounded-full ${isLow ? 'bg-rose-500' : 'bg-teal-500'}`} style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-[10px] font-bold ${isLow ? 'text-rose-600' : theme.textMuted}`}>Min: {rm.minQty}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInwardModal(rm);
+                        setInwardForm({ qty: '', rate: String(rm.avgCost), freight: '0', paidNow: '', vehicleNo: '', date: todayISO() });
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-teal-600 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <ArrowDownToLine className="w-3 h-3" /> Receive PO / GRN
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* SUB-TAB 3: SUPPLIER LEDGER + PURCHASE BILLS REGISTER */}
+      {subTab === 'suppliers' && (
+        <div className="space-y-4">
+          <div className="flex justify-between items-center gap-2">
+            <span className={`text-xs font-bold ${theme.textSoft}`}>
+              Total Payable to Suppliers:{' '}
+              <strong className="font-mono text-orange-600">{fmtINR((data.suppliers || []).reduce((a, s) => a + Number(s.payableBalance || 0), 0))}</strong>
+            </span>
+            <button type="button" onClick={() => setShowAddSup(true)} className="px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-extrabold flex items-center gap-1 shrink-0 cursor-pointer">
+              <Truck className="w-3.5 h-3.5" /> Add Supplier
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {(data.suppliers || []).map((s) => (
+              <div key={s.id} className={`${theme.cardBg} rounded-2xl p-4 flex items-center justify-between gap-3 border-l-4 ${s.payableBalance > 0 ? 'border-l-orange-500' : 'border-l-emerald-500'}`}>
+                <div className="min-w-0">
+                  <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-orange-100 text-orange-900">{s.category}</span>
+                  <h4 className={`font-black text-sm truncate mt-1 ${theme.textMain}`}>{s.name}</h4>
+                  <div className={`text-[11px] truncate ${theme.textMuted}`}>{s.city} • 📞 {s.phone}</div>
+                </div>
+                <div className="text-right shrink-0 space-y-1">
+                  <div className={`text-base font-black font-mono ${s.payableBalance > 0 ? 'text-orange-600' : 'text-emerald-600'}`}>
+                    {fmtINR(s.payableBalance)}
+                  </div>
+                  {s.payableBalance > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaySupModal(s);
+                        setPaySupAmt(String(s.payableBalance));
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Wallet className="w-3 h-3" /> Pay Due
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Purchase Bills (GRN History) */}
+          <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
+            <div className="px-4 py-2.5 border-b border-stone-200/70 flex items-center justify-between">
+              <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
+                <FileSpreadsheet className="w-4 h-4 text-teal-600" /> Raw Material Purchase Register (GRN)
+              </h3>
+              <span className="text-[11px] font-mono font-bold text-teal-700">{(data.purchaseBills || []).length} Bills</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[600px] text-left text-xs">
+                <thead className={theme.tableHead}>
+                  <tr>
+                    <th className="px-3 py-2.5">GRN / Date</th>
+                    <th className="px-3 py-2.5">Supplier &amp; Raw Item</th>
+                    <th className="px-3 py-2.5 text-right">Qty &amp; Rate</th>
+                    <th className="px-3 py-2.5 text-right">Total / Credit Due</th>
+                  </tr>
+                </thead>
+                <tbody className={`divide-y ${theme.divideCls}`}>
+                  {(data.purchaseBills || []).map((po) => (
+                    <tr key={po.id} className={theme.tableRowHover}>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span className="font-mono font-black text-teal-700 block">{po.grnNumber}</span>
+                        <span className={`text-[10px] ${theme.textMuted}`}>{po.date} {po.vehicleNo ? `• ${po.vehicleNo}` : ''}</span>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className={`font-bold ${theme.textMain}`}>{po.rawName}</div>
+                        <div className={`text-[10px] ${theme.textMuted}`}>{po.supplierName}</div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
+                        <div className={`font-bold ${theme.textMain}`}>{po.qty} {po.unit}</div>
+                        <div className={`text-[10px] ${theme.textMuted}`}>@{fmtINR(po.rate)} + Fr {fmtINR(po.freight)}</div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
+                        <div className={`font-black ${theme.textMain}`}>{fmtINR(po.totalAmt)}</div>
+                        <div className={`text-[10px] font-bold ${po.creditAmt > 0 ? 'text-orange-600' : 'text-emerald-600'}`}>
+                          {po.creditAmt > 0 ? `Due: ${fmtINR(po.creditAmt)}` : 'PAID'}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Receive GRN Modal */}
+      {inwardModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={handleConfirmInward} className={`${theme.cardBg} w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
+            <h3 className={`text-sm font-black ${theme.textMain}`}>Receive Purchase Bill (GRN)</h3>
+            <p className="font-bold text-teal-600">{inwardModal.name} • {inwardModal.supplier}</p>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Qty ({inwardModal.unit})</label>
+                <input type="number" min="1" step="any" value={inwardForm.qty} onChange={(e) => setInwardForm({ ...inwardForm, qty: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} required />
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate / {inwardModal.unit} (₹)</label>
+                <input type="number" min="0" step="any" value={inwardForm.rate} onChange={(e) => setInwardForm({ ...inwardForm, rate: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Freight ₹</label>
+                <input type="number" min="0" value={inwardForm.freight} onChange={(e) => setInwardForm({ ...inwardForm, freight: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Paid Now ₹</label>
+                <input type="number" min="0" placeholder="Full" value={inwardForm.paidNow} onChange={(e) => setInwardForm({ ...inwardForm, paidNow: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Vehicle No.</label>
+                <input type="text" placeholder="UP-32-XX" value={inwardForm.vehicleNo} onChange={(e) => setInwardForm({ ...inwardForm, vehicleNo: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl font-mono uppercase ${theme.inputBg}`} />
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setInwardModal(null)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-teal-600 text-white font-black cursor-pointer">Save GRN Bill</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {paySupModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={handlePaySupplier} className={`${theme.cardBg} w-full max-w-sm rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
+            <h3 className={`text-sm font-black ${theme.textMain}`}>Pay Supplier — {paySupModal.name}</h3>
+            <p className="font-bold text-orange-600">Current Payable: {fmtINR(paySupModal.payableBalance)}</p>
+            <input type="number" min="1" max={paySupModal.payableBalance} value={paySupAmt} onChange={(e) => setPaySupAmt(e.target.value)} className={`w-full px-3 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} required />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setPaySupModal(null)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-black cursor-pointer">Record Payment</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showAddRaw && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={handleCreateRaw} className={`${theme.cardBg} w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
+            <h3 className={`text-sm font-black ${theme.textMain}`}>Add Raw Material</h3>
+            <input type="text" placeholder="Material Name" value={newRaw.name} onChange={(e) => setNewRaw({ ...newRaw, name: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} required />
+            <div className="grid grid-cols-2 gap-2">
+              <select value={newRaw.category} onChange={(e) => setNewRaw({ ...newRaw, category: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`}>
+                <option>Timber</option>
+                <option>Core Veneer</option>
+                <option>Face Veneer</option>
+                <option>Glue / Chemical</option>
+                <option>Fuel &amp; Utility</option>
+              </select>
+              <input type="text" placeholder="Unit (CFT, Sheets, Kg)" value={newRaw.unit} onChange={(e) => setNewRaw({ ...newRaw, unit: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`} required />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <input type="number" placeholder="Stock" value={newRaw.stockQty} onChange={(e) => setNewRaw({ ...newRaw, stockQty: e.target.value })} className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} required />
+              <input type="number" placeholder="Min Alert" value={newRaw.minQty} onChange={(e) => setNewRaw({ ...newRaw, minQty: e.target.value })} className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+              <input type="number" placeholder="Rate ₹" value={newRaw.avgCost} onChange={(e) => setNewRaw({ ...newRaw, avgCost: e.target.value })} className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} required />
+            </div>
+            <input type="text" placeholder="Supplier Name" value={newRaw.supplier} onChange={(e) => setNewRaw({ ...newRaw, supplier: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setShowAddRaw(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-teal-600 text-white font-black cursor-pointer">Save</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showAddSup && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={handleAddSupplier} className={`${theme.cardBg} w-full max-w-sm rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
+            <h3 className={`text-sm font-black ${theme.textMain}`}>Add Supplier</h3>
+            <input type="text" placeholder="Supplier Firm Name" value={newSup.name} onChange={(e) => setNewSup({ ...newSup, name: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} required />
+            <div className="grid grid-cols-2 gap-2">
+              <input type="text" placeholder="Phone" value={newSup.phone} onChange={(e) => setNewSup({ ...newSup, phone: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`} />
+              <input type="text" placeholder="City" value={newSup.city} onChange={(e) => setNewSup({ ...newSup, city: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`} />
+            </div>
+            <input type="text" placeholder="Category (Timber / Resin)" value={newSup.category} onChange={(e) => setNewSup({ ...newSup, category: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setShowAddSup(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-orange-600 text-white font-black cursor-pointer">Save</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

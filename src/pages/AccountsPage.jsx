@@ -1,0 +1,455 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Palette,
+  Settings,
+  Download,
+  Upload,
+  RotateCcw,
+  Trash2,
+  Plus,
+  Coins,
+  FileSpreadsheet,
+  ShieldCheck,
+  Layers,
+} from 'lucide-react';
+import { factoryStore } from '../services/factoryStore';
+import { ERP_THEMES, THEME_ORDER } from '../utils/themes';
+import { exportRowsToCSV, fmtINR, todayISO } from '../utils/plywoodMath';
+
+export default function AccountsPage({ data, theme, showToast }) {
+  const [subTab, setSubTab] = useState('accounts'); // 'accounts' | 'ca' | 'themes'
+  const fileRef = useRef(null);
+
+  const [expForm, setExpForm] = useState({
+    date: todayISO(),
+    category: 'Electricity / DG Diesel',
+    title: '',
+    amount: '',
+    mode: 'Cash',
+  });
+
+  const [settingsDraft, setSettingsDraft] = useState(data.settings);
+
+  useEffect(() => {
+    setSettingsDraft(data.settings);
+  }, [data.settings]);
+
+  const pnl = useMemo(() => {
+    const valid = data.bills.filter((b) => b.status !== 'VOID');
+    const revenue = valid.reduce((a, b) => a + Number(b.subTaxable || 0), 0);
+    const gstOut = valid.filter((b) => b.billType === 'GST').reduce((a, b) => a + Number(b.totalTaxAmt || 0), 0);
+    const expTotal = data.expenses.reduce((a, e) => a + Number(e.amount || 0), 0);
+    const payrollPaid = data.salaryPayouts.reduce((a, p) => a + Number(p.netPaid || 0), 0);
+    return { revenue, gstOut, expTotal, payrollPaid };
+  }, [data]);
+
+  // CA Pack: GSTR-1 B2B vs B2C Summary + Sheet-Wise Stock Register (Opening + Produced - Dispatched = Closing)
+  const caReports = useMemo(() => {
+    const gstBills = data.bills.filter((b) => b.status !== 'VOID' && b.billType === 'GST');
+    const b2b = gstBills.filter((b) => Boolean(b.partyGstin && b.partyGstin.trim().length >= 10));
+    const b2c = gstBills.filter((b) => !(b.partyGstin && b.partyGstin.trim().length >= 10));
+
+    const sumTax = (arr) => ({
+      count: arr.length,
+      taxable: arr.reduce((a, b) => a + Number(b.subTaxable || 0), 0),
+      cgst: arr.reduce((a, b) => a + Number(b.cgst || 0), 0),
+      sgst: arr.reduce((a, b) => a + Number(b.sgst || 0), 0),
+      igst: arr.reduce((a, b) => a + Number(b.igst || 0), 0),
+      total: arr.reduce((a, b) => a + Number(b.grandTotal || 0), 0),
+    });
+
+    const prodMap = {};
+    data.productionBatches.forEach((pb) => {
+      prodMap[pb.productId] = (prodMap[pb.productId] || 0) + Number(pb.aGradeSheets || 0);
+    });
+
+    const dispMap = {};
+    data.bills
+      .filter((b) => b.status !== 'VOID')
+      .forEach((b) => {
+        (b.items || []).forEach((it) => {
+          dispMap[it.productId] = (dispMap[it.productId] || 0) + Number(it.qty || 0);
+        });
+      });
+
+    const retMap = {};
+    (data.creditNotes || []).forEach((cn) => {
+      (cn.items || []).forEach((it) => {
+        retMap[it.productId] = (retMap[it.productId] || 0) + Number(it.qty || 0);
+      });
+    });
+
+    const stockMovement = data.finishedProducts.map((p) => {
+      const produced = prodMap[p.id] || 0;
+      const dispatched = dispMap[p.id] || 0;
+      const returned = retMap[p.id] || 0;
+      const closing = Number(p.sheetStock || 0);
+      const opening = Math.max(0, closing + dispatched - produced - returned);
+      return { id: p.id, name: `${p.name} (${p.thickness})`, size: p.sizeId.replace('x', '×'), opening, produced, dispatched, returned, closing };
+    });
+
+    return {
+      b2b: sumTax(b2b),
+      b2c: sumTax(b2c),
+      allGst: sumTax(gstBills),
+      stockMovement,
+    };
+  }, [data]);
+
+  const handleAddExpense = (e) => {
+    e.preventDefault();
+    if (!expForm.title.trim() || Number(expForm.amount) <= 0) return;
+    factoryStore.addExpense(expForm);
+    showToast(`Expense recorded: ${fmtINR(expForm.amount)}`);
+    setExpForm({ ...expForm, title: '', amount: '' });
+  };
+
+  const handleSaveSettings = (e) => {
+    e.preventDefault();
+    factoryStore.updateSettings(settingsDraft);
+    showToast('Factory Profile & Invoice Footer saved.');
+  };
+
+  const handleExportJSON = () => {
+    const blob = new Blob([factoryStore.exportBackupJSON()], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `plyforge-factory-backup-${todayISO()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Full factory JSON backup downloaded.');
+  };
+
+  const handleImportJSON = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        factoryStore.importBackupJSON(reader.result);
+        showToast('Database restored from JSON.');
+      } catch (err) {
+        showToast(err.message);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  return (
+    <div className="space-y-4 animate-enter">
+      {/* Compact Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="p-2 rounded-xl bg-amber-100 text-amber-800 shrink-0"><Coins className="w-4 h-4" /></span>
+          <div className="min-w-0">
+            <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Expenses, CA Reports &amp; Studio</h2>
+            <p className={`text-[11px] truncate ${theme.textMuted}`}>Cashbook, GSTR-1 Breakup, Stock Register &amp; Themes</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-amber-950/10 border border-amber-500/20 overflow-x-auto scrollbar-none shrink-0">
+          {[
+            { id: 'accounts', label: 'Expenses' },
+            { id: 'ca', label: 'CA GSTR-1 & Stock' },
+            { id: 'themes', label: 'Themes & Profile' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setSubTab(t.id)}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${
+                subTab === t.id ? 'bg-amber-500 text-zinc-950 shadow' : `${theme.textSoft}`
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* TAB 1: EXPENSES */}
+      {subTab === 'accounts' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-emerald-500 min-w-0`}>
+              <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Goods Sales (Ex-Tax)</span>
+              <div className="text-lg font-black font-mono text-emerald-600 truncate mt-0.5">{fmtINR(pnl.revenue)}</div>
+            </div>
+            <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-indigo-600 min-w-0`}>
+              <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>GST Output Tax</span>
+              <div className="text-lg font-black font-mono text-indigo-600 truncate mt-0.5">{fmtINR(pnl.gstOut)}</div>
+            </div>
+            <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-amber-500 min-w-0`}>
+              <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Factory Expenses</span>
+              <div className="text-lg font-black font-mono text-amber-600 truncate mt-0.5">{fmtINR(pnl.expTotal)}</div>
+            </div>
+            <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-cyan-600 min-w-0`}>
+              <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Settled Payroll</span>
+              <div className="text-lg font-black font-mono text-cyan-600 truncate mt-0.5">{fmtINR(pnl.payrollPaid)}</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <form onSubmit={handleAddExpense} className={`lg:col-span-4 ${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs`}>
+              <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Log Factory Expense</h3>
+              <select value={expForm.category} onChange={(e) => setExpForm({ ...expForm, category: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl font-semibold ${theme.inputBg}`}>
+                <option>Electricity / DG Diesel</option>
+                <option>Machine Maintenance</option>
+                <option>Labour Tea &amp; Welfare</option>
+                <option>Boiler Fuel / Wood</option>
+                <option>Freight / Transport</option>
+                <option>Office / Misc</option>
+              </select>
+              <input type="text" placeholder="Particulars" value={expForm.title} onChange={(e) => setExpForm({ ...expForm, title: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl ${theme.inputBg}`} required />
+              <div className="grid grid-cols-2 gap-2">
+                <input type="number" min="1" placeholder="Amount ₹" value={expForm.amount} onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })} className={`px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} required />
+                <select value={expForm.mode} onChange={(e) => setExpForm({ ...expForm, mode: e.target.value })} className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}>
+                  <option>Cash</option>
+                  <option>UPI</option>
+                  <option>Bank</option>
+                </select>
+              </div>
+              <input type="date" value={expForm.date} onChange={(e) => setExpForm({ ...expForm, date: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`} />
+              <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black uppercase cursor-pointer flex items-center justify-center gap-1">
+                <Plus className="w-4 h-4" /> Record Expense
+              </button>
+            </form>
+
+            <div className={`lg:col-span-8 ${theme.cardBg} rounded-2xl overflow-hidden`}>
+              <div className="px-4 py-2.5 border-b border-stone-200/70">
+                <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Factory Expense Book</h3>
+              </div>
+              <div className={`divide-y ${theme.divideCls}`}>
+                {data.expenses.map((exp) => (
+                  <div key={exp.id} className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${theme.tableRowHover}`}>
+                    <div className="min-w-0">
+                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-black">{exp.category}</span>
+                      <div className={`font-bold truncate mt-0.5 ${theme.textMain}`}>{exp.title}</div>
+                      <div className={`text-[10px] ${theme.textMuted}`}>{exp.date} • {exp.mode}</div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+                      <strong className="font-mono text-rose-600">{fmtINR(exp.amount)}</strong>
+                      <button type="button" onClick={() => factoryStore.deleteExpense(exp.id)} className="text-stone-400 hover:text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: CA-READY GSTR-1 & MONTHLY STOCK REGISTER */}
+      {subTab === 'ca' && (
+        <div className="space-y-4">
+          <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className={`text-xs sm:text-sm font-black flex items-center gap-1.5 ${theme.textMain}`}>
+                <ShieldCheck className="w-4 h-4 text-indigo-600" /> GSTR-1 Output Tax Summary (HSN {data.settings.hsnCode})
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  exportRowsToCSV(
+                    'gstr1-sales-register.csv',
+                    ['Invoice No', 'Date', 'Party', 'Buyer GSTIN', 'Type', 'Taxable', 'CGST', 'SGST', 'IGST', 'Invoice Value'],
+                    data.bills
+                      .filter((b) => b.status !== 'VOID' && b.billType === 'GST')
+                      .map((b) => [b.billNumber, b.date, b.partyName, b.partyGstin || 'B2C', b.partyGstin ? 'B2B' : 'B2C', b.subTaxable, b.cgst, b.sgst, b.igst, b.grandTotal])
+                  );
+                  showToast('CA GSTR-1 CSV downloaded!');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" /> Export GSTR-1 CSV
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] text-left text-xs">
+                <thead className={theme.tableHead}>
+                  <tr>
+                    <th className="px-3 py-2">Supply Category</th>
+                    <th className="px-3 py-2 text-right">Bills</th>
+                    <th className="px-3 py-2 text-right">Taxable ₹</th>
+                    <th className="px-3 py-2 text-right">CGST</th>
+                    <th className="px-3 py-2 text-right">SGST</th>
+                    <th className="px-3 py-2 text-right">IGST</th>
+                    <th className="px-3 py-2 text-right">Total Value</th>
+                  </tr>
+                </thead>
+                <tbody className={`divide-y ${theme.divideCls}`}>
+                  {[
+                    { label: 'B2B (Registered GSTIN Dealers)', row: caReports.b2b },
+                    { label: 'B2C (Unregistered / Local)', row: caReports.b2c },
+                  ].map((item) => (
+                    <tr key={item.label}>
+                      <td className={`px-3 py-2.5 font-bold ${theme.textMain}`}>{item.label}</td>
+                      <td className="px-3 py-2.5 text-right font-mono">{item.row.count}</td>
+                      <td className="px-3 py-2.5 text-right font-mono">{fmtINR(item.row.taxable)}</td>
+                      <td className="px-3 py-2.5 text-right font-mono text-indigo-600">{fmtINR(item.row.cgst)}</td>
+                      <td className="px-3 py-2.5 text-right font-mono text-indigo-600">{fmtINR(item.row.sgst)}</td>
+                      <td className="px-3 py-2.5 text-right font-mono text-indigo-600">{fmtINR(item.row.igst)}</td>
+                      <td className={`px-3 py-2.5 text-right font-mono font-black ${theme.textMain}`}>{fmtINR(item.row.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className={`text-xs sm:text-sm font-black flex items-center gap-1.5 ${theme.textMain}`}>
+                <Layers className="w-4 h-4 text-blue-600" /> Monthly Sheet Stock Movement (Opening + Produced − Dispatched = Closing)
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  exportRowsToCSV(
+                    'monthly-plywood-stock-register.csv',
+                    ['SKU', 'Size', 'Opening Sheets', 'Produced', 'Dispatched', 'Returns', 'Closing Sheets'],
+                    caReports.stockMovement.map((r) => [r.name, r.size, r.opening, r.produced, r.dispatched, r.returned, r.closing])
+                  );
+                  showToast('Stock movement sheet exported!');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" /> Export Stock Sheet
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[580px] text-left text-xs">
+                <thead className={theme.tableHead}>
+                  <tr>
+                    <th className="px-3 py-2">Plywood SKU</th>
+                    <th className="px-3 py-2 text-right">Opening</th>
+                    <th className="px-3 py-2 text-right text-emerald-600">+ Produced</th>
+                    <th className="px-3 py-2 text-right text-rose-600">- Dispatched</th>
+                    <th className="px-3 py-2 text-right text-cyan-600">+ Returns</th>
+                    <th className="px-3 py-2 text-right">Closing</th>
+                  </tr>
+                </thead>
+                <tbody className={`divide-y ${theme.divideCls}`}>
+                  {caReports.stockMovement.map((r) => (
+                    <tr key={r.id} className={theme.tableRowHover}>
+                      <td className={`px-3 py-2 font-bold ${theme.textMain}`}>{r.name} <span className={theme.textMuted}>({r.size})</span></td>
+                      <td className="px-3 py-2 text-right font-mono">{r.opening}</td>
+                      <td className="px-3 py-2 text-right font-mono text-emerald-600 font-bold">+{r.produced}</td>
+                      <td className="px-3 py-2 text-right font-mono text-rose-600 font-bold">-{r.dispatched}</td>
+                      <td className="px-3 py-2 text-right font-mono text-cyan-600">+{r.returned}</td>
+                      <td className={`px-3 py-2 text-right font-mono font-black ${theme.textMain}`}>{r.closing} Sh</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: THEME STUDIO & PROFILE SETTINGS */}
+      {subTab === 'themes' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-5 space-y-4">
+            <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
+              <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
+                <Palette className="w-4 h-4 text-orange-500" /> Theme Studio
+              </h3>
+              <div className="grid grid-cols-2 gap-2.5">
+                {THEME_ORDER.map((key) => {
+                  const t = ERP_THEMES[key];
+                  const active = data.settings.activeTheme === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => factoryStore.updateSettings({ activeTheme: t.id })}
+                      className={`p-2.5 rounded-xl text-left border-2 transition cursor-pointer ${
+                        active ? 'border-amber-500 ring-2 ring-amber-500/30' : 'border-stone-200/70'
+                      } ${theme.subtleBg}`}
+                    >
+                      <div className="flex items-center gap-1 mb-1.5">
+                        {t.swatch.map((hex, i) => (
+                          <span key={i} className="w-3.5 h-3.5 rounded-full border border-white/50" style={{ backgroundColor: hex }} />
+                        ))}
+                      </div>
+                      <div className={`font-black text-[11px] truncate ${theme.textMain}`}>{t.name}</div>
+                      <div className={`text-[9px] truncate ${theme.textMuted}`}>{t.tagline}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className={`${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs`}>
+              <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Local Data Backup</h3>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={handleExportJSON} className="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-bold flex items-center gap-1 cursor-pointer">
+                  <Download className="w-3.5 h-3.5" /> Backup JSON
+                </button>
+                <button type="button" onClick={() => fileRef.current?.click()} className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center gap-1 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" /> Restore
+                </button>
+                <input ref={fileRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
+                <button type="button" onClick={() => { factoryStore.resetDemoData(); showToast('Demo factory data reset!'); }} className="px-3 py-1.5 rounded-xl bg-rose-100 text-rose-700 font-bold flex items-center gap-1 cursor-pointer">
+                  <RotateCcw className="w-3.5 h-3.5" /> Reset Demo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!window.confirm('Remove all current records and sample factory details from this browser? Download a JSON backup first if you need them.')) return;
+                    factoryStore.startEmptyFactory();
+                    showToast('Empty factory ready. Enter your factory profile to begin.');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-rose-100 text-rose-700 font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Start Empty Factory
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveSettings} className={`lg:col-span-7 ${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs`}>
+            <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
+              <Settings className="w-4 h-4 text-amber-600" /> Factory Profile, Prefixes &amp; Invoice Footer
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Factory Name</label>
+                <input type="text" value={settingsDraft.factoryName} onChange={(e) => setSettingsDraft({ ...settingsDraft, factoryName: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-xl font-bold ${theme.inputBg}`} required />
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>GSTIN</label>
+                <input type="text" value={settingsDraft.gstin} onChange={(e) => setSettingsDraft({ ...settingsDraft, gstin: e.target.value.toUpperCase() })} className={`w-full px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
+              </div>
+            </div>
+            <div>
+              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Factory Address</label>
+              <input type="text" value={settingsDraft.address} onChange={(e) => setSettingsDraft({ ...settingsDraft, address: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`} />
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <input type="text" placeholder="GST Prefix" value={settingsDraft.gstPrefix} onChange={(e) => setSettingsDraft({ ...settingsDraft, gstPrefix: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
+              <input type="text" placeholder="Challan Prefix" value={settingsDraft.nonGstPrefix} onChange={(e) => setSettingsDraft({ ...settingsDraft, nonGstPrefix: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
+              <input type="text" placeholder="HSN" value={settingsDraft.hsnCode} onChange={(e) => setSettingsDraft({ ...settingsDraft, hsnCode: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
+              <input type="text" placeholder="Phone" value={settingsDraft.phone} onChange={(e) => setSettingsDraft({ ...settingsDraft, phone: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input type="text" placeholder="Bank Name" value={settingsDraft.bankName} onChange={(e) => setSettingsDraft({ ...settingsDraft, bankName: e.target.value })} className={`px-2.5 py-1.5 rounded-xl ${theme.inputBg}`} />
+              <input type="text" placeholder="Account No" value={settingsDraft.accountNo} onChange={(e) => setSettingsDraft({ ...settingsDraft, accountNo: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
+              <input type="text" placeholder="IFSC" value={settingsDraft.ifsc} onChange={(e) => setSettingsDraft({ ...settingsDraft, ifsc: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
+            </div>
+            <div>
+              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Custom Invoice Terms / Footer Note</label>
+              <textarea rows={2} value={settingsDraft.invoiceTerms || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, invoiceTerms: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`} />
+            </div>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 font-black uppercase cursor-pointer">
+              Save Settings
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

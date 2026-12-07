@@ -1,0 +1,317 @@
+import React, { useState } from 'react';
+import { X, Printer, EyeOff, Eye, Truck, FileText, Receipt } from 'lucide-react';
+import { fmtINR } from '../utils/plywoodMath';
+
+export default function PrintBillModal({ bill, settings, onClose }) {
+  const [hideRatesForLoader, setHideRatesForLoader] = useState(false);
+  const [printFormat, setPrintFormat] = useState('A4'); // 'A4' | 'THERMAL'
+
+  if (!bill) return null;
+  const isGst = bill.billType === 'GST';
+  const isQuote = bill.billType === 'QUOTE';
+  const isCreditNote = bill.billType === 'CREDIT_NOTE';
+  const showPrices = !(hideRatesForLoader && !isGst && !isCreditNote);
+  const due = Math.max(0, Number(bill.grandTotal || 0) - Number(bill.paidAmount || 0));
+
+  const docTitle = isCreditNote
+    ? 'Sales Return / Credit Note'
+    : isQuote
+      ? 'Price Quotation / Estimate'
+      : isGst
+        ? 'Tax Invoice (GST)'
+        : hideRatesForLoader
+          ? 'Factory Gate / Truck Loading Slip'
+          : 'Dispatch Challan / Estimate (Non-GST)';
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto print:static print:p-0 print:bg-white">
+      <div className={`bg-white text-zinc-900 w-full ${printFormat === 'THERMAL' ? 'max-w-[360px]' : 'max-w-3xl'} rounded-2xl shadow-2xl overflow-hidden my-auto print-only-sheet`}>
+        {/* Controls Bar */}
+        <div className="no-print bg-zinc-900 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-bold">
+            <FileText className="w-4 h-4 text-amber-400" />
+            <span className="font-mono px-2 py-0.5 rounded bg-white/10 text-amber-300">{bill.billNumber}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* A4 vs 80mm Thermal Switch */}
+            <div className="flex rounded-lg bg-white/10 p-0.5 text-[10px] font-bold">
+              <button
+                type="button"
+                onClick={() => setPrintFormat('A4')}
+                className={`px-2 py-1 rounded-md cursor-pointer ${printFormat === 'A4' ? 'bg-amber-400 text-zinc-950' : 'text-white/80'}`}
+              >
+                A4 Laser
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrintFormat('THERMAL')}
+                className={`px-2 py-1 rounded-md cursor-pointer ${printFormat === 'THERMAL' ? 'bg-amber-400 text-zinc-950' : 'text-white/80'}`}
+              >
+                80mm Gate Pass
+              </button>
+            </div>
+
+            {!isGst && !isCreditNote && (
+              <button
+                type="button"
+                onClick={() => setHideRatesForLoader((v) => !v)}
+                className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30 flex items-center gap-1 cursor-pointer"
+              >
+                {hideRatesForLoader ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                <span>{hideRatesForLoader ? 'Show ₹' : 'Hide ₹'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" /> Print
+            </button>
+            <button type="button" onClick={onClose} className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* ==================== 80mm THERMAL GATE PASS / SLIP VIEW ==================== */}
+        {printFormat === 'THERMAL' ? (
+          <div className="p-4 font-mono text-[11px] space-y-2.5 text-zinc-950">
+            <div className="text-center border-b border-dashed border-zinc-400 pb-2">
+              <div className="font-black text-xs uppercase">{settings.factoryName}</div>
+              <div className="text-[10px] text-zinc-600">Ph: {settings.phone}</div>
+              <div className="mt-1 inline-block px-2 py-0.5 bg-zinc-900 text-white text-[9px] font-bold uppercase">
+                {docTitle}
+              </div>
+            </div>
+
+            <div className="space-y-0.5 text-[10px] border-b border-dashed border-zinc-400 pb-2">
+              <div className="flex justify-between"><span>Doc No:</span><strong>{bill.billNumber}</strong></div>
+              <div className="flex justify-between"><span>Date:</span><span>{bill.date}</span></div>
+              <div className="flex justify-between"><span>Party:</span><strong className="truncate max-w-[180px]">{bill.partyName}</strong></div>
+              <div className="flex justify-between"><span>Vehicle:</span><strong>{bill.vehicleNo || 'Self / Tempo'}</strong></div>
+              <div className="flex justify-between"><span>LR No:</span><span>{bill.lrNumber || '-'}</span></div>
+            </div>
+
+            <div className="space-y-1 border-b border-dashed border-zinc-400 pb-2">
+              <div className="flex justify-between font-bold text-[10px]">
+                <span>PLYWOOD ITEM</span>
+                <span>SH {showPrices ? '/ AMT' : ''}</span>
+              </div>
+              {(bill.items || []).map((it, idx) => (
+                <div key={idx} className="text-[10px]">
+                  <div className="font-bold">{idx + 1}. {it.name} ({it.sizeId.replace('x', '×')})</div>
+                  <div className="flex justify-between text-zinc-700">
+                    <span>{it.qty} Sh × {it.sqftPerSheet}sf = {it.totalSqFt}sf</span>
+                    {showPrices && <strong>{fmtINR(it.taxable)}</strong>}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-between font-black text-xs">
+              <span>TOTAL SHEETS: {(bill.items || []).reduce((a, b) => a + Number(b.qty || 0), 0)}</span>
+              {showPrices && <span>{fmtINR(bill.grandTotal)}</span>}
+            </div>
+
+            <div className="pt-5 flex justify-between text-[9px] text-zinc-600 border-t border-dashed border-zinc-300">
+              <span>Gatekeeper</span>
+              <span>Driver / Receiver</span>
+            </div>
+          </div>
+        ) : (
+          /* ==================== A4 LASER FULL DOCUMENT VIEW ==================== */
+          <div className="p-6 sm:p-8 space-y-5 text-xs">
+            <div className={`p-4 rounded-xl border-2 flex flex-col sm:flex-row justify-between gap-4 ${
+              isCreditNote
+                ? 'border-rose-600 bg-rose-50/40'
+                : isQuote
+                  ? 'border-teal-600 bg-teal-50/40'
+                  : isGst
+                    ? 'border-indigo-700 bg-indigo-50/40'
+                    : 'border-amber-600 bg-amber-50/50'
+            }`}>
+              <div>
+                <span className={`inline-block text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full mb-1.5 ${
+                  isCreditNote ? 'bg-rose-600 text-white' : isQuote ? 'bg-teal-600 text-white' : isGst ? 'bg-indigo-700 text-white' : 'bg-amber-600 text-white'
+                }`}>
+                  {docTitle}
+                </span>
+                <h1 className="text-lg sm:text-xl font-black text-zinc-950">{settings.factoryName}</h1>
+                <p className="text-[11px] text-zinc-600 max-w-md">{settings.address}</p>
+                <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-1 text-[11px] font-semibold text-zinc-800">
+                  <span>Ph: {settings.phone}</span>
+                  {(isGst || isCreditNote) && <span>GSTIN: <strong className="font-mono">{settings.gstin}</strong></span>}
+                  <span>State: {settings.stateCode}</span>
+                </div>
+              </div>
+
+              <div className="sm:text-right space-y-1 shrink-0">
+                <div className="text-[11px] text-zinc-500 uppercase font-bold">Document No.</div>
+                <div className="text-base font-black font-mono text-zinc-950">{bill.billNumber}</div>
+                <div className="text-[11px] text-zinc-700 font-semibold">Date: {bill.date}</div>
+                {bill.origBillNumber && <div className="text-[11px] text-rose-700 font-bold">Against Bill: {bill.origBillNumber}</div>}
+                {(isGst || isCreditNote) && <div className="text-[11px] text-indigo-800 font-bold">HSN: {bill.hsnCode || settings.hsnCode}</div>}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="p-3 rounded-xl border border-zinc-300 bg-zinc-50/50">
+                <div className="text-[10px] font-bold uppercase text-zinc-500 mb-1">Party Details</div>
+                <div className="font-black text-sm text-zinc-950">{bill.partyName}</div>
+                <div className="text-zinc-600">{bill.partyCity || 'Local Dispatch'}</div>
+                {(isGst || isCreditNote) && (
+                  <div className="text-[11px] font-mono font-bold text-zinc-800 mt-1">
+                    Buyer GSTIN: {bill.partyGstin || 'Unregistered / B2C'}
+                  </div>
+                )}
+              </div>
+
+              <div className="p-3 rounded-xl border border-zinc-300 bg-zinc-50/50">
+                <div className="text-[10px] font-bold uppercase text-zinc-500 mb-1 flex items-center gap-1">
+                  <Truck className="w-3 h-3" /> {isCreditNote ? 'Return Reason' : 'Transport & Dispatch'}
+                </div>
+                {isCreditNote ? (
+                  <div className="font-bold text-rose-700">{bill.reason || 'Damaged / Size Return'}</div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-y-1 text-[11px]">
+                    <span className="text-zinc-500">Vehicle No:</span>
+                    <span className="font-mono font-bold text-zinc-900">{bill.vehicleNo || 'Self / Tempo'}</span>
+                    <span className="text-zinc-500">LR / Bilty No:</span>
+                    <span className="font-mono font-semibold text-zinc-900">{bill.lrNumber || '—'}</span>
+                    {isGst && (
+                      <>
+                        <span className="text-zinc-500">E-Way Bill:</span>
+                        <span className="font-mono font-semibold text-zinc-900">{bill.ewayBill || '—'}</span>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="border border-zinc-300 rounded-xl overflow-hidden">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-zinc-900 text-white text-[10px] uppercase tracking-wider">
+                    <th className="py-2 px-3">#</th>
+                    <th className="py-2 px-3">Plywood Description &amp; Size</th>
+                    <th className="py-2 px-3 text-right">Sheets</th>
+                    <th className="py-2 px-3 text-right">Sq.Ft</th>
+                    {showPrices && (
+                      <>
+                        <th className="py-2 px-3 text-right">Rate/Sq.Ft</th>
+                        <th className="py-2 px-3 text-right">Disc %</th>
+                        <th className="py-2 px-3 text-right">Amount (₹)</th>
+                      </>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-200 text-[11px]">
+                  {(bill.items || []).map((it, idx) => (
+                    <tr key={idx}>
+                      <td className="py-2 px-3 text-zinc-500">{idx + 1}</td>
+                      <td className="py-2 px-3">
+                        <div className="font-bold text-zinc-950">{it.name}</div>
+                        <div className="text-[10px] text-zinc-500">
+                          Size: {String(it.sizeId || '').replace('x', '×')} ({it.sqftPerSheet} Sq.Ft/Sheet)
+                        </div>
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono font-bold text-zinc-900">{it.qty}</td>
+                      <td className="py-2 px-3 text-right font-mono text-zinc-700">{it.totalSqFt}</td>
+                      {showPrices && (
+                        <>
+                          <td className="py-2 px-3 text-right font-mono">{fmtINR(it.ratePerSqFt)}</td>
+                          <td className="py-2 px-3 text-right font-mono">{it.discountPct || 0}%</td>
+                          <td className="py-2 px-3 text-right font-mono font-bold text-zinc-950">{fmtINR(it.taxable)}</td>
+                        </>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-zinc-100 font-bold text-zinc-900 border-t border-zinc-300">
+                    <td colSpan={2} className="py-2 px-3">Total Quantity</td>
+                    <td className="py-2 px-3 text-right font-mono">
+                      {(bill.items || []).reduce((a, b) => a + Number(b.qty || 0), 0)} Sheets
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono">
+                      {(bill.items || []).reduce((a, b) => a + Number(b.totalSqFt || 0), 0).toFixed(2)} Sq.Ft
+                    </td>
+                    {showPrices && <td colSpan={3} />}
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            {showPrices ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                <div className="p-3 rounded-xl border border-zinc-300 bg-zinc-50/70 space-y-1 text-[10px]">
+                  <div className="font-bold uppercase text-zinc-500 flex items-center gap-1"><Receipt className="w-3 h-3" /> Bank &amp; Terms</div>
+                  {(isGst || isQuote) && (
+                    <div>Bank: <strong>{settings.bankName}</strong> • A/C: <strong className="font-mono">{settings.accountNo}</strong> • IFSC: <strong className="font-mono">{settings.ifsc}</strong></div>
+                  )}
+                  {!isQuote && !isCreditNote && (
+                    <div className="pt-0.5 flex flex-wrap gap-3 text-[11px]">
+                      <span>Paid: <strong className="text-emerald-700 font-mono">{fmtINR(bill.paidAmount)}</strong></span>
+                      <span>Balance Due: <strong className="text-rose-700 font-mono">{fmtINR(due)}</strong></span>
+                    </div>
+                  )}
+                  {settings.invoiceTerms && (
+                    <div className="pt-1 text-[9.5px] text-zinc-500 border-t border-zinc-200">{settings.invoiceTerms}</div>
+                  )}
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-zinc-300 bg-zinc-50 space-y-1.5 text-[11px]">
+                  <div className="flex justify-between">
+                    <span className="text-zinc-600">Taxable Goods Value</span>
+                    <span className="font-mono font-bold">{fmtINR(bill.subTaxable)}</span>
+                  </div>
+                  {(Number(bill.loadingCharges || 0) > 0 || Number(bill.freightCharges || 0) > 0) && (
+                    <div className="flex justify-between">
+                      <span className="text-zinc-600">Loading / Freight</span>
+                      <span className="font-mono font-bold">{fmtINR(Number(bill.loadingCharges || 0) + Number(bill.freightCharges || 0))}</span>
+                    </div>
+                  )}
+                  {(isGst || isQuote || (isCreditNote && bill.totalTaxAmt > 0)) && bill.taxMode === 'INTER' && (
+                    <div className="flex justify-between text-indigo-800">
+                      <span>IGST ({bill.gstRate}%)</span>
+                      <span className="font-mono font-bold">{fmtINR(bill.igst)}</span>
+                    </div>
+                  )}
+                  {(isGst || isQuote || (isCreditNote && bill.totalTaxAmt > 0)) && bill.taxMode !== 'INTER' && (
+                    <>
+                      <div className="flex justify-between text-indigo-800">
+                        <span>CGST ({Number(bill.gstRate || 18) / 2}%)</span>
+                        <span className="font-mono font-bold">{fmtINR(bill.cgst)}</span>
+                      </div>
+                      <div className="flex justify-between text-indigo-800">
+                        <span>SGST ({Number(bill.gstRate || 18) / 2}%)</span>
+                        <span className="font-mono font-bold">{fmtINR(bill.sgst)}</span>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex justify-between items-center border-t-2 border-zinc-900 pt-2 text-sm font-black text-zinc-950">
+                    <span>{isCreditNote ? 'Credit Note Value' : isQuote ? 'Estimated Total' : 'Grand Total'}</span>
+                    <span className="font-mono text-base">{fmtINR(bill.grandTotal)}</span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 text-amber-900 font-semibold text-center">
+                Gatekeeper / Loader Copy — Sheet count verification only. Rates hidden.
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-8 pt-6 text-[11px] text-zinc-600">
+              <div className="border-t border-zinc-400 pt-1.5">Receiver / Driver Signature</div>
+              <div className="border-t border-zinc-400 pt-1.5 text-right font-bold text-zinc-900">
+                For {settings.factoryName}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
