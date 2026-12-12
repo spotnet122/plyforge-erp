@@ -19,6 +19,7 @@ import {
   ArrowRightCircle,
 } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
+import PriceComparison from '../components/PriceComparison';
 import { calcItemTotals, calcBillTotals, fmtINR, todayISO } from '../utils/plywoodMath';
 
 export default function BillingPage({ data, theme, initialBillType = 'GST', onPreviewBill, onPreviewPassbook, showToast }) {
@@ -55,6 +56,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
   // Modals
   const [showAddParty, setShowAddParty] = useState(false);
   const [newParty, setNewParty] = useState({ name: '', phone: '', city: '', gstin: '', creditLimit: '300000' });
+  const [partyError, setPartyError] = useState('');
   const [payModalParty, setPayModalParty] = useState(null);
   const [payAmt, setPayAmt] = useState('');
   const [billDueModal, setBillDueModal] = useState(null);
@@ -169,12 +171,16 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
 
   const handleCreateParty = (e) => {
     e.preventDefault();
-    if (!newParty.name.trim()) return;
-    const p = factoryStore.addParty(newParty);
-    setPartyId(p.id);
-    setShowAddParty(false);
-    setNewParty({ name: '', phone: '', city: '', gstin: '', creditLimit: '300000' });
-    showToast(`Dealer "${p.name}" added.`);
+    try {
+      const p = factoryStore.addParty(newParty);
+      setPartyId(p.id);
+      setPartyError('');
+      setShowAddParty(false);
+      setNewParty({ name: '', phone: '', city: '', gstin: '', creditLimit: '300000' });
+      showToast(`Dealer "${p.name}" added.`);
+    } catch (error) {
+      setPartyError(error.message);
+    }
   };
 
   const handleReceivePayment = (e) => {
@@ -387,6 +393,16 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                   <div className="col-span-4">
                     <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate / Sq.Ft ₹</label>
                     <input type="number" min="0" step="any" value={draftRate} onChange={(e) => setDraftRate(e.target.value)} className={`w-full px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} />
+                    <PriceComparison
+                      kind="बिक्री"
+                      unit="Sq.Ft"
+                      value={draftRate}
+                      entries={data.bills.filter((bill) => bill.status !== 'VOID').flatMap((bill) =>
+                        (bill.items || []).filter((item) => item.productId === selectedProdId).map((item) => ({
+                          id: bill.id, date: bill.date, party: bill.partyName, qty: item.qty, rate: item.ratePerSqFt,
+                        }))
+                      )}
+                    />
                   </div>
                   <div className="col-span-3">
                     <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Disc %</label>
@@ -786,7 +802,8 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
             <h3 className={`text-sm font-black ${theme.textMain}`}>Add Dealer / Party</h3>
             <input type="text" placeholder="Dealer Firm Name" value={newParty.name} onChange={(e) => setNewParty({ ...newParty, name: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} required />
             <div className="grid grid-cols-2 gap-2">
-              <input type="text" placeholder="Phone" value={newParty.phone} onChange={(e) => setNewParty({ ...newParty, phone: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`} />
+              <input type="tel" required inputMode="numeric" pattern="[0-9]{10}" placeholder="10-digit mobile *" value={newParty.phone} onChange={(e) => setNewParty({ ...newParty, phone: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`} />
+              {partyError && <p role="alert" className="text-rose-700">{partyError}</p>}
               <input type="text" placeholder="City" value={newParty.city} onChange={(e) => setNewParty({ ...newParty, city: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`} />
             </div>
             <input type="text" placeholder="GSTIN (Optional)" value={newParty.gstin} onChange={(e) => setNewParty({ ...newParty, gstin: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono uppercase ${theme.inputBg}`} />

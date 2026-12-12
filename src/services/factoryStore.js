@@ -17,6 +17,7 @@ function parseFactoryData(raw) {
   // These collections were introduced after the original factory file format.
   const data = {
     purchaseOrders: [], supplierPayments: [],
+    contractors: [], contractJobs: [], contractorPayments: [],
     suppliers: [], purchaseBills: [], bomRecipes: {}, quotations: [], creditNotes: [], partyPayments: [],
     ...parsed,
     settings: { ...SEED_FACTORY_DATA.settings, ...parsed.settings },
@@ -269,6 +270,9 @@ export class FactoryStore {
   }
 
   addSupplier(sup) {
+    if (!/^\d{10}$/.test(String(sup.phone || '').replace(/\D/g, ''))) {
+      throw new Error('Supplier mobile number must contain 10 digits.');
+    }
     const created = {
       id: `sup_${Date.now()}`,
       name: sup.name.trim(),
@@ -381,6 +385,151 @@ export class FactoryStore {
     return newBatch;
   }
 
+  addContractor({ name, phone, ratePerSheet }) {
+    const mobile = String(phone || '').replace(/\D/g, '');
+    if (!name?.trim() || mobile.length !== 10) throw new Error('ठेकेदार का नाम और 10 अंकों का मोबाइल दर्ज करें।');
+    const rate = Number(ratePerSheet);
+    if (!Number.isFinite(rate) || rate < 0) throw new Error('सही प्रति शीट दर दर्ज करें।');
+    const contractor = { id: crypto.randomUUID(), name: name.trim(), phone: mobile, ratePerSheet: rate, balance: 0 };
+    this._save({ ...this.data, contractors: [contractor, ...(this.data.contractors || [])] });
+    return contractor;
+  }
+
+  issueContractJob({ contractorId, materials, date, note = '' }) {
+    const contractor = (this.data.contractors || []).find((item) => item.id === contractorId);
+    if (!contractor) throw new Error('ठेकेदार चुनें।');
+    if (!Array.isArray(materials) || !materials.length) throw new Error('जारी किया जाने वाला माल जोड़ें।');
+    const quantities = new Map();
+    for (const line of materials) {
+      const material = this.data.rawMaterials.find((item) => item.id === line.rawId);
+      const qty = Number(line.qty);
+      if (!material || !Number.isFinite(qty) || qty <= 0 || qty !== round2(qty)) {
+        throw new Error('कच्चा माल और उसकी सही मात्रा दर्ज करें।');
+      }
+      quantities.set(material.id, round2((quantities.get(material.id) || 0) + qty));
+    }
+    const issued = [...quantities].map(([rawId, qty]) => {
+      const material = this.data.rawMaterials.find((item) => item.id === rawId);
+      if (qty > Number(material.stockQty || 0)) throw new Error(`${material.name} का स्टॉक पर्याप्त नहीं है।`);
+      return { rawId, name: material.name, unit: material.unit, qty, unitCost: Number(material.avgCost || 0) };
+    });
+    const rawMaterials = this.data.rawMaterials.map((item) => ({
+      ...item, stockQty: round2(Number(item.stockQty || 0) - (quantities.get(item.id) || 0)),
+    }));
+    const job = {
+      id: crypto.randomUUID(), number: `JOB-${(this.data.contractJobs || []).length + 1}`,
+      contractorId, contractorName: contractor.name, date: date || todayISO(),
+      note: note.trim(), status: 'ISSUED', materials: issued, outputs: [],
+      rawReturns: [], rawWaste: [], charge: 0, paidAmount: 0,
+    };
+    this._save({ ...this.data, rawMaterials, contractJobs: [job, ...(this.data.contractJobs || [])] });
+    return job;
+  }
+
+  receiveContractJob({ jobId, outputs, rawReturns = [], rawWaste = [] }) {
+    const job = (this.data.contractJobs || []).find((item) => item.id === jobId);
+    if (!job || job.status !== 'ISSUED') throw new Error('जारी किया हुआ काम चुनें।');
+    if (!Array.isArray(outputs) || !outputs.length) throw new Error('तैयार माल की आकारवार मात्रा दर्ज करें।');
+    const countedOutputs = outputs.map((line) => {
+      const product = this.data.finishedProducts.find((item) => item.id === line.productId);
+      const goodQty = Number(line.goodQty || 0);
+      const rejectedQty = Number(line.rejectedQty || 0);
+      if (!product || !Number.isSafeInteger(goodQty) || !Number.isSafeInteger(rejectedQty) ||
+          goodQty < 0 || rejectedQty < 0 || goodQty + rejectedQty === 0) {
+        throw new Error('हर आकार के लिए सही तैयार और रिजेक्ट शीट दर्ज करें।');
+      }
+      return { productId: product.id, name: product.name, sizeId: product.sizeId, goodQty, rejectedQty };
+    });
+    const returned = new Map();
+    const wasted = new Map();
+    for (const [entries, bucket] of [[rawReturns, returned], [rawWaste, wasted]]) {
+      for (const line of entries) {
+        const qty = Number(line.qty || 0);
+        if (!job.materials.some((item) => item.rawId === line.rawId) ||
+            !Number.isFinite(qty) || qty < 0 || qty !== round2(qty)) {
+          throw new Error('वापसी और बर्बादी की सही मात्रा दर्ज करें।');
+        }
+        bucket.set(line.rawId, round2((bucket.get(line.rawId) || 0) + qty));
+      }
+    }
+    const accounting = job.materials.map((item) => {
+      const returnQty = returned.get(item.rawId) || 0;
+      const wasteQty = wasted.get(item.rawId) || 0;
+      if (returnQty + wasteQty > item.qty) throw new Error(`${item.name} की वापसी और बर्बादी जारी मात्रा से अधिक है।`);
+      return { rawId: item.rawId, returnedQty: returnQty, wasteQty, usedQty: round2(item.qty - returnQty - wasteQty) };
+    });
+    const rawMaterials = this.data.rawMaterials.map((item) => ({
+      ...item, stockQty: round2(Number(item.stockQty || 0) + (returned.get(item.id) || 0)),
+    }));
+    const totalGood = countedOutputs.reduce((sum, item) => sum + item.goodQty, 0);
+    const contractor = this.data.contractors.find((item) => item.id === job.contractorId);
+    const charge = round2(totalGood * Number(contractor.ratePerSheet || 0));
+    const updated = {
+      ...job, outputs: countedOutputs, rawReturns: accounting,
+      charge, status: 'RECEIVED', receivedOn: todayISO(),
+    };
+    this._save({
+      ...this.data, rawMaterials,
+      contractJobs: this.data.contractJobs.map((item) => item.id === jobId ? updated : item),
+    });
+    return updated;
+  }
+
+  approveContractJob(jobId) {
+    const job = (this.data.contractJobs || []).find((item) => item.id === jobId);
+    if (!job || job.status !== 'RECEIVED') throw new Error('जाँच के लिए प्राप्त हुआ काम चुनें।');
+    const additions = new Map();
+    for (const output of job.outputs) {
+      additions.set(output.productId, (additions.get(output.productId) || 0) + output.goodQty);
+    }
+    const rawCost = job.materials.reduce((sum, item) => {
+      const returned = job.rawReturns.find((line) => line.rawId === item.rawId);
+      return sum + Number(item.unitCost || 0) *
+        (Number(returned?.usedQty || 0) + Number(returned?.wasteQty || 0));
+    }, 0);
+    const totalGood = job.outputs.reduce((sum, item) => sum + item.goodQty, 0);
+    const unitCost = totalGood ? (rawCost + job.charge) / totalGood : 0;
+    const finishedProducts = this.data.finishedProducts.map((item) => {
+      const added = additions.get(item.id) || 0;
+      if (!added) return item;
+      const oldQty = Number(item.sheetStock || 0);
+      const sqft = Number(item.sqftPerSheet || 32);
+      const oldCost = oldQty * sqft * Number(item.prodCostPerSqFt || 0);
+      return {
+        ...item, sheetStock: oldQty + added,
+        prodCostPerSqFt: round2((oldCost + added * unitCost) / ((oldQty + added) * sqft)),
+      };
+    });
+    const contractors = this.data.contractors.map((item) => item.id === job.contractorId
+      ? { ...item, balance: round2(Number(item.balance || 0) + job.charge) } : item);
+    const updated = { ...job, status: 'APPROVED', approvedOn: todayISO(), rawCost: round2(rawCost) };
+    this._save({
+      ...this.data, finishedProducts, contractors,
+      contractJobs: this.data.contractJobs.map((item) => item.id === jobId ? updated : item),
+    });
+    return updated;
+  }
+
+  payContractor({ jobId, amount, mode = 'Bank' }) {
+    const job = (this.data.contractJobs || []).find((item) => item.id === jobId);
+    const paid = Number(amount);
+    if (!job || !['APPROVED', 'SETTLED'].includes(job.status) ||
+        !Number.isFinite(paid) || paid <= 0 || paid > round2(job.charge - job.paidAmount)) {
+      throw new Error('मंजूर काम के बकाया से अधिक भुगतान नहीं किया जा सकता।');
+    }
+    const nextPaid = round2(job.paidAmount + paid);
+    const updated = { ...job, paidAmount: nextPaid, status: nextPaid === job.charge ? 'SETTLED' : 'APPROVED' };
+    const payment = { id: crypto.randomUUID(), jobId, contractorId: job.contractorId, amount: paid, mode, date: todayISO() };
+    this._save({
+      ...this.data,
+      contractors: this.data.contractors.map((item) => item.id === job.contractorId
+        ? { ...item, balance: round2(item.balance - paid) } : item),
+      contractJobs: this.data.contractJobs.map((item) => item.id === jobId ? updated : item),
+      contractorPayments: [payment, ...(this.data.contractorPayments || [])],
+    });
+    return payment;
+  }
+
   // ── Finished Goods Stock ──
   addFinishedProduct(item) {
     const newItem = {
@@ -419,6 +568,9 @@ export class FactoryStore {
 
   // ── Parties, Payments, Quotations, Dual Bills & Credit Note Returns ──
   addParty(party) {
+    if (!/^\d{10}$/.test(String(party.phone || '').replace(/\D/g, ''))) {
+      throw new Error('Customer mobile number must contain 10 digits.');
+    }
     const created = {
       id: `pt_${Date.now()}`,
       name: party.name.trim(),

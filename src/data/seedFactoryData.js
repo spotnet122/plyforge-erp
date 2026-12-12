@@ -5,16 +5,16 @@ const month = currentMonthISO();
 
 export const SEED_FACTORY_DATA = {
   settings: {
-    factoryName: 'Shree Balaji Plywood & Timber Industries',
-    shortTag: 'BWP 710 Marine • BWR • Blockboard • Flush Door Factory',
-    gstin: '09AABCS4821M1Z7',
-    stateCode: '09 - Uttar Pradesh',
-    address: 'Plot 14, Timber Industrial Estate, Sitapur Road, Lucknow - 226021',
-    phone: '+91 98390 44210',
-    email: 'dispatch@balajiplyfactory.in',
-    bankName: 'HDFC Bank • Ind. Area Branch',
-    accountNo: '50200048912204',
-    ifsc: 'HDFC0001482',
+    factoryName: 'SSM Infratech',
+    shortTag: 'Plywood & Doors',
+    gstin: '',
+    stateCode: '',
+    address: '',
+    phone: '',
+    email: '',
+    bankName: '',
+    accountNo: '',
+    ifsc: '',
     gstPrefix: 'GST-26-',
     nonGstPrefix: 'CH-26-',
     quotePrefix: 'QT-26-',
@@ -48,6 +48,9 @@ export const SEED_FACTORY_DATA = {
 
   purchaseOrders: [],
   supplierPayments: [],
+  contractors: [],
+  contractJobs: [],
+  contractorPayments: [],
   purchaseBills: [
     {
       id: 'po-101',

@@ -17,6 +17,7 @@ import { factoryStore, FactoryStorageError } from './services/factoryStore';
 import { ERP_THEMES, THEME_ORDER } from './utils/themes';
 import DashboardPage from './pages/DashboardPage';
 import ProductionPage from './pages/ProductionPage';
+import ContractorPage from './pages/ContractorPage';
 import StockPage from './pages/StockPage';
 import BillingPage from './pages/BillingPage';
 import WorkforcePage from './pages/WorkforcePage';
@@ -28,6 +29,7 @@ import PrintPassbookModal from './components/PrintPassbookModal';
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, dot: 'bg-amber-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
   { id: 'production', label: 'Factory & Press', icon: Factory, dot: 'bg-emerald-400', roles: ['OWNER', 'MUNIM'] },
+  { id: 'contractor', label: 'Contractor Jobs', icon: Factory, dot: 'bg-orange-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
   { id: 'stock', label: 'Godown Stock', icon: Layers, dot: 'bg-blue-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
   { id: 'billing', label: 'GST / Challan', icon: Receipt, dot: 'bg-indigo-400', roles: ['OWNER', 'ACCOUNTANT'] },
   { id: 'workforce', label: 'Payroll & Haziri', icon: Users, dot: 'bg-cyan-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
@@ -292,6 +294,9 @@ function FactoryApp({ data }) {
           )}
           {activeNav === 'production' && (
             <ProductionPage data={data} theme={theme} showToast={showToast} />
+          )}
+          {activeNav === 'contractor' && (
+            <ContractorPage data={data} showToast={showToast} />
           )}
           {activeNav === 'stock' && (
             <StockPage data={data} theme={theme} showToast={showToast} />

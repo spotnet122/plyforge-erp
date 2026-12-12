@@ -13,11 +13,13 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
+import PriceComparison from '../components/PriceComparison';
 import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
 
 export default function ProductionPage({ data, theme, showToast }) {
   const [subTab, setSubTab] = useState('press'); // 'press' | 'raw' | 'suppliers'
   const [batchError, setBatchError] = useState('');
+  const [supplierError, setSupplierError] = useState('');
   const [inwardModal, setInwardModal] = useState(null);
   const [inwardForm, setInwardForm] = useState({ qty: '', rate: '', freight: '0', paidNow: '', vehicleNo: '', date: todayISO() });
 
@@ -144,11 +146,15 @@ export default function ProductionPage({ data, theme, showToast }) {
 
   const handleAddSupplier = (e) => {
     e.preventDefault();
-    if (!newSup.name.trim()) return;
-    factoryStore.addSupplier(newSup);
-    showToast(`Supplier "${newSup.name}" added.`);
-    setShowAddSup(false);
-    setNewSup({ name: '', phone: '', city: '', category: 'Timber Logs', payableBalance: '0' });
+    try {
+      factoryStore.addSupplier(newSup);
+      setSupplierError('');
+      showToast(`Supplier "${newSup.name}" added.`);
+      setShowAddSup(false);
+      setNewSup({ name: '', phone: '', city: '', category: 'Timber Logs', payableBalance: '0' });
+    } catch (error) {
+      setSupplierError(error.message);
+    }
   };
 
   const activeRecipe = data.bomRecipes?.[batchForm.productId];
@@ -543,6 +549,14 @@ export default function ProductionPage({ data, theme, showToast }) {
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate / {inwardModal.unit} (₹)</label>
                 <input type="number" min="0" step="any" value={inwardForm.rate} onChange={(e) => setInwardForm({ ...inwardForm, rate: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                <PriceComparison
+                  kind="खरीद"
+                  unit={inwardModal.unit}
+                  value={inwardForm.rate}
+                  entries={(data.purchaseBills || []).filter((bill) => bill.rawId === inwardModal.id).map((bill) => ({
+                    id: bill.id, date: bill.date, party: bill.supplierName, qty: bill.qty, rate: bill.rate,
+                  }))}
+                />
               </div>
             </div>
             <div className="grid grid-cols-3 gap-2">
@@ -616,7 +630,8 @@ export default function ProductionPage({ data, theme, showToast }) {
             <h3 className={`text-sm font-black ${theme.textMain}`}>Add Supplier</h3>
             <input type="text" placeholder="Supplier Firm Name" value={newSup.name} onChange={(e) => setNewSup({ ...newSup, name: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} required />
             <div className="grid grid-cols-2 gap-2">
-              <input type="text" placeholder="Phone" value={newSup.phone} onChange={(e) => setNewSup({ ...newSup, phone: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`} />
+              <input type="tel" required inputMode="numeric" pattern="[0-9]{10}" placeholder="10-digit mobile *" value={newSup.phone} onChange={(e) => setNewSup({ ...newSup, phone: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`} />
+              {supplierError && <p role="alert" className="text-rose-700">{supplierError}</p>}
               <input type="text" placeholder="City" value={newSup.city} onChange={(e) => setNewSup({ ...newSup, city: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`} />
             </div>
             <input type="text" placeholder="Category (Timber / Resin)" value={newSup.category} onChange={(e) => setNewSup({ ...newSup, category: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} />
