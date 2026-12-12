@@ -387,9 +387,9 @@ export class FactoryStore {
 
   addContractor({ name, phone, ratePerSheet }) {
     const mobile = String(phone || '').replace(/\D/g, '');
-    if (!name?.trim() || mobile.length !== 10) throw new Error('ठेकेदार का नाम और 10 अंकों का मोबाइल दर्ज करें।');
+    if (!name?.trim() || mobile.length !== 10) throw new Error('Enter the contractor name and a 10-digit mobile number.');
     const rate = Number(ratePerSheet);
-    if (!Number.isFinite(rate) || rate < 0) throw new Error('सही प्रति शीट दर दर्ज करें।');
+    if (!Number.isFinite(rate) || rate < 0) throw new Error('Enter a valid rate per accepted sheet.');
     const contractor = { id: crypto.randomUUID(), name: name.trim(), phone: mobile, ratePerSheet: rate, balance: 0 };
     this._save({ ...this.data, contractors: [contractor, ...(this.data.contractors || [])] });
     return contractor;
@@ -397,20 +397,20 @@ export class FactoryStore {
 
   issueContractJob({ contractorId, materials, date, note = '' }) {
     const contractor = (this.data.contractors || []).find((item) => item.id === contractorId);
-    if (!contractor) throw new Error('ठेकेदार चुनें।');
-    if (!Array.isArray(materials) || !materials.length) throw new Error('जारी किया जाने वाला माल जोड़ें।');
+    if (!contractor) throw new Error('Select a contractor.');
+    if (!Array.isArray(materials) || !materials.length) throw new Error('Add raw material to issue.');
     const quantities = new Map();
     for (const line of materials) {
       const material = this.data.rawMaterials.find((item) => item.id === line.rawId);
       const qty = Number(line.qty);
       if (!material || !Number.isFinite(qty) || qty <= 0 || qty !== round2(qty)) {
-        throw new Error('कच्चा माल और उसकी सही मात्रा दर्ज करें।');
+        throw new Error('Enter a valid raw material and quantity.');
       }
       quantities.set(material.id, round2((quantities.get(material.id) || 0) + qty));
     }
     const issued = [...quantities].map(([rawId, qty]) => {
       const material = this.data.rawMaterials.find((item) => item.id === rawId);
-      if (qty > Number(material.stockQty || 0)) throw new Error(`${material.name} का स्टॉक पर्याप्त नहीं है।`);
+      if (qty > Number(material.stockQty || 0)) throw new Error(`${material.name} has insufficient stock.`);
       return { rawId, name: material.name, unit: material.unit, qty, unitCost: Number(material.avgCost || 0) };
     });
     const rawMaterials = this.data.rawMaterials.map((item) => ({
@@ -428,15 +428,15 @@ export class FactoryStore {
 
   receiveContractJob({ jobId, outputs, rawReturns = [], rawWaste = [] }) {
     const job = (this.data.contractJobs || []).find((item) => item.id === jobId);
-    if (!job || job.status !== 'ISSUED') throw new Error('जारी किया हुआ काम चुनें।');
-    if (!Array.isArray(outputs) || !outputs.length) throw new Error('तैयार माल की आकारवार मात्रा दर्ज करें।');
+    if (!job || job.status !== 'ISSUED') throw new Error('Select an issued job.');
+    if (!Array.isArray(outputs) || !outputs.length) throw new Error('Enter finished goods by product and size.');
     const countedOutputs = outputs.map((line) => {
       const product = this.data.finishedProducts.find((item) => item.id === line.productId);
       const goodQty = Number(line.goodQty || 0);
       const rejectedQty = Number(line.rejectedQty || 0);
       if (!product || !Number.isSafeInteger(goodQty) || !Number.isSafeInteger(rejectedQty) ||
           goodQty < 0 || rejectedQty < 0 || goodQty + rejectedQty === 0) {
-        throw new Error('हर आकार के लिए सही तैयार और रिजेक्ट शीट दर्ज करें।');
+        throw new Error('Enter valid accepted and rejected sheet counts for each size.');
       }
       return { productId: product.id, name: product.name, sizeId: product.sizeId, goodQty, rejectedQty };
     });
@@ -447,7 +447,7 @@ export class FactoryStore {
         const qty = Number(line.qty || 0);
         if (!job.materials.some((item) => item.rawId === line.rawId) ||
             !Number.isFinite(qty) || qty < 0 || qty !== round2(qty)) {
-          throw new Error('वापसी और बर्बादी की सही मात्रा दर्ज करें।');
+          throw new Error('Enter valid returned and wasted material quantities.');
         }
         bucket.set(line.rawId, round2((bucket.get(line.rawId) || 0) + qty));
       }
@@ -455,7 +455,7 @@ export class FactoryStore {
     const accounting = job.materials.map((item) => {
       const returnQty = returned.get(item.rawId) || 0;
       const wasteQty = wasted.get(item.rawId) || 0;
-      if (returnQty + wasteQty > item.qty) throw new Error(`${item.name} की वापसी और बर्बादी जारी मात्रा से अधिक है।`);
+      if (returnQty + wasteQty > item.qty) throw new Error(`${item.name} returns and waste exceed the issued quantity.`);
       return { rawId: item.rawId, returnedQty: returnQty, wasteQty, usedQty: round2(item.qty - returnQty - wasteQty) };
     });
     const rawMaterials = this.data.rawMaterials.map((item) => ({
@@ -477,7 +477,7 @@ export class FactoryStore {
 
   approveContractJob(jobId) {
     const job = (this.data.contractJobs || []).find((item) => item.id === jobId);
-    if (!job || job.status !== 'RECEIVED') throw new Error('जाँच के लिए प्राप्त हुआ काम चुनें।');
+    if (!job || job.status !== 'RECEIVED') throw new Error('Select a received job for approval.');
     const additions = new Map();
     for (const output of job.outputs) {
       additions.set(output.productId, (additions.get(output.productId) || 0) + output.goodQty);
@@ -515,7 +515,7 @@ export class FactoryStore {
     const paid = Number(amount);
     if (!job || !['APPROVED', 'SETTLED'].includes(job.status) ||
         !Number.isFinite(paid) || paid <= 0 || paid > round2(job.charge - job.paidAmount)) {
-      throw new Error('मंजूर काम के बकाया से अधिक भुगतान नहीं किया जा सकता।');
+      throw new Error('Payment exceeds the approved job balance.');
     }
     const nextPaid = round2(job.paidAmount + paid);
     const updated = { ...job, paidAmount: nextPaid, status: nextPaid === job.charge ? 'SETTLED' : 'APPROVED' };

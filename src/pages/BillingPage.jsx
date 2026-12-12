@@ -394,7 +394,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                     <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate / Sq.Ft ₹</label>
                     <input type="number" min="0" step="any" value={draftRate} onChange={(e) => setDraftRate(e.target.value)} className={`w-full px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} />
                     <PriceComparison
-                      kind="बिक्री"
+                      kind="Sale"
                       unit="Sq.Ft"
                       value={draftRate}
                       entries={data.bills.filter((bill) => bill.status !== 'VOID').flatMap((bill) =>

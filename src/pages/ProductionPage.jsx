@@ -550,7 +550,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate / {inwardModal.unit} (₹)</label>
                 <input type="number" min="0" step="any" value={inwardForm.rate} onChange={(e) => setInwardForm({ ...inwardForm, rate: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
                 <PriceComparison
-                  kind="खरीद"
+                  kind="Purchase"
                   unit={inwardModal.unit}
                   value={inwardForm.rate}
                   entries={(data.purchaseBills || []).filter((bill) => bill.rawId === inwardModal.id).map((bill) => ({

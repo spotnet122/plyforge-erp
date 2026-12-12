@@ -33,7 +33,7 @@ test('issue, receipt, rejection, approval and payment keep separate quantities a
   assert.equal(store.getState().contractors[0].balance, 100);
   store.payContractor({ jobId: job.id, amount: 40 });
   assert.equal(store.getState().contractors[0].balance, 60);
-  assert.throws(() => store.payContractor({ jobId: job.id, amount: 61 }), /बकाया/);
+  assert.throws(() => store.payContractor({ jobId: job.id, amount: 61 }), /balance/);
   store.payContractor({ jobId: job.id, amount: 60 });
   assert.equal(store.getState().contractJobs[0].status, 'SETTLED');
   assert.equal(store.getState().contractors[0].balance, 0);
@@ -48,6 +48,6 @@ test('invalid receipt leaves issued stock and job unchanged', () => {
     outputs: [{ productId: product.id, goodQty: 1, rejectedQty: 0 }],
     rawReturns: [{ rawId: raw.id, qty: 2 }],
     rawWaste: [{ rawId: raw.id, qty: 1 }],
-  }), /अधिक/);
+  }), /exceed/);
   assert.equal(store.exportBackupJSON(), before);
 });
