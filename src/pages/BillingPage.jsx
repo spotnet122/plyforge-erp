@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
 import PriceComparison from '../components/PriceComparison';
+import { whatsappLink } from '../utils/sharing';
 import { calcItemTotals, calcBillTotals, fmtINR, todayISO } from '../utils/plywoodMath';
 
 export default function BillingPage({ data, theme, initialBillType = 'GST', onPreviewBill, onPreviewPassbook, showToast }) {
@@ -223,7 +224,10 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
     const due = Math.max(0, Number(bill.grandTotal || 0) - Number(bill.paidAmount || 0));
     const sheets = (bill.items || []).reduce((a, it) => a + Number(it.qty || 0), 0);
     const msg = `*${data.settings.factoryName}*\nDoc: *${bill.billNumber}*\nParty: ${bill.partyName}\nTotal Qty: *${sheets} Sheets*\nVehicle: ${bill.vehicleNo || 'Self'} | LR: ${bill.lrNumber || '-'}\nTotal: *${fmtINR(bill.grandTotal)}*`;
-    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg + (bill.billType === 'QUOTE' ? '' : `\nBalance Due: *${fmtINR(due)}*`))}`, '_blank');
+    const party = data.parties.find((item) => item.id === bill.partyId);
+    try {
+      window.open(whatsappLink(party?.phone, msg + (bill.billType === 'QUOTE' ? '' : `\nBalance Due: *${fmtINR(due)}*`)), '_blank', 'noopener,noreferrer');
+    } catch (error) { showToast(error.message); }
   };
 
   const filteredBills = data.bills.filter((b) => {
@@ -393,16 +397,6 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                   <div className="col-span-4">
                     <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate / Sq.Ft ₹</label>
                     <input type="number" min="0" step="any" value={draftRate} onChange={(e) => setDraftRate(e.target.value)} className={`w-full px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} />
-                    <PriceComparison
-                      kind="Sale"
-                      unit="Sq.Ft"
-                      value={draftRate}
-                      entries={data.bills.filter((bill) => bill.status !== 'VOID').flatMap((bill) =>
-                        (bill.items || []).filter((item) => item.productId === selectedProdId).map((item) => ({
-                          id: bill.id, date: bill.date, party: bill.partyName, qty: item.qty, rate: item.ratePerSqFt,
-                        }))
-                      )}
-                    />
                   </div>
                   <div className="col-span-3">
                     <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Disc %</label>
@@ -420,6 +414,19 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                     </button>
                   </div>
                 </div>
+
+                <PriceComparison
+                  kind="Sale"
+                  unit="Sq.Ft"
+                  value={draftRate}
+                  effectiveValue={Number(draftRate || 0) * (1 - Number(draftDisc || 0) / 100)}
+                  entries={data.bills.filter((bill) => bill.status !== 'VOID').flatMap((bill) =>
+                    (bill.items || []).filter((item) => item.productId === selectedProdId).map((item) => ({
+                      id: bill.id, reference: bill.billNumber, date: bill.date, party: bill.partyName, qty: item.qty, rate: item.ratePerSqFt,
+                      effectiveRate: Number(item.ratePerSqFt || 0) * (1 - Number(item.discountPct || 0) / 100),
+                    }))
+                  )}
+                />
               </div>
 
               {draftPreview && selectedSku && (
@@ -664,7 +671,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                       <div className="text-right font-mono">
                         <strong className={`text-sm ${theme.textMain}`}>{fmtINR(q.grandTotal)}</strong>
                         <div className={`text-[10px] font-bold ${q.status === 'CONVERTED' ? 'text-emerald-600' : 'text-teal-600'}`}>
-                          {q.status === 'CONVERTED' ? `→ ${q.convertedBillNo}` : 'OPEN QUOTE'}
+                          {q.status === 'CONVERTED' ? `→ ${q.convertedBillNo}` : q.status === 'ORDERED' ? `→ ${q.orderNumber}` : 'OPEN QUOTE'}
                         </div>
                       </div>
                     </div>
@@ -672,8 +679,14 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                       <button type="button" onClick={() => onPreviewBill(q)} className="px-2.5 py-1 rounded-lg bg-teal-100 text-teal-800 font-bold flex items-center gap-1 cursor-pointer">
                         <Printer className="w-3 h-3" /> Print Quote
                       </button>
-                      {q.status !== 'CONVERTED' && (
+                      {q.status === 'OPEN' && (
                         <>
+                          <button type="button" className="rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white" onClick={() => {
+                            const deliveryDate = window.prompt('Promised delivery date (YYYY-MM-DD)', todayISO());
+                            if (deliveryDate === null) return;
+                            try { const order = factoryStore.createSalesOrderFromQuote(q.id, { deliveryDate }); showToast(`Sales order ${order.orderNumber} created.`); }
+                            catch (error) { showToast(error.message); }
+                          }}>Create Sales Order</button>
                           <button
                             type="button"
                             onClick={() => {
@@ -703,6 +716,28 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
             </div>
           </div>
 
+          <div className={`${theme.cardBg} rounded-2xl overflow-hidden lg:col-span-2`}>
+            <h3 className="border-b border-stone-200 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-emerald-800">Sales Orders</h3>
+            <div className={`divide-y ${theme.divideCls}`}>
+              {(data.salesOrders || []).length === 0 && <p className="p-4 text-xs text-stone-500">Create an order from an open quotation.</p>}
+              {(data.salesOrders || []).map((order) => <div key={order.id} className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs">
+                <div><strong>{order.orderNumber} · {order.partyName}</strong><p className="text-stone-600">{order.status} · {order.items.reduce((sum, item) => sum + Number(item.qty || 0), 0)} sheets · Promised {order.deliveryDate}{order.quoteId ? ` · Quote ${order.billNumber}` : ''}</p></div>
+                {order.status === 'OPEN' && <div className="flex flex-wrap gap-2">
+                  {['GST', 'NON_GST'].map((type) => <button key={type} type="button" className="rounded-lg bg-indigo-600 px-2.5 py-1 font-bold text-white" onClick={() => {
+                    try { const bill = factoryStore.convertSalesOrderToBill(order.id, type); showToast(`Billed ${order.orderNumber} as ${bill.billNumber}.`); onPreviewBill(bill); }
+                    catch (error) { showToast(error.message); }
+                  }}>Bill as {type === 'GST' ? 'GST' : 'Challan'}</button>)}
+                  <button type="button" className="rounded-lg bg-rose-100 px-2.5 py-1 font-bold text-rose-800" onClick={() => {
+                    const reason = window.prompt('Reason to cancel sales order');
+                    if (reason !== null) try { factoryStore.cancelSalesOrder(order.id, reason); showToast('Sales order cancelled.'); }
+                    catch (error) { showToast(error.message); }
+                  }}>Cancel</button>
+                </div>}
+                {order.status === 'BILLED' && <span className="font-semibold text-emerald-800">Invoice {order.billNumber}</span>}
+              </div>)}
+            </div>
+          </div>
+
           <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
             <div className="px-4 py-2.5 border-b border-stone-200/70">
               <h3 className="text-xs font-black uppercase tracking-wider text-rose-600">Sales Returns / Credit Notes</h3>
@@ -723,6 +758,13 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                       <button type="button" onClick={() => onPreviewBill(cn)} className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 font-bold inline-flex items-center gap-1 cursor-pointer">
                         <Printer className="w-3 h-3" /> Print CN
                       </button>
+                      {Number(cn.refundDue || 0) > Number(cn.refundPaid || 0) && <button type="button" className="block rounded-lg bg-amber-100 px-2.5 py-1 font-bold text-amber-900" onClick={() => {
+                        const due = Number(cn.refundDue || 0) - Number(cn.refundPaid || 0);
+                        const amount = window.prompt(`Refund due ${fmtINR(due)}. Enter amount paid to customer:`, String(due));
+                        if (amount === null) return;
+                        try { factoryStore.payCustomerRefund({ creditNoteId: cn.id, amount: Number(amount) }); showToast('Customer refund recorded.'); }
+                        catch (error) { showToast(error.message); }
+                      }}>Record refund {fmtINR(Number(cn.refundDue || 0) - Number(cn.refundPaid || 0))}</button>}
                     </div>
                   </div>
                 ))

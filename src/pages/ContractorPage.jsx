@@ -15,6 +15,8 @@ export default function ContractorPage({ data, showToast }) {
   const [returns, setReturns] = useState({});
   const [waste, setWaste] = useState({});
   const [payment, setPayment] = useState({});
+  const [quality, setQuality] = useState({ target: '', qty: '', outcome: 'REWORK', reason: '' });
+  const [rework, setRework] = useState({});
   const selectedJob = (data.contractJobs || []).find((job) => job.id === receipt.jobId);
 
   const run = (action, message) => {
@@ -52,7 +54,7 @@ export default function ContractorPage({ data, showToast }) {
           <div className="grid gap-2 sm:grid-cols-3">
             <input required className={field} placeholder="Name" value={contractor.name} onChange={(e) => setContractor({ ...contractor, name: e.target.value })} />
             <input required className={field} inputMode="numeric" placeholder="10-digit mobile" value={contractor.phone} onChange={(e) => setContractor({ ...contractor, phone: e.target.value })} />
-            <input required className={field} type="number" min="0" step="0.01" placeholder="Rate per accepted sheet" value={contractor.ratePerSheet} onChange={(e) => setContractor({ ...contractor, ratePerSheet: e.target.value })} />
+            <input required className={field} type="number" min="0" step="0.01" placeholder="Rate / sheet (₹)" value={contractor.ratePerSheet} onChange={(e) => setContractor({ ...contractor, ratePerSheet: e.target.value })} />
           </div>
           <button className={button}>Save Contractor</button>
         </form>
@@ -171,6 +173,50 @@ export default function ContractorPage({ data, showToast }) {
           </div>}
         </div>)}
       </div>
+
+      <section className="space-y-3 rounded-xl bg-white p-4 shadow">
+        <h3 className="font-bold">Rejected Goods & Rework Register</h3>
+        <p className="text-xs text-stone-600">Classify each rejected size as scrap or rework. Only recovered sheets enter saleable stock after rework is closed.</p>
+        <div className="grid gap-2 sm:grid-cols-4">
+          <select className={field} value={quality.target} onChange={(event) => setQuality({ ...quality, target: event.target.value })} aria-label="Rejected job and product">
+            <option value="">Select rejected output</option>
+            {(data.contractJobs || []).filter((job) => ['APPROVED', 'SETTLED'].includes(job.status)).flatMap((job) =>
+              job.outputs.filter((output) => output.rejectedQty > 0).map((output) => {
+                const classified = (data.qualityDispositions || []).filter((item) => item.jobId === job.id && item.productId === output.productId).reduce((sum, item) => sum + item.qty, 0);
+                return <option key={`${job.id}:${output.productId}`} value={`${job.id}:${output.productId}`} disabled={classified >= output.rejectedQty}>
+                  {job.number} · {output.name} ({output.sizeId}) · {output.rejectedQty - classified} unclassified
+                </option>;
+              }))}
+          </select>
+          <input className={field} type="number" min="1" step="1" placeholder="Rejected sheets" value={quality.qty} onChange={(event) => setQuality({ ...quality, qty: event.target.value })} />
+          <select className={field} value={quality.outcome} onChange={(event) => setQuality({ ...quality, outcome: event.target.value })}><option value="REWORK">Send to rework</option><option value="SCRAP">Scrap</option></select>
+          <input className={field} placeholder="Quality reason *" value={quality.reason} onChange={(event) => setQuality({ ...quality, reason: event.target.value })} />
+        </div>
+        <button type="button" className={button} onClick={() => run(() => {
+          const [jobId, productId] = quality.target.split(':');
+          factoryStore.classifyRejectedGoods({ jobId, productId, qty: Number(quality.qty), outcome: quality.outcome, reason: quality.reason });
+          setQuality({ target: '', qty: '', outcome: 'REWORK', reason: '' });
+        }, 'Rejected goods classified.')}>Record Quality Decision</button>
+        {(data.qualityDispositions || []).map((record) => {
+          const job = data.contractJobs.find((item) => item.id === record.jobId);
+          const product = data.finishedProducts.find((item) => item.id === record.productId);
+          const draft = rework[record.id] || { recoveredQty: '', scrapQty: '', additionalCost: '', note: '' };
+          return <div key={record.id} className="rounded-lg border p-3 text-sm">
+            <strong>{job?.number} · {product?.name} · {record.qty} sheets · {record.outcome} · {record.status}</strong>
+            <p className="text-stone-600">{record.date} · {record.reason}</p>
+            {record.status === 'CLOSED' && record.outcome === 'REWORK' && <p>Recovered {record.recoveredQty} · Scrapped {record.scrapQty} · Extra rework cost {fmtINR(record.additionalCost)}</p>}
+            {record.status === 'OPEN' && <div className="mt-2 space-y-2">
+              <div className="grid gap-2 sm:grid-cols-4">
+                <input className={field} type="number" min="0" step="1" placeholder="Recovered sheets" value={draft.recoveredQty} onChange={(event) => setRework({ ...rework, [record.id]: { ...draft, recoveredQty: event.target.value } })} />
+                <input className={field} type="number" min="0" step="1" placeholder="Scrapped sheets" value={draft.scrapQty} onChange={(event) => setRework({ ...rework, [record.id]: { ...draft, scrapQty: event.target.value } })} />
+                <input className={field} type="number" min="0" step="0.01" placeholder="Extra cost ₹" value={draft.additionalCost} onChange={(event) => setRework({ ...rework, [record.id]: { ...draft, additionalCost: event.target.value } })} />
+                <input className={field} placeholder="Completion note" value={draft.note} onChange={(event) => setRework({ ...rework, [record.id]: { ...draft, note: event.target.value } })} />
+              </div>
+              <button type="button" className={button} onClick={() => run(() => factoryStore.completeRework({ dispositionId: record.id, ...draft }), 'Rework closed and recovered stock updated.')}>Close Rework</button>
+            </div>}
+          </div>;
+        })}
+      </section>
     </div>
   );
 }

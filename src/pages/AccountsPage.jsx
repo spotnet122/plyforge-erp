@@ -38,7 +38,7 @@ export default function AccountsPage({ data, theme, showToast }) {
     const valid = data.bills.filter((b) => b.status !== 'VOID');
     const revenue = valid.reduce((a, b) => a + Number(b.subTaxable || 0), 0);
     const gstOut = valid.filter((b) => b.billType === 'GST').reduce((a, b) => a + Number(b.totalTaxAmt || 0), 0);
-    const expTotal = data.expenses.reduce((a, e) => a + Number(e.amount || 0), 0);
+    const expTotal = data.expenses.filter((item) => item.status !== 'VOID').reduce((a, e) => a + Number(e.amount || 0), 0);
     const payrollPaid = data.salaryPayouts.reduce((a, p) => a + Number(p.netPaid || 0), 0);
     return { revenue, gstOut, expTotal, payrollPaid };
   }, [data]);
@@ -221,7 +221,7 @@ export default function AccountsPage({ data, theme, showToast }) {
                 <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Factory Expense Book</h3>
               </div>
               <div className={`divide-y ${theme.divideCls}`}>
-                {data.expenses.map((exp) => (
+                {data.expenses.filter((exp) => exp.status !== 'VOID').map((exp) => (
                   <div key={exp.id} className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${theme.tableRowHover}`}>
                     <div className="min-w-0">
                       <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-black">{exp.category}</span>
@@ -230,7 +230,12 @@ export default function AccountsPage({ data, theme, showToast }) {
                     </div>
                     <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
                       <strong className="font-mono text-rose-600">{fmtINR(exp.amount)}</strong>
-                      <button type="button" onClick={() => factoryStore.deleteExpense(exp.id)} className="text-stone-400 hover:text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                      <button type="button" onClick={() => {
+                        const reason = window.prompt('Reason to void this expense');
+                        if (reason === null) return;
+                        try { factoryStore.deleteExpense(exp.id, reason); showToast('Expense voided with a reason.'); }
+                        catch (error) { showToast(error.message); }
+                      }} className="text-stone-400 hover:text-rose-600 cursor-pointer" title="Void expense with reason"><Trash2 className="w-3.5 h-3.5" /></button>
                     </div>
                   </div>
                 ))}

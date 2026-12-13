@@ -50,7 +50,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
     }).length;
     const totalAdvances = activeEmps.reduce((a, e) => a + Number(e.advanceBalance || 0), 0);
 
-    const totalExpenses = data.expenses.reduce((a, e) => a + Number(e.amount || 0), 0);
+    const totalExpenses = data.expenses.filter((item) => item.status !== 'VOID').reduce((a, e) => a + Number(e.amount || 0), 0);
     const lowRaw = data.rawMaterials.filter((r) => Number(r.stockQty) <= Number(r.minQty));
     const lowFinished = data.finishedProducts.filter((p) => Number(p.sheetStock) <= Number(p.minStock));
 

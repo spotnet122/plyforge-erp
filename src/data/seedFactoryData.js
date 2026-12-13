@@ -2,6 +2,7 @@ import { todayISO, currentMonthISO } from '../utils/plywoodMath.js';
 
 const today = todayISO();
 const month = currentMonthISO();
+const previousWeek = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * 86400000).toISOString().slice(0, 10);
 
 export const SEED_FACTORY_DATA = {
   settings: {
@@ -119,7 +120,21 @@ export const SEED_FACTORY_DATA = {
     { id: 'demo-cpay-1', jobId: 'demo-job-approved', contractorId: 'demo-ct-1', amount: 1000, mode: 'Bank', date: today },
     { id: 'demo-cpay-2', jobId: 'demo-job-settled', contractorId: 'demo-ct-2', amount: 600, mode: 'Bank', date: today },
   ],
+  qualityDispositions: [
+    { id: 'demo-qa-open', jobId: 'demo-job-approved', productId: 'fp1', qty: 2,
+      outcome: 'REWORK', status: 'OPEN', reason: 'Edge chips need trimming', date: today },
+    { id: 'demo-qa-scrap', jobId: 'demo-job-settled', productId: 'fp7', qty: 1,
+      outcome: 'SCRAP', status: 'CLOSED', reason: 'Delaminated board', date: today },
+  ],
+  stockAdjustments: [],
   purchaseBills: [
+    {
+      id: 'po-demo-previous', grnNumber: 'PO-DEMO-PREV', date: previousWeek,
+      supplierId: 'sup2', supplierName: 'Yamunanagar Veneers Co.',
+      rawId: 'rm2', rawName: 'Poplar Core Veneer (1.8mm)', qty: 2000,
+      unit: 'Sheets', rate: 22, freight: 1600, totalAmt: 45600,
+      paidAmt: 45600, creditAmt: 0, vehicleNo: 'HR-58-D-1001',
+    },
     {
       id: 'po-101',
       grnNumber: 'PO-26-501',
@@ -259,6 +274,12 @@ export const SEED_FACTORY_DATA = {
       paidAmount: 200000,
       paymentMode: 'RTGS',
       status: 'PARTIAL',
+      shipments: [{
+        id: 'demo-dsp-delivered', number: 'GST-26-102-D1', date: today, status: 'DELIVERED',
+        vehicleNo: 'UP-32-JT-8841', transporter: 'Demo Transport Co.', lrNumber: 'LR-44021',
+        note: 'Sample delivered load', items: [{ productId: 'fp1', qty: 30 }, { productId: 'fp3', qty: 20 }],
+        deliveredOn: today, receivedBy: 'Customer storekeeper', proofNote: 'Signed delivery copy',
+      }],
     },
     {
       id: 'b-102',
@@ -290,6 +311,11 @@ export const SEED_FACTORY_DATA = {
       paidAmount: 62500,
       paymentMode: 'Cash + UPI',
       status: 'PARTIAL',
+      shipments: [{
+        id: 'demo-dsp-transit', number: 'CH-26-216-D1', date: today, status: 'DISPATCHED',
+        vehicleNo: 'UP-41-T-2190', transporter: 'Sample Driver', lrNumber: 'CH-DISP-09',
+        note: 'Demo load awaiting receipt', items: [{ productId: 'fp5', qty: 20 }],
+      }],
     },
     {
       id: 'b-103',
@@ -356,8 +382,19 @@ export const SEED_FACTORY_DATA = {
       status: 'OPEN',
     },
   ],
+  salesOrders: [{
+    id: 'demo-so-1', orderNumber: 'SO-DEMO-1', quoteId: '', date: today,
+    deliveryDate: today, partyId: 'pt2', partyName: 'Verma Timber & Glass Emporium',
+    partyCity: 'Lucknow', partyGstin: '09BGHPV3310K1Z2', status: 'OPEN',
+    note: 'Sample sales order for client review', taxMode: 'INTRA', gstRate: 18,
+    loadingCharges: 500, freightCharges: 0,
+    items: [{ productId: 'fp2', name: 'Balaji Gold Marine BWP 710 • 12mm', sizeId: '8x4',
+      sqftPerSheet: 32, qty: 25, totalSqFt: 800, ratePerSqFt: 66, discountPct: 3,
+      taxable: 51216 }],
+  }],
 
   creditNotes: [],
+  customerRefunds: [],
 
   partyPayments: [
     { id: 'pp-1', partyId: 'pt1', partyName: 'Agarwal Ply & Hardware House', date: today, amount: 200000, mode: 'RTGS', note: 'Against GST-26-102' },

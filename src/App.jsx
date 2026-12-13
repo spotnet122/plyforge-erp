@@ -12,19 +12,23 @@ import {
   Sparkles,
   CheckCircle2,
   ShieldCheck,
+  Truck,
+  BarChart3,
 } from 'lucide-react';
 import { factoryStore, FactoryStorageError } from './services/factoryStore';
 import { ERP_THEMES, THEME_ORDER } from './utils/themes';
-import DashboardPage from './pages/DashboardPage';
-import ProductionPage from './pages/ProductionPage';
-import ContractorPage from './pages/ContractorPage';
-import StockPage from './pages/StockPage';
-import BillingPage from './pages/BillingPage';
-import WorkforcePage from './pages/WorkforcePage';
-import AccountsPage from './pages/AccountsPage';
 import PrintBillModal from './components/PrintBillModal';
 import PrintPayslipModal from './components/PrintPayslipModal';
 import PrintPassbookModal from './components/PrintPassbookModal';
+const DashboardPage = React.lazy(() => import('./pages/DashboardPage'));
+const ProductionPage = React.lazy(() => import('./pages/ProductionPage'));
+const ContractorPage = React.lazy(() => import('./pages/ContractorPage'));
+const DispatchPage = React.lazy(() => import('./pages/DispatchPage'));
+const InsightsPage = React.lazy(() => import('./pages/InsightsPage'));
+const StockPage = React.lazy(() => import('./pages/StockPage'));
+const BillingPage = React.lazy(() => import('./pages/BillingPage'));
+const WorkforcePage = React.lazy(() => import('./pages/WorkforcePage'));
+const AccountsPage = React.lazy(() => import('./pages/AccountsPage'));
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, dot: 'bg-amber-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
@@ -32,8 +36,10 @@ const NAV_ITEMS = [
   { id: 'contractor', label: 'Contractor Jobs', icon: Factory, dot: 'bg-orange-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
   { id: 'stock', label: 'Godown Stock', icon: Layers, dot: 'bg-blue-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
   { id: 'billing', label: 'GST / Challan', icon: Receipt, dot: 'bg-indigo-400', roles: ['OWNER', 'ACCOUNTANT'] },
+  { id: 'dispatch', label: 'Dispatch & Delivery', icon: Truck, dot: 'bg-teal-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
   { id: 'workforce', label: 'Payroll & Haziri', icon: Users, dot: 'bg-cyan-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
   { id: 'accounts', label: 'Accounts & Studio', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'ACCOUNTANT'] },
+  { id: 'insights', label: 'Analytics & Advisor', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER', 'ACCOUNTANT'] },
 ];
 
 export default function App() {
@@ -212,10 +218,10 @@ function FactoryApp({ data }) {
 
           <div className="p-2.5 rounded-xl bg-white/8 border border-white/10 text-[10px] space-y-1">
             <div className="font-black text-amber-300 flex items-center gap-1">
-              <Sparkles className="w-3 h-3 shrink-0" /> Phase 1 • Local Testing
+              <Sparkles className="w-3 h-3 shrink-0" /> Client Review Demo
             </div>
             <p className="opacity-75 leading-relaxed">
-              Test Owner, Accountant &amp; Munim views live. Ready for Phase 2 Cloud DB &amp; Auth.
+              Review factory workflows with sample records. Shared access requires Cloud DB &amp; Auth.
             </p>
           </div>
         </div>
@@ -292,6 +298,7 @@ function FactoryApp({ data }) {
           <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900" role="note">
             Demo only. Records are stored in this browser. Do not enter real factory or personal data.
           </p>
+          <React.Suspense fallback={<p className="p-4 text-sm text-stone-600">Loading factory screen…</p>}>
           {activeNav === 'dashboard' && (
             <DashboardPage data={data} theme={theme} activeRole={activeRole} onNavigate={handleNavigate} onStartBill={handleStartBill} />
           )}
@@ -307,12 +314,19 @@ function FactoryApp({ data }) {
           {activeNav === 'billing' && (
             <BillingPage data={data} theme={theme} initialBillType={initialBillMode} onPreviewBill={setPreviewBill} onPreviewPassbook={setPreviewPassbookParty} showToast={showToast} />
           )}
+          {activeNav === 'dispatch' && (
+            <DispatchPage data={data} showToast={showToast} />
+          )}
           {activeNav === 'workforce' && (
             <WorkforcePage data={data} theme={theme} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />
           )}
           {activeNav === 'accounts' && (
             <AccountsPage data={data} theme={theme} showToast={showToast} />
           )}
+          {activeNav === 'insights' && (
+            <InsightsPage data={data} showToast={showToast} />
+          )}
+          </React.Suspense>
           </div>
         </main>
       </div>

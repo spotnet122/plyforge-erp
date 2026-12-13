@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { X, Printer, Send, BookOpen } from 'lucide-react';
 import { fmtINR } from '../utils/plywoodMath';
+import { whatsappLink } from '../utils/sharing';
 
 export default function PrintPassbookModal({ party, data, onClose }) {
   const entries = useMemo(() => {
@@ -43,6 +44,10 @@ export default function PrintPassbookModal({ party, data, onClose }) {
         });
       });
 
+    (data.customerRefunds || []).filter((refund) => refund.partyId === party.id).forEach((refund) => {
+      list.push({ date: refund.date, ref: 'REFUND', desc: 'Credit note refund paid', debit: Number(refund.amount || 0), credit: 0 });
+    });
+
     list.sort((a, b) => String(a.date).localeCompare(String(b.date)));
     return list;
   }, [party, data]);
@@ -54,7 +59,8 @@ export default function PrintPassbookModal({ party, data, onClose }) {
 
   const sendWhatsAppReminder = () => {
     const msg = `*${data.settings.factoryName} — Ledger Statement*\nParty: *${party.name}*\nTotal Billed: ${fmtINR(totalBilled)}\nTotal Paid/Credited: ${fmtINR(totalCredited)}\n*Current Closing Balance Due: ${fmtINR(party.balance)}*\nKindly clear pending balance at the earliest.`;
-    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`, '_blank');
+    try { window.open(whatsappLink(party.phone, msg), '_blank', 'noopener,noreferrer'); }
+    catch (error) { window.alert(error.message); }
   };
 
   return (

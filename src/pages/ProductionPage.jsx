@@ -553,8 +553,10 @@ export default function ProductionPage({ data, theme, showToast }) {
                   kind="Purchase"
                   unit={inwardModal.unit}
                   value={inwardForm.rate}
+                  effectiveValue={Number(inwardForm.rate || 0) + Number(inwardForm.freight || 0) / Math.max(1, Number(inwardForm.qty || 0))}
                   entries={(data.purchaseBills || []).filter((bill) => bill.rawId === inwardModal.id).map((bill) => ({
-                    id: bill.id, date: bill.date, party: bill.supplierName, qty: bill.qty, rate: bill.rate,
+                    id: bill.id, reference: bill.grnNumber, date: bill.date, party: bill.supplierName, qty: bill.qty, rate: bill.rate,
+                    effectiveRate: Number(bill.rate || 0) + Number(bill.freight || 0) / Math.max(1, Number(bill.qty || 0)),
                   }))}
                 />
               </div>

@@ -23,7 +23,7 @@ beforeEach(() => {
     billType: 'GST',
     partyId: state.parties[0].id,
     partyName: state.parties[0].name,
-    items: [{ productId: state.finishedProducts[0].id, qty: 3 }],
+    items: [{ productId: state.finishedProducts[0].id, qty: 3, ratePerSqFt: 1 }],
     grandTotal: 100,
     paidAmount: 0,
   };
@@ -89,4 +89,24 @@ test('returns cannot exceed sold sheets, and voiding restores only remaining dis
   assert.equal(store.exportBackupJSON(), before);
   store.voidBill(bill.id);
   assert.equal(store.getState().finishedProducts[0].sheetStock, 5);
+});
+
+test('paid returns create an explicit customer refund balance', () => {
+  const productId = invoice.items[0].productId;
+  const bill = store.createBill({ ...invoice, items: [{ ...invoice.items[0], qty: 2, sqftPerSheet: 32, ratePerSqFt: 1 }], grandTotal: 76, paidAmount: 76 });
+  const note = store.createCreditNoteReturn({ origBillId: bill.id, returnQtyByProduct: { [productId]: 1 } });
+  assert.equal(note.refundDue, 38);
+  assert.equal(note.appliedToBalance, 0);
+  assert.throws(() => store.payCustomerRefund({ creditNoteId: note.id, amount: 39 }), /exceeds/);
+  store.payCustomerRefund({ creditNoteId: note.id, amount: 38 });
+  assert.equal(store.getState().creditNotes[0].refundPaid, 38);
+  assert.equal(store.getState().customerRefunds[0].amount, 38);
+  assert.throws(() => store.voidBill(bill.id), /paid invoice/);
+});
+
+test('customer and invoice payments cannot silently exceed dues', () => {
+  const party = store.getState().parties[0];
+  assert.throws(() => store.receivePartyPayment({ partyId: party.id, amount: party.balance + 1 }), /exceeds/);
+  const bill = store.createBill(invoice);
+  assert.throws(() => store.collectBillDue({ billId: bill.id, amount: 999 }), /exceeds/);
 });

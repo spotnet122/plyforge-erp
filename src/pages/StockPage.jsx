@@ -17,6 +17,7 @@ export default function StockPage({ data, theme, showToast }) {
   const [thickFilter, setThickFilter] = useState('ALL');
   const [sizeFilter, setSizeFilter] = useState('ALL');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [adjustError, setAdjustError] = useState('');
 
   const [newSku, setNewSku] = useState({
     name: '',
@@ -95,8 +96,19 @@ export default function StockPage({ data, theme, showToast }) {
     showToast('Godown stock matrix exported to CSV.');
   };
 
+  const handleAdjust = (product, delta) => {
+    const reason = window.prompt(`Reason for ${delta > 0 ? 'adding' : 'removing'} ${Math.abs(delta)} sheets of ${product.name}`);
+    if (reason === null) return;
+    try {
+      factoryStore.adjustFinishedStock(product.id, delta, reason);
+      setAdjustError('');
+      showToast('Stock adjustment recorded.');
+    } catch (error) { setAdjustError(error.message); }
+  };
+
   return (
     <div className="space-y-3.5 animate-enter">
+      {adjustError && <p role="alert" className="rounded-lg bg-rose-100 p-2 text-sm text-rose-800">{adjustError}</p>}
       {/* Compact Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -257,10 +269,10 @@ export default function StockPage({ data, theme, showToast }) {
                     </td>
                     <td className="px-3 py-2.5 text-center whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
-                        <button type="button" onClick={() => factoryStore.adjustFinishedStock(p.id, -5)} className="p-1 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200 cursor-pointer" title="-5">
+                        <button type="button" onClick={() => handleAdjust(p, -5)} className="p-1 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200 cursor-pointer" title="Remove 5 sheets with reason">
                           <Minus className="w-3.5 h-3.5" />
                         </button>
-                        <button type="button" onClick={() => factoryStore.adjustFinishedStock(p.id, 5)} className="p-1 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 cursor-pointer" title="+5">
+                        <button type="button" onClick={() => handleAdjust(p, 5)} className="p-1 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 cursor-pointer" title="Add 5 sheets with reason">
                           <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -272,6 +284,13 @@ export default function StockPage({ data, theme, showToast }) {
           </table>
         </div>
       </div>
+
+      <details className={`${theme.cardBg} rounded-xl p-3 text-xs`}>
+        <summary className="cursor-pointer font-bold">Stock adjustment history ({(data.stockAdjustments || []).length})</summary>
+        <div className="mt-2 max-h-64 overflow-auto"><table className="w-full min-w-[520px] text-left"><thead><tr><th>Date</th><th>Product</th><th>Change</th><th>Before → After</th><th>Reason</th></tr></thead><tbody>
+          {(data.stockAdjustments || []).map((item) => <tr key={item.id} className="border-t"><td className="py-2">{item.date}</td><td>{item.productName}</td><td>{item.delta > 0 ? '+' : ''}{item.delta}</td><td>{item.before} → {item.after}</td><td>{item.reason}</td></tr>)}
+        </tbody></table></div>
+      </details>
 
       {/* Add Plywood SKU Modal */}
       {showAddModal && (

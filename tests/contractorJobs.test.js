@@ -85,10 +85,12 @@ test('contractor demo can be loaded into an existing empty contractor ledger onc
   empty.contractors = [];
   empty.contractJobs = [];
   empty.contractorPayments = [];
+  empty.qualityDispositions = [];
   store.importBackupJSON(JSON.stringify(empty));
   store.loadContractorDemoData();
   assert.equal(store.getState().contractJobs.length, 4);
   assert.equal(store.getState().contractorPayments.length, 2);
+  assert.equal(store.getState().qualityDispositions.length, 2);
   assert.throws(() => store.loadContractorDemoData(), /only before/);
   const received = store.receiveContractJob({
     jobId: 'demo-job-issued',
