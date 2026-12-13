@@ -140,7 +140,7 @@ export default function ContractorPage({ data, showToast }) {
             <strong>{job.number} · {job.contractorName} · {job.status}</strong>
             <span>Contractor charge {fmtINR(job.charge || 0)} · Balance {fmtINR((job.charge || 0) - (job.paidAmount || 0))}</span>
           </div>
-          <p className="text-stone-600">Issued {job.date} · {job.materials.length} material{job.materials.length === 1 ? '' : 's'} · Estimated issue value {fmtINR(job.materials.reduce((sum, item) => sum + item.qty * item.unitCost, 0))}</p>
+          <p className="text-stone-600">Issued {job.date} · {job.materials.length} {job.materials.length === 1 ? 'material' : 'materials'} · Estimated issue value {fmtINR(job.materials.reduce((sum, item) => sum + item.qty * item.unitCost, 0))}</p>
           <details className="mt-2 rounded-lg bg-stone-50 p-3">
             <summary className="cursor-pointer font-semibold">View material issue and job details</summary>
             {job.note && <p className="mt-2">Work: {job.note}</p>}
