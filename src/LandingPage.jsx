@@ -11,16 +11,16 @@ export default function LandingPage() {
   return (
     <div className="min-h-screen bg-[#f3f0e9] text-[#1f2d26]">
       <header className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-5 sm:px-8">
-        <a href="/" className="flex items-center gap-3" aria-label="SSM Infratech home">
+        <a href="./" className="flex items-center gap-3" aria-label="SSM Infratech home">
           <span className="grid size-10 place-items-center rounded-lg bg-[#183f35] text-sm font-black text-[#e8ca87]">SSM</span>
           <span className="text-lg font-black tracking-tight">SSM Infratech</span>
         </a>
-        <a href="?app=1" className="rounded-full border border-[#1f473a] px-5 py-2.5 text-sm font-bold transition hover:bg-[#183f35] hover:text-white">Factory app <span aria-hidden="true">↗</span></a>
+        <a href="?app=1" className="rounded-full border border-[#1f473a] px-5 py-2.5 text-sm font-bold transition hover:bg-[#183f35] hover:text-white">Explore demo <span aria-hidden="true">↗</span></a>
       </header>
 
       <main>
         <section className="relative isolate mx-auto min-h-[610px] max-w-[1600px] overflow-hidden bg-[#172e28] text-white lg:min-h-[690px]">
-          <img src="/factory-hero.webp" alt="Plywood and flush doors on a factory production line" className="absolute inset-0 h-full w-full object-cover object-center" fetchPriority="high" />
+          <img src={`${import.meta.env.BASE_URL}factory-hero.webp`} alt="Plywood and flush doors on a factory production line" className="absolute inset-0 h-full w-full object-cover object-center" fetchPriority="high" />
           <div className="absolute inset-0 bg-gradient-to-r from-[#10251f]/95 via-[#10251f]/72 to-[#10251f]/5" />
           <div className="relative mx-auto flex min-h-[610px] max-w-7xl flex-col justify-center px-6 py-20 sm:px-10 lg:min-h-[690px]">
             <p className="mb-5 w-fit border-l-4 border-[#d7af68] pl-3 text-xs font-black uppercase tracking-[0.24em] text-[#f5d89d]">SSM Infratech</p>

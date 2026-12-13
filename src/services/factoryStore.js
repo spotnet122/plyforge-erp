@@ -395,6 +395,18 @@ export class FactoryStore {
     return contractor;
   }
 
+  loadContractorDemoData() {
+    if ((this.data.contractors || []).length || (this.data.contractJobs || []).length) {
+      throw new Error('Contractor demo can be loaded only before contractor records are entered.');
+    }
+    this._save({
+      ...this.data,
+      contractors: this._clone(SEED_FACTORY_DATA.contractors),
+      contractJobs: this._clone(SEED_FACTORY_DATA.contractJobs),
+      contractorPayments: this._clone(SEED_FACTORY_DATA.contractorPayments),
+    });
+  }
+
   issueContractJob({ contractorId, materials, date, note = '' }) {
     const contractor = (this.data.contractors || []).find((item) => item.id === contractorId);
     if (!contractor) throw new Error('Select a contractor.');

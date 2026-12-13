@@ -29,9 +29,15 @@ export default function ContractorPage({ data, showToast }) {
 
   return (
     <div className="space-y-5 text-stone-900">
-      <header>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
         <h2 className="text-xl font-black">Contractor Production</h2>
         <p className="text-sm text-stone-600">Issued materials, accepted and rejected output by size, approval and payment</p>
+        </div>
+        {!(data.contractors || []).length && !(data.contractJobs || []).length &&
+          <button type="button" className={button} onClick={() => run(() => factoryStore.loadContractorDemoData(), 'Contractor demo records loaded.')}>
+            Load Contractor Demo
+          </button>}
       </header>
       {error && <p role="alert" className="rounded-lg bg-rose-100 p-3 text-sm text-rose-800">{error}</p>}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -134,9 +140,27 @@ export default function ContractorPage({ data, showToast }) {
             <strong>{job.number} · {job.contractorName} · {job.status}</strong>
             <span>Contractor charge {fmtINR(job.charge || 0)} · Balance {fmtINR((job.charge || 0) - (job.paidAmount || 0))}</span>
           </div>
-          <p>Issued {job.materials.map((item) => `${item.name} ${item.qty} ${item.unit}`).join(', ')}</p>
-          {!!job.outputs?.length && <p>Received {job.outputs.map((item) => `${item.name} (${item.sizeId}) Accepted ${item.goodQty}, Rejected ${item.rejectedQty}`).join(' · ')}</p>}
-          {!!job.rawReturns?.length && <p>Material reconciliation {job.rawReturns.map((item) => `${job.materials.find((material) => material.rawId === item.rawId)?.name} Consumed ${item.usedQty}, Returned ${item.returnedQty}, Waste ${item.wasteQty}`).join(' · ')}</p>}
+          <p className="text-stone-600">Issued {job.date} · {job.materials.length} material{job.materials.length === 1 ? '' : 's'} · Estimated issue value {fmtINR(job.materials.reduce((sum, item) => sum + item.qty * item.unitCost, 0))}</p>
+          <details className="mt-2 rounded-lg bg-stone-50 p-3">
+            <summary className="cursor-pointer font-semibold">View material issue and job details</summary>
+            {job.note && <p className="mt-2">Work: {job.note}</p>}
+            <div className="mt-2 overflow-x-auto">
+              <table className="w-full min-w-[680px] text-left text-xs">
+                <thead><tr className="border-b"><th className="py-2">Issued material</th><th>Quantity</th><th>Unit rate</th><th>Issue value</th><th>Returned</th><th>Consumed</th><th>Waste</th></tr></thead>
+                <tbody>{job.materials.map((item) => {
+                  const account = job.rawReturns?.find((line) => line.rawId === item.rawId);
+                  return <tr key={item.rawId} className="border-b border-stone-200">
+                    <td className="py-2">{item.name}</td><td>{item.qty} {item.unit}</td><td>{fmtINR(item.unitCost || 0)}</td>
+                    <td>{fmtINR(item.qty * (item.unitCost || 0))}</td>
+                    <td>{account ? `${account.returnedQty} ${item.unit}` : 'Pending'}</td>
+                    <td>{account ? `${account.usedQty} ${item.unit}` : 'Pending'}</td>
+                    <td>{account ? `${account.wasteQty} ${item.unit}` : 'Pending'}</td>
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>
+            {!!job.outputs?.length && <p className="mt-2">Finished goods: {job.outputs.map((item) => `${item.name} (${item.sizeId}) Accepted ${item.goodQty}, Rejected ${item.rejectedQty}`).join(' · ')}</p>}
+          </details>
           {job.status === 'RECEIVED' && <button className={button} onClick={() => run(() => factoryStore.approveContractJob(job.id), 'Approved goods added to finished stock.')}>Approve after Inspection</button>}
           {job.status === 'APPROVED' && <div className="mt-2 flex gap-2">
             <input className={field} type="number" min="0.01" step="0.01" placeholder="Payment amount" value={payment[job.id] || ''} onChange={(e) => setPayment({ ...payment, [job.id]: e.target.value })} />

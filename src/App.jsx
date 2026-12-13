@@ -289,6 +289,9 @@ function FactoryApp({ data }) {
 
         <main className="no-print flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 w-full">
           <div className="max-w-7xl w-full mx-auto min-w-0">
+          <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900" role="note">
+            Demo only. Records are stored in this browser. Do not enter real factory or personal data.
+          </p>
           {activeNav === 'dashboard' && (
             <DashboardPage data={data} theme={theme} activeRole={activeRole} onNavigate={handleNavigate} onStartBill={handleStartBill} />
           )}

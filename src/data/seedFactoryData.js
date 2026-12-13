@@ -48,9 +48,77 @@ export const SEED_FACTORY_DATA = {
 
   purchaseOrders: [],
   supplierPayments: [],
-  contractors: [],
-  contractJobs: [],
-  contractorPayments: [],
+  contractors: [
+    { id: 'demo-ct-1', name: 'Demo Contractor A', phone: '9000000001', ratePerSheet: 35, balance: 2500 },
+    { id: 'demo-ct-2', name: 'Demo Contractor B', phone: '9000000002', ratePerSheet: 30, balance: 0 },
+  ],
+  contractJobs: [
+    {
+      id: 'demo-job-issued', number: 'JOB-DEMO-4', contractorId: 'demo-ct-1',
+      contractorName: 'Demo Contractor A', date: today, note: 'Marine plywood production',
+      status: 'ISSUED',
+      materials: [
+        { rawId: 'rm2', name: 'Poplar Core Veneer (1.8mm)', unit: 'Sheets', qty: 500, unitCost: 24 },
+        { rawId: 'rm3', name: 'Gurjan Face Veneer (Red 0.3mm)', unit: 'Sheets', qty: 100, unitCost: 92 },
+      ],
+      outputs: [], rawReturns: [], rawWaste: [], charge: 0, paidAmount: 0,
+    },
+    {
+      id: 'demo-job-received', number: 'JOB-DEMO-3', contractorId: 'demo-ct-2',
+      contractorName: 'Demo Contractor B', date: today, note: 'Commercial plywood, two sizes',
+      status: 'RECEIVED', receivedOn: today,
+      materials: [
+        { rawId: 'rm2', name: 'Poplar Core Veneer (1.8mm)', unit: 'Sheets', qty: 330, unitCost: 24 },
+        { rawId: 'rm5', name: 'Urea Formaldehyde (UF) Glue', unit: 'Kg', qty: 50, unitCost: 76 },
+      ],
+      outputs: [
+        { productId: 'fp5', name: 'Balaji Prime MR Commercial', sizeId: '8x4', goodQty: 30, rejectedQty: 2 },
+        { productId: 'fp9', name: 'Balaji Economy Commercial (B-Grade)', sizeId: '6x4', goodQty: 10, rejectedQty: 1 },
+      ],
+      rawReturns: [
+        { rawId: 'rm2', returnedQty: 20, wasteQty: 10, usedQty: 300 },
+        { rawId: 'rm5', returnedQty: 5, wasteQty: 2, usedQty: 43 },
+      ],
+      rawWaste: [], charge: 1200, paidAmount: 0,
+    },
+    {
+      id: 'demo-job-approved', number: 'JOB-DEMO-2', contractorId: 'demo-ct-1',
+      contractorName: 'Demo Contractor A', date: today, note: 'Marine plywood, two thicknesses',
+      status: 'APPROVED', receivedOn: today, approvedOn: today, rawCost: 41480,
+      materials: [
+        { rawId: 'rm2', name: 'Poplar Core Veneer (1.8mm)', unit: 'Sheets', qty: 1100, unitCost: 24 },
+        { rawId: 'rm3', name: 'Gurjan Face Veneer (Red 0.3mm)', unit: 'Sheets', qty: 200, unitCost: 92 },
+      ],
+      outputs: [
+        { productId: 'fp1', name: 'Balaji Gold Marine BWP 710', sizeId: '8x4', goodQty: 80, rejectedQty: 3 },
+        { productId: 'fp2', name: 'Balaji Gold Marine BWP 710', sizeId: '8x4', goodQty: 20, rejectedQty: 1 },
+      ],
+      rawReturns: [
+        { rawId: 'rm2', returnedQty: 100, wasteQty: 50, usedQty: 950 },
+        { rawId: 'rm3', returnedQty: 10, wasteQty: 5, usedQty: 185 },
+      ],
+      rawWaste: [], charge: 3500, paidAmount: 1000,
+    },
+    {
+      id: 'demo-job-settled', number: 'JOB-DEMO-1', contractorId: 'demo-ct-2',
+      contractorName: 'Demo Contractor B', date: today, note: 'Completed blockboard job',
+      status: 'SETTLED', receivedOn: today, approvedOn: today, rawCost: 4800,
+      materials: [
+        { rawId: 'rm2', name: 'Poplar Core Veneer (1.8mm)', unit: 'Sheets', qty: 220, unitCost: 24 },
+      ],
+      outputs: [
+        { productId: 'fp7', name: 'Balaji Pinewood Blockboard', sizeId: '8x4', goodQty: 20, rejectedQty: 1 },
+      ],
+      rawReturns: [
+        { rawId: 'rm2', returnedQty: 20, wasteQty: 10, usedQty: 190 },
+      ],
+      rawWaste: [], charge: 600, paidAmount: 600,
+    },
+  ],
+  contractorPayments: [
+    { id: 'demo-cpay-1', jobId: 'demo-job-approved', contractorId: 'demo-ct-1', amount: 1000, mode: 'Bank', date: today },
+    { id: 'demo-cpay-2', jobId: 'demo-job-settled', contractorId: 'demo-ct-2', amount: 600, mode: 'Bank', date: today },
+  ],
   purchaseBills: [
     {
       id: 'po-101',

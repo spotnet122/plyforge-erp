@@ -30,13 +30,13 @@ test('issue, receipt, rejection, approval and payment keep separate quantities a
   assert.equal(approved.charge, 100);
   assert.equal(approved.rawReturns[0].usedQty, 7);
   assert.equal(store.getState().finishedProducts[0].sheetStock, initialFinished + 4);
-  assert.equal(store.getState().contractors[0].balance, 100);
+  assert.equal(store.getState().contractors.find((item) => item.id === contractor.id).balance, 100);
   store.payContractor({ jobId: job.id, amount: 40 });
-  assert.equal(store.getState().contractors[0].balance, 60);
+  assert.equal(store.getState().contractors.find((item) => item.id === contractor.id).balance, 60);
   assert.throws(() => store.payContractor({ jobId: job.id, amount: 61 }), /balance/);
   store.payContractor({ jobId: job.id, amount: 60 });
-  assert.equal(store.getState().contractJobs[0].status, 'SETTLED');
-  assert.equal(store.getState().contractors[0].balance, 0);
+  assert.equal(store.getState().contractJobs.find((item) => item.id === job.id).status, 'SETTLED');
+  assert.equal(store.getState().contractors.find((item) => item.id === contractor.id).balance, 0);
 });
 
 test('invalid receipt leaves issued stock and job unchanged', () => {
@@ -50,4 +50,52 @@ test('invalid receipt leaves issued stock and job unchanged', () => {
     rawWaste: [{ rawId: raw.id, qty: 1 }],
   }), /exceed/);
   assert.equal(store.exportBackupJSON(), before);
+});
+
+test('contractor demo covers all stages with reconciled materials and payments', () => {
+  const data = SEED_FACTORY_DATA;
+  assert.deepEqual(data.contractJobs.map((job) => job.status), ['ISSUED', 'RECEIVED', 'APPROVED', 'SETTLED']);
+  for (const job of data.contractJobs) {
+    const contractor = data.contractors.find((item) => item.id === job.contractorId);
+    assert.ok(contractor);
+    for (const material of job.materials) {
+      assert.ok(data.rawMaterials.some((item) => item.id === material.rawId));
+      const account = job.rawReturns.find((item) => item.rawId === material.rawId);
+      if (job.status !== 'ISSUED') {
+        assert.ok(account);
+        assert.equal(account.returnedQty + account.usedQty + account.wasteQty, material.qty);
+      }
+    }
+    for (const output of job.outputs) {
+      assert.ok(data.finishedProducts.some((item) => item.id === output.productId));
+    }
+    assert.equal(job.charge, job.outputs.reduce((sum, item) => sum + item.goodQty, 0) * contractor.ratePerSheet);
+    assert.equal(job.paidAmount, data.contractorPayments.filter((item) => item.jobId === job.id).reduce((sum, item) => sum + item.amount, 0));
+  }
+  for (const contractor of data.contractors) {
+    const balance = data.contractJobs.filter((job) => job.contractorId === contractor.id && ['APPROVED', 'SETTLED'].includes(job.status))
+      .reduce((sum, job) => sum + job.charge - job.paidAmount, 0);
+    assert.equal(contractor.balance, balance);
+  }
+});
+
+test('contractor demo can be loaded into an existing empty contractor ledger once', () => {
+  const store = new FactoryStore();
+  const empty = structuredClone(SEED_FACTORY_DATA);
+  empty.contractors = [];
+  empty.contractJobs = [];
+  empty.contractorPayments = [];
+  store.importBackupJSON(JSON.stringify(empty));
+  store.loadContractorDemoData();
+  assert.equal(store.getState().contractJobs.length, 4);
+  assert.equal(store.getState().contractorPayments.length, 2);
+  assert.throws(() => store.loadContractorDemoData(), /only before/);
+  const received = store.receiveContractJob({
+    jobId: 'demo-job-issued',
+    outputs: [{ productId: 'fp1', goodQty: 25, rejectedQty: 1 }],
+    rawReturns: [{ rawId: 'rm2', qty: 20 }, { rawId: 'rm3', qty: 5 }],
+    rawWaste: [{ rawId: 'rm2', qty: 5 }, { rawId: 'rm3', qty: 2 }],
+  });
+  assert.equal(received.status, 'RECEIVED');
+  assert.equal(store.approveContractJob(received.id).status, 'APPROVED');
 });
