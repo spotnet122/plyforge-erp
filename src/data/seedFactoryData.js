@@ -47,8 +47,30 @@ export const SEED_FACTORY_DATA = {
     { id: 'rm6', name: 'Boiler Wood / Diesel Reserve', category: 'Fuel & Utility', unit: 'Kg', stockQty: 9200, minQty: 3000, avgCost: 8.5, supplier: 'Local Mandi Depot' },
   ],
 
-  purchaseOrders: [],
+  purchaseOrders: [
+    {
+      id: 'po-demo-1', sequence: 1, orderNumber: 'PO-1', date: today,
+      supplierId: 'sup2', supplierName: 'Yamunanagar Veneers Co.',
+      items: [
+        { rawId: 'rm2', rawName: 'Poplar Core Veneer (1.8mm)', unit: 'Sheets', qty: 4000, rate: 24, receivedQty: 1500, rejectedQty: 80 },
+      ],
+    },
+  ],
   supplierPayments: [],
+  inquiries: [
+    {
+      id: 'inq-demo-1', number: 'INQ-101', date: today,
+      name: 'Rajesh Sharma (Demo)', phone: '9876543210', city: 'Jaipur',
+      product: 'Marine Plywood (BWP IS:710)', grade: 'BWP Marine', size: '8x4 (19mm)', qty: 120,
+      note: 'Need quote for residential project delivery next week', status: 'NEW',
+    },
+  ],
+  contractorAdvances: [
+    {
+      id: 'ca-demo-1', contractorId: 'demo-ct-1', jobId: 'demo-job-issued',
+      type: 'ADVANCE', amount: 1500, mode: 'Cash', note: 'Weekly labour advance', date: today,
+    },
+  ],
   contractors: [
     { id: 'demo-ct-1', name: 'Demo Contractor A', phone: '9000000001', ratePerSheet: 35, balance: 2500 },
     { id: 'demo-ct-2', name: 'Demo Contractor B', phone: '9000000002', ratePerSheet: 30, balance: 0 },

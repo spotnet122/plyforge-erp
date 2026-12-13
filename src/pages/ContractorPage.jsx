@@ -1,11 +1,23 @@
 import React, { useState } from 'react';
+import { Hammer, Wallet, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
-import { fmtINR, todayISO } from '../utils/plywoodMath';
+import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
 
-const field = 'rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900';
-const button = 'rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white';
+export default function ContractorPage({ data, theme = {}, showToast }) {
+  const t = {
+    cardBg: theme.cardBg || 'bg-white border border-stone-200 shadow-sm',
+    inputBg: theme.inputBg || 'border border-stone-300 bg-white text-stone-900',
+    subtleBg: theme.subtleBg || 'bg-stone-50',
+    tableHead: theme.tableHead || 'bg-stone-100 text-stone-700',
+    tableRowHover: theme.tableRowHover || 'hover:bg-stone-50',
+    divideCls: theme.divideCls || 'divide-stone-200',
+    textMain: theme.textMain || 'text-stone-900',
+    textSoft: theme.textSoft || 'text-stone-700',
+    textMuted: theme.textMuted || 'text-stone-500',
+  };
+  const field = `rounded-xl px-3 py-2 text-xs ${t.inputBg}`;
+  const button = 'rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 py-2 text-xs font-extrabold text-white cursor-pointer transition';
 
-export default function ContractorPage({ data, showToast }) {
   const [error, setError] = useState('');
   const [contractor, setContractor] = useState({ name: '', phone: '', ratePerSheet: '' });
   const [issue, setIssue] = useState({ contractorId: '', rawId: '', qty: '', date: todayISO(), note: '' });
@@ -15,9 +27,13 @@ export default function ContractorPage({ data, showToast }) {
   const [returns, setReturns] = useState({});
   const [waste, setWaste] = useState({});
   const [payment, setPayment] = useState({});
+  const [adj, setAdj] = useState({ contractorId: '', jobId: '', type: 'ADVANCE', amount: '', mode: 'Cash', note: '' });
   const [quality, setQuality] = useState({ target: '', qty: '', outcome: 'REWORK', reason: '' });
   const [rework, setRework] = useState({});
   const selectedJob = (data.contractJobs || []).find((job) => job.id === receipt.jobId);
+
+  const contractorAdjTotal = (contractorId) =>
+    round2((data.contractorAdvances || []).filter((a) => a.contractorId === contractorId).reduce((s, a) => s + Number(a.amount || 0), 0));
 
   const run = (action, message) => {
     try {
@@ -30,27 +46,34 @@ export default function ContractorPage({ data, showToast }) {
   };
 
   return (
-    <div className="space-y-5 text-stone-900">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-        <h2 className="text-xl font-black">Contractor Production</h2>
-        <p className="text-sm text-stone-600">Issued materials, accepted and rejected output by size, approval and payment</p>
+    <div className="space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="p-2 rounded-xl bg-amber-100 text-amber-800 shrink-0">
+            <Hammer className="w-4 h-4" />
+          </span>
+          <div className="min-w-0">
+            <h2 className={`text-base sm:text-lg font-black truncate ${t.textMain}`}>Contractor Production &amp; Job-Work</h2>
+            <p className={`text-[11px] truncate ${t.textMuted}`}>
+              Issued materials, accepted/rejected output by size, reconciliation, advances &amp; payout approval
+            </p>
+          </div>
         </div>
         {!(data.contractors || []).length && !(data.contractJobs || []).length &&
           <button type="button" className={button} onClick={() => run(() => factoryStore.loadContractorDemoData(), 'Contractor demo records loaded.')}>
             Load Contractor Demo
           </button>}
       </header>
-      {error && <p role="alert" className="rounded-lg bg-rose-100 p-3 text-sm text-rose-800">{error}</p>}
+      {error && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800">{error}</p>}
       <div className="grid gap-4 lg:grid-cols-2">
-        <form className="space-y-3 rounded-xl bg-white p-4 shadow" onSubmit={(event) => {
+        <form className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`} onSubmit={(event) => {
           event.preventDefault();
           run(() => {
             factoryStore.addContractor(contractor);
             setContractor({ name: '', phone: '', ratePerSheet: '' });
           }, 'Contractor added.');
         }}>
-          <h3 className="font-bold">Add Contractor</h3>
+          <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Add Contractor</h3>
           <div className="grid gap-2 sm:grid-cols-3">
             <input required className={field} placeholder="Name" value={contractor.name} onChange={(e) => setContractor({ ...contractor, name: e.target.value })} />
             <input required className={field} inputMode="numeric" placeholder="10-digit mobile" value={contractor.phone} onChange={(e) => setContractor({ ...contractor, phone: e.target.value })} />
@@ -59,8 +82,8 @@ export default function ContractorPage({ data, showToast }) {
           <button className={button}>Save Contractor</button>
         </form>
 
-        <div className="space-y-3 rounded-xl bg-white p-4 shadow">
-          <h3 className="font-bold">Issue Raw Materials</h3>
+        <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
+          <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Issue Raw Materials</h3>
           <div className="grid gap-2 sm:grid-cols-2">
             <select className={field} value={issue.contractorId} onChange={(e) => setIssue({ ...issue, contractorId: e.target.value })}>
               <option value="">Select contractor</option>
@@ -87,8 +110,8 @@ export default function ContractorPage({ data, showToast }) {
         </div>
       </div>
 
-      <div className="space-y-3 rounded-xl bg-white p-4 shadow">
-        <h3 className="font-bold">Receive Accepted and Rejected Goods by Size</h3>
+      <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
+        <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Receive Accepted and Rejected Goods by Size</h3>
         <select className={field + ' w-full'} value={receipt.jobId} onChange={(e) => {
           setReceipt({ jobId: e.target.value, productId: '', goodQty: '', rejectedQty: '' });
           setOutputs([]);
@@ -115,10 +138,10 @@ export default function ContractorPage({ data, showToast }) {
           </div>
           <ul className="text-sm">{outputs.map((item, index) => <li key={index}>{data.finishedProducts.find((product) => product.id === item.productId)?.name} · Accepted {item.goodQty} · Rejected {item.rejectedQty}</li>)}</ul>
           <div className="grid gap-2 sm:grid-cols-2">
-            {selectedJob.materials.map((item) => <div key={item.rawId} className="rounded-lg border p-2 text-sm">
-              <strong>{item.name}</strong> · Issued {item.qty} {item.unit}
+            {selectedJob.materials.map((item) => <div key={item.rawId} className={`rounded-xl p-2.5 text-xs ${t.subtleBg}`}>
+              <strong className={t.textMain}>{item.name}</strong> <span className={t.textMuted}>· Issued {item.qty} {item.unit}</span>
               <div className="mt-2 flex gap-2">
-                <input className={field + ' w-1/2'} type="number" min="0" step="0.01" placeholder="Unused material returned" value={returns[item.rawId] || ''} onChange={(e) => setReturns({ ...returns, [item.rawId]: e.target.value })} />
+                <input className={field + ' w-1/2'} type="number" min="0" step="0.01" placeholder="Unused returned" value={returns[item.rawId] || ''} onChange={(e) => setReturns({ ...returns, [item.rawId]: e.target.value })} />
                 <input className={field + ' w-1/2'} type="number" min="0" step="0.01" placeholder="Waste" value={waste[item.rawId] || ''} onChange={(e) => setWaste({ ...waste, [item.rawId]: e.target.value })} />
               </div>
             </div>)}
@@ -135,24 +158,117 @@ export default function ContractorPage({ data, showToast }) {
         </>}
       </div>
 
-      <div className="space-y-2 rounded-xl bg-white p-4 shadow">
-        <h3 className="font-bold">Jobs and Contractor Ledger</h3>
-        {(data.contractJobs || []).map((job) => <div key={job.id} className="rounded-lg border p-3 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <strong>{job.number} · {job.contractorName} · {job.status}</strong>
-            <span>Contractor charge {fmtINR(job.charge || 0)} · Balance {fmtINR((job.charge || 0) - (job.paidAmount || 0))}</span>
+      {/* Contractor Balance & Advance / Deduction Ledger */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
+          <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${t.textMain}`}>
+            <Wallet className="w-4 h-4 text-amber-600" /> Contractor Net Payable Summary
+          </h3>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {(data.contractors || []).map((c) => {
+              const adjTotal = contractorAdjTotal(c.id);
+              const netPayable = round2(Number(c.balance || 0) - adjTotal);
+              return (
+                <div key={c.id} className={`rounded-xl p-3 text-xs ${t.subtleBg}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className={t.textMain}>{c.name}</strong>
+                    <span className="font-mono text-[10px] text-amber-700 font-bold">{fmtINR(c.ratePerSheet)}/sh</span>
+                  </div>
+                  <div className={`text-[10px] ${t.textMuted}`}>📞 {c.phone}</div>
+                  <div className="mt-2 flex items-center justify-between text-[11px]">
+                    <span className={t.textSoft}>Approved: {fmtINR(c.balance || 0)}</span>
+                    <span className="text-rose-600 font-semibold">Adv/Ded: -{fmtINR(adjTotal)}</span>
+                  </div>
+                  <div className={`mt-1 text-sm font-black font-mono ${netPayable > 0 ? 'text-emerald-600' : 'text-amber-600'}`}>
+                    Net Payable: {fmtINR(netPayable)}
+                  </div>
+                </div>
+              );
+            })}
           </div>
-          <p className="text-stone-600">Issued {job.date} · {job.materials.length} {job.materials.length === 1 ? 'material' : 'materials'} · Estimated issue value {fmtINR(job.materials.reduce((sum, item) => sum + item.qty * item.unitCost, 0))}</p>
-          <details className="mt-2 rounded-lg bg-stone-50 p-3">
-            <summary className="cursor-pointer font-semibold">View material issue and job details</summary>
-            {job.note && <p className="mt-2">Work: {job.note}</p>}
+        </div>
+
+        <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
+          <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Advance &amp; Deduction Ledger</h3>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <select className={field} value={adj.contractorId} onChange={(e) => setAdj({ ...adj, contractorId: e.target.value })}>
+              <option value="">Select contractor</option>
+              {(data.contractors || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <select className={field} value={adj.type} onChange={(e) => setAdj({ ...adj, type: e.target.value })}>
+              <option value="ADVANCE">Cash / UPI Advance</option>
+              <option value="DEDUCTION">Penalty / Shortage Deduction</option>
+            </select>
+            <input className={field} type="number" min="1" step="0.01" placeholder="Amount (₹)" value={adj.amount} onChange={(e) => setAdj({ ...adj, amount: e.target.value })} />
+            <input className={field} placeholder="Note (e.g. weekly advance / shortage)" value={adj.note} onChange={(e) => setAdj({ ...adj, note: e.target.value })} />
+          </div>
+          <button type="button" className={button} onClick={() => run(() => {
+            factoryStore.recordContractorAdjustment({
+              contractorId: adj.contractorId,
+              jobId: adj.jobId,
+              type: adj.type,
+              amount: Number(adj.amount),
+              mode: adj.mode,
+              note: adj.note,
+            });
+            setAdj({ contractorId: '', jobId: '', type: 'ADVANCE', amount: '', mode: 'Cash', note: '' });
+          }, 'Contractor advance / deduction recorded.')}>Record Advance / Deduction</button>
+          <div className={`max-h-32 overflow-y-auto divide-y ${t.divideCls} text-xs`}>
+            {(data.contractorAdvances || []).map((entry) => {
+              const c = (data.contractors || []).find((x) => x.id === entry.contractorId);
+              return (
+                <div key={entry.id} className="py-1.5 flex items-center justify-between gap-2">
+                  <div>
+                    <span className={`font-bold ${t.textMain}`}>{c?.name || 'Contractor'}</span>
+                    <span className={`ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-black ${entry.type === 'ADVANCE' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'}`}>
+                      {entry.type}
+                    </span>
+                    {entry.note && <span className={`ml-1.5 ${t.textMuted}`}>· {entry.note}</span>}
+                  </div>
+                  <span className="font-mono font-bold text-rose-600">{fmtINR(entry.amount)}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
+        <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Jobs and Contractor Ledger</h3>
+        {(data.contractJobs || []).map((job) => {
+          const totalIssued = job.materials.reduce((s, m) => s + Number(m.qty || 0), 0);
+          const totalWaste = (job.rawReturns || []).reduce((s, r) => s + Number(r.wasteQty || 0), 0);
+          const wastePct = totalIssued > 0 ? round2((totalWaste / totalIssued) * 100) : 0;
+          return <div key={job.id} className={`rounded-xl border border-stone-200/70 p-3.5 text-xs ${t.subtleBg}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className={`text-sm ${t.textMain}`}>{job.number} · {job.contractorName}</strong>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                job.status === 'SETTLED' ? 'bg-emerald-100 text-emerald-800'
+                  : job.status === 'APPROVED' ? 'bg-indigo-100 text-indigo-800'
+                    : job.status === 'RECEIVED' ? 'bg-amber-100 text-amber-900'
+                      : 'bg-sky-100 text-sky-800'
+              }`}>{job.status}</span>
+              {!!job.rawReturns?.length && (
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${wastePct > 5 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                  {wastePct > 5 ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+                  Waste {wastePct}%
+                </span>
+              )}
+            </div>
+            <span className={`font-mono font-bold ${t.textMain}`}>Charge {fmtINR(job.charge || 0)} · Balance {fmtINR((job.charge || 0) - (job.paidAmount || 0))}</span>
+          </div>
+          <p className={`mt-1 ${t.textMuted}`}>Issued {job.date} · {job.materials.length} {job.materials.length === 1 ? 'material' : 'materials'} · Estimated issue value {fmtINR(job.materials.reduce((sum, item) => sum + item.qty * item.unitCost, 0))}</p>
+          <details className={`mt-2 rounded-xl p-3 ${t.cardBg}`}>
+            <summary className={`cursor-pointer font-bold ${t.textMain}`}>View material issue, reconciliation &amp; job details</summary>
+            {job.note && <p className={`mt-2 ${t.textSoft}`}>Work: {job.note}</p>}
             <div className="mt-2 overflow-x-auto">
               <table className="w-full min-w-[680px] text-left text-xs">
-                <thead><tr className="border-b"><th className="py-2">Issued material</th><th>Quantity</th><th>Unit rate</th><th>Issue value</th><th>Returned</th><th>Consumed</th><th>Waste</th></tr></thead>
-                <tbody>{job.materials.map((item) => {
+                <thead className={t.tableHead}><tr><th className="px-2 py-2">Issued material</th><th className="px-2 py-2">Quantity</th><th className="px-2 py-2">Unit rate</th><th className="px-2 py-2">Issue value</th><th className="px-2 py-2">Returned</th><th className="px-2 py-2">Consumed</th><th className="px-2 py-2">Waste</th></tr></thead>
+                <tbody className={`divide-y ${t.divideCls}`}>{job.materials.map((item) => {
                   const account = job.rawReturns?.find((line) => line.rawId === item.rawId);
-                  return <tr key={item.rawId} className="border-b border-stone-200">
-                    <td className="py-2">{item.name}</td><td>{item.qty} {item.unit}</td><td>{fmtINR(item.unitCost || 0)}</td>
+                  return <tr key={item.rawId} className={t.tableRowHover}>
+                    <td className={`px-2 py-2 font-semibold ${t.textMain}`}>{item.name}</td><td>{item.qty} {item.unit}</td><td>{fmtINR(item.unitCost || 0)}</td>
                     <td>{fmtINR(item.qty * (item.unitCost || 0))}</td>
                     <td>{account ? `${account.returnedQty} ${item.unit}` : 'Pending'}</td>
                     <td>{account ? `${account.usedQty} ${item.unit}` : 'Pending'}</td>
@@ -161,9 +277,9 @@ export default function ContractorPage({ data, showToast }) {
                 })}</tbody>
               </table>
             </div>
-            {!!job.outputs?.length && <p className="mt-2">Finished goods: {job.outputs.map((item) => `${item.name} (${item.sizeId}) Accepted ${item.goodQty}, Rejected ${item.rejectedQty}`).join(' · ')}</p>}
+            {!!job.outputs?.length && <p className={`mt-2 font-semibold ${t.textSoft}`}>Finished goods: {job.outputs.map((item) => `${item.name} (${item.sizeId}) Accepted ${item.goodQty}, Rejected ${item.rejectedQty}`).join(' · ')}</p>}
           </details>
-          {job.status === 'RECEIVED' && <button className={button} onClick={() => run(() => factoryStore.approveContractJob(job.id), 'Approved goods added to finished stock.')}>Approve after Inspection</button>}
+          {job.status === 'RECEIVED' && <button className={`${button} mt-2`} onClick={() => run(() => factoryStore.approveContractJob(job.id), 'Approved goods added to finished stock.')}>Approve after Inspection</button>}
           {job.status === 'APPROVED' && <div className="mt-2 flex gap-2">
             <input className={field} type="number" min="0.01" step="0.01" placeholder="Payment amount" value={payment[job.id] || ''} onChange={(e) => setPayment({ ...payment, [job.id]: e.target.value })} />
             <button className={button} onClick={() => run(() => {
@@ -171,12 +287,12 @@ export default function ContractorPage({ data, showToast }) {
               setPayment({ ...payment, [job.id]: '' });
             }, 'Contractor payment recorded.')}>Record Payment</button>
           </div>}
-        </div>)}
+        </div>; })}
       </div>
 
-      <section className="space-y-3 rounded-xl bg-white p-4 shadow">
-        <h3 className="font-bold">Rejected Goods & Rework Register</h3>
-        <p className="text-xs text-stone-600">Classify each rejected size as scrap or rework. Only recovered sheets enter saleable stock after rework is closed.</p>
+      <section className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
+        <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Rejected Goods &amp; Rework Register</h3>
+        <p className={`text-xs ${t.textMuted}`}>Classify each rejected size as scrap or rework. Only recovered sheets enter saleable stock after rework is closed.</p>
         <div className="grid gap-2 sm:grid-cols-4">
           <select className={field} value={quality.target} onChange={(event) => setQuality({ ...quality, target: event.target.value })} aria-label="Rejected job and product">
             <option value="">Select rejected output</option>

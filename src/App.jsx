@@ -306,7 +306,7 @@ function FactoryApp({ data }) {
             <ProductionPage data={data} theme={theme} showToast={showToast} />
           )}
           {activeNav === 'contractor' && (
-            <ContractorPage data={data} showToast={showToast} />
+            <ContractorPage data={data} theme={theme} showToast={showToast} />
           )}
           {activeNav === 'stock' && (
             <StockPage data={data} theme={theme} showToast={showToast} />

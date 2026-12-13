@@ -263,6 +263,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
         <div className="flex items-center gap-1 p-1 rounded-xl bg-indigo-950/10 border border-indigo-500/20 overflow-x-auto scrollbar-none shrink-0">
           {[
             { id: 'new', label: '+ Create' },
+            { id: 'inquiries', label: `Inquiries (${(data.inquiries || []).filter((i) => i.status === 'NEW').length})` },
             { id: 'register', label: `Bills (${data.bills.length})` },
             { id: 'quotes', label: `Quotes & CN (${(data.quotations?.length || 0) + (data.creditNotes?.length || 0)})` },
             { id: 'khata', label: `Khata (${data.parties.length})` },
@@ -770,6 +771,76 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                 ))
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1B: PUBLIC & SALES INQUIRY INBOX */}
+      {subTab === 'inquiries' && (
+        <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
+          <div className="px-4 py-3 border-b border-stone-200/70 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Sales Inquiry Inbox</h3>
+              <p className={`text-[11px] ${theme.textMuted}`}>Website &amp; direct customer inquiries ready to convert into Quotations</p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-black">
+              {(data.inquiries || []).filter((i) => i.status === 'NEW').length} New
+            </span>
+          </div>
+          <div className={`divide-y ${theme.divideCls}`}>
+            {!(data.inquiries || []).length ? (
+              <p className={`p-6 text-center text-xs ${theme.textMuted}`}>No inquiries yet. Inquiries submitted on the public landing page appear here.</p>
+            ) : (
+              (data.inquiries || []).map((inq) => (
+                <div key={inq.id} className="p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-black text-indigo-600">{inq.number}</span>
+                      <span className={`font-bold ${theme.textMain}`}>{inq.name}</span>
+                      <span className={`font-mono ${theme.textMuted}`}>{inq.phone}</span>
+                      {inq.city && <span className={`text-[11px] ${theme.textMuted}`}>· {inq.city}</span>}
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${inq.status === 'NEW' ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-100 text-indigo-800'}`}>
+                        {inq.status}
+                      </span>
+                    </div>
+                    <p className={theme.textSoft}>
+                      <strong>{inq.product}</strong> · {inq.size || inq.grade} · <strong>{inq.qty || 0} sheets</strong>
+                      {inq.note ? ` — "${inq.note}"` : ''}
+                    </p>
+                    <p className={`text-[10px] ${theme.textMuted}`}>Received {inq.date}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          const existingParty = data.parties.find((p) => String(p.phone || '').replace(/\D/g, '').slice(-10) === inq.phone);
+                          const party = existingParty || factoryStore.addParty({ name: inq.name, phone: inq.phone, city: inq.city || 'Local' });
+                          setPartyId(party.id);
+                          const matchedProd = data.finishedProducts.find((fp) =>
+                            fp.name.toLowerCase().includes((inq.product || '').split(' ')[0].toLowerCase())
+                          ) || data.finishedProducts[0];
+                          if (matchedProd) {
+                            setSelectedProdId(matchedProd.id);
+                            setDraftRate(String(matchedProd.ratePerSqFt));
+                          }
+                          if (inq.qty > 0) setDraftSheets(String(inq.qty));
+                          factoryStore.updateInquiryStatus(inq.id, 'QUOTED');
+                          setBillType('QUOTE');
+                          setSubTab('new');
+                          showToast(`Loaded ${inq.number} into Quotation Builder for ${party.name}`);
+                        } catch (err) {
+                          showToast(err.message);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <ArrowRightCircle className="w-3.5 h-3.5" /> Convert to Quote
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}

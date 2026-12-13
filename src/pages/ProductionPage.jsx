@@ -15,13 +15,25 @@ import {
 import { factoryStore } from '../services/factoryStore';
 import PriceComparison from '../components/PriceComparison';
 import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
+import { orderStatus } from '../utils/purchasing';
 
 export default function ProductionPage({ data, theme, showToast }) {
   const [subTab, setSubTab] = useState('press'); // 'press' | 'raw' | 'suppliers'
   const [batchError, setBatchError] = useState('');
   const [supplierError, setSupplierError] = useState('');
   const [inwardModal, setInwardModal] = useState(null);
-  const [inwardForm, setInwardForm] = useState({ qty: '', rate: '', freight: '0', paidNow: '', vehicleNo: '', date: todayISO() });
+  const [inwardForm, setInwardForm] = useState({ qty: '', rejectedQty: '0', rejectReason: '', rate: '', freight: '0', paidNow: '', vehicleNo: '', date: todayISO(), purchaseOrderId: '', expectedReceived: 0 });
+  const [inwardError, setInwardError] = useState('');
+
+  const [showAddPo, setShowAddPo] = useState(false);
+  const [poForm, setPoForm] = useState({
+    supplierId: data.suppliers?.[0]?.id || '',
+    rawId: data.rawMaterials?.[0]?.id || '',
+    qty: '1000',
+    rate: String(data.rawMaterials?.[0]?.avgCost || 0),
+    date: todayISO(),
+  });
+  const [poError, setPoError] = useState('');
 
   const [paySupModal, setPaySupModal] = useState(null);
   const [paySupAmt, setPaySupAmt] = useState('');
@@ -112,18 +124,46 @@ export default function ProductionPage({ data, theme, showToast }) {
 
   const handleConfirmInward = (e) => {
     e.preventDefault();
-    if (!inwardModal || Number(inwardForm.qty) <= 0) return;
-    const po = factoryStore.inwardRawMaterial({
-      id: inwardModal.id,
-      addQty: Number(inwardForm.qty),
-      unitCost: Number(inwardForm.rate || inwardModal.avgCost),
-      freight: Number(inwardForm.freight || 0),
-      paidNow: inwardForm.paidNow === '' ? Number(inwardForm.qty) * Number(inwardForm.rate || inwardModal.avgCost) + Number(inwardForm.freight || 0) : Number(inwardForm.paidNow),
-      vehicleNo: inwardForm.vehicleNo,
-      date: inwardForm.date,
-    });
-    showToast(`GRN ${po.grnNumber}: +${inwardForm.qty} ${inwardModal.unit} added to ${inwardModal.name}`);
-    setInwardModal(null);
+    if (!inwardModal) return;
+    try {
+      const addQty = Number(inwardForm.qty || 0);
+      const rejQty = Number(inwardForm.rejectedQty || 0);
+      const rate = Number(inwardForm.rate || inwardModal.avgCost);
+      const freight = Number(inwardForm.freight || 0);
+      const po = factoryStore.inwardRawMaterial({
+        id: inwardModal.id,
+        addQty,
+        rejectedQty: rejQty,
+        rejectReason: inwardForm.rejectReason,
+        unitCost: rate,
+        freight,
+        paidNow: inwardForm.paidNow === '' ? addQty * rate + freight : Number(inwardForm.paidNow),
+        vehicleNo: inwardForm.vehicleNo,
+        date: inwardForm.date,
+        ...(inwardForm.purchaseOrderId ? { purchaseOrderId: inwardForm.purchaseOrderId, expectedReceived: inwardForm.expectedReceived } : {}),
+      });
+      setInwardError('');
+      showToast(`GRN ${po.grnNumber}: +${addQty} accepted${rejQty > 0 ? `, ${rejQty} rejected` : ''} (${inwardModal.name})`);
+      setInwardModal(null);
+    } catch (error) {
+      setInwardError(error.message);
+    }
+  };
+
+  const handleCreatePo = (e) => {
+    e.preventDefault();
+    try {
+      const order = factoryStore.createPurchaseOrder({
+        supplierId: poForm.supplierId,
+        date: poForm.date,
+        items: [{ rawId: poForm.rawId, qty: Number(poForm.qty), rate: Number(poForm.rate) }],
+      });
+      setPoError('');
+      setShowAddPo(false);
+      showToast(`${order.orderNumber} created for ${order.supplierName}`);
+    } catch (error) {
+      setPoError(error.message);
+    }
   };
 
   const handleCreateRaw = (e) => {
@@ -453,9 +493,108 @@ export default function ProductionPage({ data, theme, showToast }) {
               Total Payable to Suppliers:{' '}
               <strong className="font-mono text-orange-600">{fmtINR((data.suppliers || []).reduce((a, s) => a + Number(s.payableBalance || 0), 0))}</strong>
             </span>
-            <button type="button" onClick={() => setShowAddSup(true)} className="px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-extrabold flex items-center gap-1 shrink-0 cursor-pointer">
-              <Truck className="w-3.5 h-3.5" /> Add Supplier
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button type="button" onClick={() => { setPoError(''); setShowAddPo(true); }} className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer">
+                <Plus className="w-3.5 h-3.5" /> Create PO
+              </button>
+              <button type="button" onClick={() => setShowAddSup(true)} className="px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer">
+                <Truck className="w-3.5 h-3.5" /> Add Supplier
+              </button>
+            </div>
+          </div>
+
+          {/* Open Purchase Orders */}
+          <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
+            <div className="px-4 py-2.5 border-b border-stone-200/70 flex items-center justify-between">
+              <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
+                <Layers className="w-4 h-4 text-teal-600" /> Purchase Orders (Partial Delivery &amp; Reject Tracking)
+              </h3>
+              <span className="text-[11px] font-mono font-bold text-teal-700">{(data.purchaseOrders || []).length} POs</span>
+            </div>
+            <div className={`divide-y ${theme.divideCls}`}>
+              {!(data.purchaseOrders || []).length ? (
+                <p className={`p-4 text-xs ${theme.textMuted}`}>No purchase orders yet. Create a PO to track partial deliveries and rejected goods.</p>
+              ) : (
+                (data.purchaseOrders || []).map((order) => {
+                  const status = orderStatus(order);
+                  return (
+                    <div key={order.id} className="p-3.5 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-black text-teal-700">{order.orderNumber}</span>
+                          <span className={`font-bold ${theme.textMain}`}>{order.supplierName}</span>
+                          <span className={`text-[10px] ${theme.textMuted}`}>· {order.date}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            status === 'Received' ? 'bg-emerald-100 text-emerald-800'
+                              : status === 'Part received' ? 'bg-amber-100 text-amber-900'
+                                : status === 'Closed' ? 'bg-stone-200 text-stone-700'
+                                  : 'bg-sky-100 text-sky-800'
+                          }`}>{status}</span>
+                        </div>
+                        {!['Received', 'Closed'].includes(status) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              try {
+                                factoryStore.cancelPurchaseOrder(order.id);
+                                showToast(`${order.orderNumber} closed.`);
+                              } catch (err) {
+                                showToast(err.message);
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-stone-200 text-stone-800 text-[11px] font-bold cursor-pointer"
+                          >
+                            Close PO
+                          </button>
+                        )}
+                      </div>
+                      <div className="space-y-1.5">
+                        {order.items.map((line) => {
+                          const remaining = round2(line.qty - line.receivedQty);
+                          const rawItem = data.rawMaterials.find((r) => r.id === line.rawId);
+                          return (
+                            <div key={line.rawId} className={`flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 ${theme.subtleBg}`}>
+                              <div>
+                                <span className={`font-bold ${theme.textMain}`}>{line.rawName}</span>
+                                <span className={`ml-2 font-mono text-[11px] ${theme.textMuted}`}>
+                                  Ordered {line.qty} {line.unit} · Accepted {line.receivedQty} · Pending {remaining}
+                                  {Number(line.rejectedQty || 0) > 0 ? ` · Rejected ${line.rejectedQty}` : ''}
+                                  {' '}@{fmtINR(line.rate)}
+                                </span>
+                              </div>
+                              {!['Received', 'Closed'].includes(status) && remaining > 0 && rawItem && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setInwardError('');
+                                    setInwardModal(rawItem);
+                                    setInwardForm({
+                                      qty: String(remaining),
+                                      rejectedQty: '0',
+                                      rejectReason: '',
+                                      rate: String(line.rate),
+                                      freight: '0',
+                                      paidNow: '',
+                                      vehicleNo: '',
+                                      date: todayISO(),
+                                      purchaseOrderId: order.id,
+                                      expectedReceived: line.receivedQty,
+                                    });
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  Receive / Reject
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -519,6 +658,11 @@ export default function ProductionPage({ data, theme, showToast }) {
                       <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
                         <div className={`font-bold ${theme.textMain}`}>{po.qty} {po.unit}</div>
                         <div className={`text-[10px] ${theme.textMuted}`}>@{fmtINR(po.rate)} + Fr {fmtINR(po.freight)}</div>
+                        {Number(po.rejectedQty || 0) > 0 && (
+                          <div className="text-[10px] font-bold text-rose-600">
+                            Rejected: {po.rejectedQty} {po.unit}{po.rejectReason ? ` (${po.rejectReason})` : ''}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
                         <div className={`font-black ${theme.textMain}`}>{fmtINR(po.totalAmt)}</div>
@@ -539,12 +683,15 @@ export default function ProductionPage({ data, theme, showToast }) {
       {inwardModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <form onSubmit={handleConfirmInward} className={`${theme.cardBg} w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
-            <h3 className={`text-sm font-black ${theme.textMain}`}>Receive Purchase Bill (GRN)</h3>
+            <h3 className={`text-sm font-black ${theme.textMain}`}>
+              Receive Purchase Bill (GRN) {inwardForm.purchaseOrderId ? '· Against PO' : ''}
+            </h3>
             <p className="font-bold text-teal-600">{inwardModal.name} • {inwardModal.supplier}</p>
+            {inwardError && <p role="alert" className="rounded-lg bg-rose-100 p-2 text-[11px] font-semibold text-rose-800">{inwardError}</p>}
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Qty ({inwardModal.unit})</label>
-                <input type="number" min="1" step="any" value={inwardForm.qty} onChange={(e) => setInwardForm({ ...inwardForm, qty: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} required />
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Accepted Qty ({inwardModal.unit})</label>
+                <input type="number" min="0" step="any" value={inwardForm.qty} onChange={(e) => setInwardForm({ ...inwardForm, qty: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} required />
               </div>
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate / {inwardModal.unit} (₹)</label>
@@ -559,6 +706,16 @@ export default function ProductionPage({ data, theme, showToast }) {
                     effectiveRate: Number(bill.rate || 0) + Number(bill.freight || 0) / Math.max(1, Number(bill.qty || 0)),
                   }))}
                 />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 text-rose-600`}>Rejected Qty (Not added to stock)</label>
+                <input type="number" min="0" step="any" value={inwardForm.rejectedQty} onChange={(e) => setInwardForm({ ...inwardForm, rejectedQty: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Reject Reason</label>
+                <input type="text" placeholder="Moisture / cracks / grade" value={inwardForm.rejectReason} onChange={(e) => setInwardForm({ ...inwardForm, rejectReason: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} />
               </div>
             </div>
             <div className="grid grid-cols-3 gap-2">
@@ -640,6 +797,53 @@ export default function ProductionPage({ data, theme, showToast }) {
             <div className="flex gap-2">
               <button type="button" onClick={() => setShowAddSup(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
               <button type="submit" className="flex-1 py-2 rounded-xl bg-orange-600 text-white font-black cursor-pointer">Save</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Create Purchase Order Modal */}
+      {showAddPo && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={handleCreatePo} className={`${theme.cardBg} w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
+            <h3 className={`text-sm font-black ${theme.textMain}`}>Create Purchase Order (PO)</h3>
+            {poError && <p role="alert" className="rounded-lg bg-rose-100 p-2 text-[11px] font-semibold text-rose-800">{poError}</p>}
+            <div>
+              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Supplier</label>
+              <select value={poForm.supplierId} onChange={(e) => setPoForm({ ...poForm, supplierId: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-bold ${theme.inputBg}`}>
+                {(data.suppliers || []).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.city})</option>)}
+              </select>
+            </div>
+            <div>
+              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Raw Material</label>
+              <select
+                value={poForm.rawId}
+                onChange={(e) => {
+                  const rm = data.rawMaterials.find((r) => r.id === e.target.value);
+                  setPoForm({ ...poForm, rawId: e.target.value, rate: String(rm?.avgCost || 0) });
+                }}
+                className={`w-full px-3 py-2 rounded-xl font-bold ${theme.inputBg}`}
+              >
+                {data.rawMaterials.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.unit})</option>)}
+              </select>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Ordered Qty</label>
+                <input type="number" min="0.01" step="any" required value={poForm.qty} onChange={(e) => setPoForm({ ...poForm, qty: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate ₹</label>
+                <input type="number" min="0" step="any" required value={poForm.rate} onChange={(e) => setPoForm({ ...poForm, rate: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>PO Date</label>
+                <input type="date" value={poForm.date} onChange={(e) => setPoForm({ ...poForm, date: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl ${theme.inputBg}`} />
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setShowAddPo(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-teal-600 text-white font-black cursor-pointer">Create PO</button>
             </div>
           </form>
         </div>

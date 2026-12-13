@@ -17,8 +17,8 @@ function parseFactoryData(raw) {
   }
   // These collections were introduced after the original factory file format.
   const data = {
-    purchaseOrders: [], supplierPayments: [],
-    contractors: [], contractJobs: [], contractorPayments: [],
+    purchaseOrders: [], supplierPayments: [], inquiries: [],
+    contractors: [], contractJobs: [], contractorPayments: [], contractorAdvances: [],
     stockAdjustments: [],
     qualityDispositions: [],
     suppliers: [], purchaseBills: [], bomRecipes: {}, quotations: [], salesOrders: [], creditNotes: [], partyPayments: [],
@@ -195,8 +195,9 @@ export class FactoryStore {
     this._save(next);
   }
 
-  inwardRawMaterial({ id, addQty, unitCost, freight = 0, paidNow = 0, creditAmount = 0, vehicleNo = '', date, purchaseOrderId, expectedReceived }) {
-    const qty = purchaseValue(addQty, 'received quantity', 0.01);
+  inwardRawMaterial({ id, addQty, rejectedQty = 0, rejectReason = '', unitCost, freight = 0, paidNow = 0, creditAmount = 0, vehicleNo = '', date, purchaseOrderId, expectedReceived }) {
+    const rejQty = purchaseValue(rejectedQty, 'rejected quantity');
+    const qty = rejQty > 0 && Number(addQty || 0) === 0 ? 0 : purchaseValue(addQty, 'received quantity', 0.01);
     const cost = purchaseValue(unitCost, 'unit cost');
     const fr = purchaseValue(freight, 'freight');
     const paid = purchaseValue(paidNow, 'payment');
@@ -209,14 +210,14 @@ export class FactoryStore {
     }
     if (line && expectedReceived !== line.receivedQty) throw new Error('Receipt quantity has changed. Reopen this order line.');
 
-    const rawMaterials = this.data.rawMaterials.map((rm) => {
+    const rawMaterials = qty > 0 ? this.data.rawMaterials.map((rm) => {
       if (rm.id !== id) return rm;
       const oldQty = Number(rm.stockQty || 0);
       const oldVal = oldQty * Number(rm.avgCost || 0);
       const newTotalQty = round2(oldQty + qty);
       const nextAvg = round2((oldVal + qty * cost) / newTotalQty);
       return { ...rm, stockQty: newTotalQty, avgCost: nextAvg };
-    });
+    }) : this.data.rawMaterials;
 
     const totalAmt = round2(qty * cost + fr);
     const unpaid = creditAmount > 0 ? purchaseValue(creditAmount, 'credit') : round2(totalAmt - paid);
@@ -241,6 +242,8 @@ export class FactoryStore {
       rawId: id,
       rawName: matchedRaw?.name || 'Raw Material',
       qty,
+      rejectedQty: rejQty,
+      rejectReason: String(rejectReason || '').trim(),
       unit: matchedRaw?.unit || 'Kg',
       rate: cost,
       freight: fr,
@@ -255,7 +258,11 @@ export class FactoryStore {
       rawMaterials,
       suppliers,
       purchaseOrders: order ? this.data.purchaseOrders.map((entry) => entry.id !== order.id ? entry : {
-        ...order, items: order.items.map((item) => item !== line ? item : { ...item, receivedQty: round2(item.receivedQty + qty) }),
+        ...order, items: order.items.map((item) => item !== line ? item : {
+          ...item,
+          receivedQty: round2(item.receivedQty + qty),
+          rejectedQty: round2(Number(item.rejectedQty || 0) + rejQty),
+        }),
       }) : this.data.purchaseOrders,
       purchaseBills: [purchaseRecord, ...(this.data.purchaseBills || [])],
     });
@@ -552,6 +559,60 @@ export class FactoryStore {
       contractorPayments: [payment, ...(this.data.contractorPayments || [])],
     });
     return payment;
+  }
+
+  recordContractorAdjustment({ contractorId, jobId = '', type = 'ADVANCE', amount, mode = 'Cash', note = '' }) {
+    const contractor = (this.data.contractors || []).find((c) => c.id === contractorId);
+    if (!contractor) throw new Error('Choose a contractor.');
+    if (!['ADVANCE', 'DEDUCTION'].includes(type)) throw new Error('Choose advance or deduction.');
+    const val = Number(amount);
+    if (!Number.isFinite(val) || val <= 0) throw new Error('Enter a valid positive amount.');
+    const entry = {
+      id: crypto.randomUUID(),
+      contractorId,
+      jobId: jobId || '',
+      type,
+      amount: round2(val),
+      mode: mode || 'Cash',
+      note: String(note || '').trim(),
+      date: todayISO(),
+    };
+    this._save({
+      ...this.data,
+      contractorAdvances: [entry, ...(this.data.contractorAdvances || [])],
+    });
+    return entry;
+  }
+
+  addInquiry({ name, phone, city = '', product = '', grade = '', size = '', qty = 0, note = '' }) {
+    const cleanName = String(name || '').trim();
+    const cleanPhone = String(phone || '').replace(/\D/g, '').slice(-10);
+    if (!cleanName) throw new Error('Enter your name.');
+    if (!/^\d{10}$/.test(cleanPhone)) throw new Error('Enter a valid 10-digit mobile number.');
+    const existing = this.data.inquiries || [];
+    const entry = {
+      id: crypto.randomUUID(),
+      number: `INQ-${101 + existing.length}`,
+      date: todayISO(),
+      name: cleanName,
+      phone: cleanPhone,
+      city: String(city || '').trim(),
+      product: String(product || '').trim() || 'Plywood / Flush Door',
+      grade: String(grade || '').trim() || 'Standard',
+      size: String(size || '').trim() || '8x4',
+      qty: Math.max(0, Math.round(Number(qty || 0))),
+      note: String(note || '').trim(),
+      status: 'NEW',
+    };
+    this._save({ ...this.data, inquiries: [entry, ...existing] });
+    return entry;
+  }
+
+  updateInquiryStatus(id, status, quotationId = '') {
+    const inquiries = (this.data.inquiries || []).map((inq) =>
+      inq.id === id ? { ...inq, status, ...(quotationId ? { quotationId } : {}) } : inq
+    );
+    this._save({ ...this.data, inquiries });
   }
 
   classifyRejectedGoods({ jobId, productId, qty, outcome, reason }) {
