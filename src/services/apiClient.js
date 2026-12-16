@@ -1,0 +1,41 @@
+async function request(path, options = {}) {
+  const res = await fetch(path, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options,
+  });
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const err = new Error(data?.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+export const apiClient = {
+  health: () => request('/api/health'),
+  authStatus: () => request('/api/auth/status'),
+  me: () => request('/api/auth/me'),
+  setupOwner: (payload) => request('/api/auth/setup', { method: 'POST', body: JSON.stringify(payload) }),
+  login: (payload) => request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
+  forgotPassword: (identifier) => request('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ identifier }) }),
+  resetPassword: (payload) => request('/api/auth/reset-password', { method: 'POST', body: JSON.stringify(payload) }),
+  changePassword: (payload) => request('/api/auth/change-password', { method: 'POST', body: JSON.stringify(payload) }),
+  listUsers: () => request('/api/users'),
+  createUser: (payload) => request('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
+  setUserActive: (id, isActive) => request(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify({ isActive }) }),
+  issueResetToken: (id) => request(`/api/users/${id}/reset-token`, { method: 'POST' }),
+  getFactoryState: () => request('/api/factory/state'),
+  saveFactoryState: (payload) => request('/api/factory/state', { method: 'PUT', body: JSON.stringify(payload) }),
+  getAuditLogs: () => request('/api/audit-logs'),
+  submitPublicInquiry: (payload) => request('/api/public/inquiries', { method: 'POST', body: JSON.stringify(payload) }),
+};

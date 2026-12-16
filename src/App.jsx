@@ -14,8 +14,13 @@ import {
   ShieldCheck,
   Truck,
   BarChart3,
+  LogOut,
+  UserCog,
 } from 'lucide-react';
 import { factoryStore, FactoryStorageError } from './services/factoryStore';
+import { apiClient } from './services/apiClient';
+import AuthScreen from './components/AuthScreen';
+import UserAdminModal from './components/UserAdminModal';
 import { ERP_THEMES, THEME_ORDER } from './utils/themes';
 import PrintBillModal from './components/PrintBillModal';
 import PrintPayslipModal from './components/PrintPayslipModal';
@@ -31,20 +36,64 @@ const WorkforcePage = React.lazy(() => import('./pages/WorkforcePage'));
 const AccountsPage = React.lazy(() => import('./pages/AccountsPage'));
 
 const NAV_ITEMS = [
-  { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, dot: 'bg-amber-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
-  { id: 'production', label: 'Factory & Press', icon: Factory, dot: 'bg-emerald-400', roles: ['OWNER', 'MUNIM'] },
-  { id: 'contractor', label: 'Contractor Jobs', icon: Factory, dot: 'bg-orange-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
-  { id: 'stock', label: 'Godown Stock', icon: Layers, dot: 'bg-blue-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
-  { id: 'billing', label: 'GST / Challan', icon: Receipt, dot: 'bg-indigo-400', roles: ['OWNER', 'ACCOUNTANT'] },
-  { id: 'dispatch', label: 'Dispatch & Delivery', icon: Truck, dot: 'bg-teal-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
-  { id: 'workforce', label: 'Payroll & Haziri', icon: Users, dot: 'bg-cyan-400', roles: ['OWNER', 'ACCOUNTANT', 'MUNIM'] },
-  { id: 'accounts', label: 'Accounts & Studio', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'ACCOUNTANT'] },
-  { id: 'insights', label: 'Analytics & Advisor', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER', 'ACCOUNTANT'] },
+  { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, dot: 'bg-amber-400', roles: ['OWNER', 'PURCHASE', 'STORE', 'PRODUCTION', 'QUALITY', 'SALES', 'ACCOUNTS', 'HR', 'ACCOUNTANT', 'MUNIM'] },
+  { id: 'production', label: 'Factory & Press', icon: Factory, dot: 'bg-emerald-400', roles: ['OWNER', 'PURCHASE', 'STORE', 'PRODUCTION', 'MUNIM'] },
+  { id: 'contractor', label: 'Contractor Jobs', icon: Factory, dot: 'bg-orange-400', roles: ['OWNER', 'PRODUCTION', 'QUALITY', 'ACCOUNTS', 'HR', 'CONTRACTOR', 'ACCOUNTANT', 'MUNIM'] },
+  { id: 'stock', label: 'Godown Stock', icon: Layers, dot: 'bg-blue-400', roles: ['OWNER', 'PURCHASE', 'STORE', 'PRODUCTION', 'SALES', 'ACCOUNTS', 'ACCOUNTANT', 'MUNIM'] },
+  { id: 'billing', label: 'GST / Challan', icon: Receipt, dot: 'bg-indigo-400', roles: ['OWNER', 'SALES', 'ACCOUNTS', 'ACCOUNTANT'] },
+  { id: 'dispatch', label: 'Dispatch & Delivery', icon: Truck, dot: 'bg-teal-400', roles: ['OWNER', 'STORE', 'SALES', 'ACCOUNTS', 'ACCOUNTANT', 'MUNIM'] },
+  { id: 'workforce', label: 'Payroll & Haziri', icon: Users, dot: 'bg-cyan-400', roles: ['OWNER', 'HR', 'ACCOUNTS', 'PRODUCTION', 'ACCOUNTANT', 'MUNIM'] },
+  { id: 'accounts', label: 'Accounts & Studio', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'ACCOUNTS', 'ACCOUNTANT'] },
+  { id: 'insights', label: 'Analytics & Advisor', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER', 'ACCOUNTS', 'SALES', 'PRODUCTION', 'ACCOUNTANT'] },
 ];
 
 export default function App() {
   const [data, setData] = useState(() => factoryStore.getState());
   const [error, setError] = useState('');
+  const [authState, setAuthState] = useState({ loading: true, apiAvailable: false, initialized: false, user: null, offlineMode: false });
+
+  const loadRemoteForUser = async (user) => {
+    const remote = await apiClient.getFactoryState();
+    factoryStore.applyRemoteState(remote.state, remote.version);
+    factoryStore.setRemoteSync(async (nextState, expectedVersion) => {
+      try {
+        const saved = await apiClient.saveFactoryState({ state: nextState, expectedVersion });
+        factoryStore.remoteVersion = saved.version;
+      } catch (err) {
+        if (err.status === 409) {
+          const latest = await apiClient.getFactoryState();
+          factoryStore.applyRemoteState(latest.state, latest.version);
+        }
+        setError(err.message);
+      }
+    });
+    setAuthState((prev) => ({ ...prev, loading: false, user }));
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const status = await apiClient.authStatus();
+        if (cancelled) return;
+        try {
+          const me = await apiClient.me();
+          if (cancelled) return;
+          if (me.user?.mustResetPassword) {
+            setAuthState({ loading: false, apiAvailable: true, initialized: true, user: me.user, offlineMode: false });
+          } else {
+            await loadRemoteForUser(me.user);
+            if (!cancelled) setAuthState((prev) => ({ ...prev, apiAvailable: true, initialized: true, offlineMode: false }));
+          }
+        } catch {
+          if (!cancelled) setAuthState({ loading: false, apiAvailable: true, initialized: status.initialized, user: null, offlineMode: false });
+        }
+      } catch {
+        if (!cancelled) setAuthState({ loading: false, apiAvailable: false, initialized: false, user: null, offlineMode: false });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const unsubscribe = factoryStore.subscribe((next) => {
@@ -107,6 +156,34 @@ export default function App() {
       </main>
     );
   }
+  if (authState.loading) {
+    return (
+      <main className="min-h-dvh bg-[#172e28] text-stone-100 grid place-items-center p-6">
+        <p className="text-sm font-bold tracking-wide">Connecting to SSM Infratech ERP...</p>
+      </main>
+    );
+  }
+
+  if (!authState.offlineMode && (!authState.user || authState.user.mustResetPassword)) {
+    return (
+      <AuthScreen
+        initialized={authState.initialized}
+        apiAvailable={authState.apiAvailable}
+        mustResetUser={authState.user?.mustResetPassword ? authState.user : null}
+        onAuthenticated={async (user) => {
+          setAuthState((prev) => ({ ...prev, loading: true, apiAvailable: true, initialized: true }));
+          try {
+            await loadRemoteForUser(user);
+          } catch (err) {
+            setError(err.message);
+            setAuthState((prev) => ({ ...prev, loading: false, user: null }));
+          }
+        }}
+        onContinueOffline={() => setAuthState((prev) => ({ ...prev, offlineMode: true }))}
+      />
+    );
+  }
+
   return (
     <>
       {error && (
@@ -114,13 +191,22 @@ export default function App() {
           {error} <button type="button" className="underline" onClick={() => setError('')}>Dismiss</button>
         </div>
       )}
-      <FactoryApp data={data} />
+      <FactoryApp
+        data={data}
+        authUser={authState.user}
+        onLogout={async () => {
+          try { await apiClient.logout(); } catch {}
+          factoryStore.setRemoteSync(null);
+          setAuthState((prev) => ({ ...prev, user: null }));
+        }}
+      />
     </>
   );
 }
 
-function FactoryApp({ data }) {
-  const [activeNav, setActiveNav] = useState('dashboard');
+function FactoryApp({ data, authUser, onLogout }) {
+  const [activeNav, setActiveNav] = useState(authUser?.role === 'CONTRACTOR' ? 'contractor' : 'dashboard');
+  const [showUserAdmin, setShowUserAdmin] = useState(false);
   const [initialBillMode, setInitialBillMode] = useState('GST');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState('');
@@ -136,12 +222,12 @@ function FactoryApp({ data }) {
 
   const activeThemeKey = data.settings?.activeTheme || 'teak';
   const theme = ERP_THEMES[activeThemeKey] || ERP_THEMES.teak;
-  const activeRole = data.settings?.activeRole || 'OWNER';
+  const activeRole = authUser?.role || data.settings?.activeRole || 'OWNER';
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(activeRole));
 
   useEffect(() => {
     if (!visibleNav.some((n) => n.id === activeNav)) {
-      setActiveNav('dashboard');
+      setActiveNav(visibleNav[0]?.id || 'dashboard');
     }
   }, [activeRole, activeNav, visibleNav]);
 
@@ -249,24 +335,40 @@ function FactoryApp({ data }) {
             </h1>
           </div>
 
-          {/* Inline Role Switcher + Theme Dots */}
+          {/* Role Badge / Users Admin / Theme Dots */}
           <div className="flex items-center gap-2 shrink-0">
-            <div className={`flex items-center gap-1 px-2 py-1 rounded-full border text-[11px] font-bold ${theme.subtleBg}`}>
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <select
-                value={activeRole}
-                onChange={(e) => {
-                  factoryStore.updateSettings({ activeRole: e.target.value });
-                  showToast(`Switched view to ${e.target.value}`);
-                }}
-                className="bg-transparent font-extrabold text-[11px] outline-none cursor-pointer"
-                title="Switch Role Access View"
-              >
-                <option value="OWNER" className="text-zinc-900">Owner</option>
-                <option value="ACCOUNTANT" className="text-zinc-900">Accountant</option>
-                <option value="MUNIM" className="text-zinc-900">Munim</option>
-              </select>
-            </div>
+            {authUser ? (
+              <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${theme.subtleBg}`}>
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span className="font-extrabold">{authUser.name}</span>
+                <span className="px-1.5 py-0.5 rounded bg-emerald-600/15 text-emerald-700 text-[10px] font-black">{authUser.role}</span>
+                {authUser.role === 'OWNER' && (
+                  <button type="button" onClick={() => setShowUserAdmin(true)} className="ml-1 inline-flex items-center gap-1 text-indigo-700 hover:underline cursor-pointer" title="Manage Staff & Audit Log">
+                    <UserCog className="w-3.5 h-3.5" /> Users
+                  </button>
+                )}
+                <button type="button" onClick={onLogout} className="ml-1 inline-flex items-center gap-1 text-rose-700 hover:underline cursor-pointer" title="Sign Out">
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <div className={`flex items-center gap-1 px-2 py-1 rounded-full border text-[11px] font-bold ${theme.subtleBg}`}>
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <select
+                  value={activeRole}
+                  onChange={(e) => {
+                    factoryStore.updateSettings({ activeRole: e.target.value });
+                    showToast(`Switched view to ${e.target.value}`);
+                  }}
+                  className="bg-transparent font-extrabold text-[11px] outline-none cursor-pointer"
+                  title="Switch Role Access View"
+                >
+                  <option value="OWNER" className="text-zinc-900">Owner</option>
+                  <option value="ACCOUNTANT" className="text-zinc-900">Accountant</option>
+                  <option value="MUNIM" className="text-zinc-900">Munim</option>
+                </select>
+              </div>
+            )}
 
             <div className={`flex items-center gap-1 px-2 py-1 rounded-full border ${theme.subtleBg}`} title="Switch Theme">
               <Palette className="w-3.5 h-3.5 text-amber-600 hidden sm:block shrink-0" />
@@ -295,9 +397,11 @@ function FactoryApp({ data }) {
 
         <main className="no-print flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 w-full">
           <div className="max-w-7xl w-full mx-auto min-w-0">
-          <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900" role="note">
-            Demo only. Records are stored in this browser. Do not enter real factory or personal data.
-          </p>
+          {!authUser && (
+            <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900" role="note">
+              Local Clean Workspace — Connect Cloudflare Worker API + D1 for multi-user login &amp; cloud sync.
+            </p>
+          )}
           <React.Suspense fallback={<p className="p-4 text-sm text-stone-600">Loading factory screen…</p>}>
           {activeNav === 'dashboard' && (
             <DashboardPage data={data} theme={theme} activeRole={activeRole} onNavigate={handleNavigate} onStartBill={handleStartBill} />
@@ -334,6 +438,13 @@ function FactoryApp({ data }) {
       <PrintBillModal bill={previewBill} settings={data.settings} onClose={() => setPreviewBill(null)} />
       <PrintPayslipModal payout={previewPayslip} settings={data.settings} onClose={() => setPreviewPayslip(null)} />
       <PrintPassbookModal party={previewPassbookParty} data={data} onClose={() => setPreviewPassbookParty(null)} />
+      {showUserAdmin && (
+        <UserAdminModal
+          contractors={data.contractors || []}
+          onClose={() => setShowUserAdmin(false)}
+          showToast={showToast}
+        />
+      )}
     </div>
   );
 }

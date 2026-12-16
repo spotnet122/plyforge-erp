@@ -1,4 +1,5 @@
 import { SEED_FACTORY_DATA } from '../data/seedFactoryData.js';
+import { createEmptyFactoryData } from '../data/emptyFactoryData.js';
 import { calcBillTotals, calcItemTotals, round2, todayISO } from '../utils/plywoodMath.js';
 import { orderStatus, purchaseValue } from '../utils/purchasing.js';
 import { dispatchLines, validateMovementDate } from '../utils/dispatch.js';
@@ -45,13 +46,20 @@ function parseFactoryData(raw) {
 }
 
 export class FactoryStore {
-  constructor(getStorage = typeof window === 'undefined' ? null : () => window.localStorage) {
+  constructor(getStorage = typeof window === 'undefined' ? null : () => window.localStorage, options = {}) {
     this.getStorage = getStorage;
+    this.emptyOnInit = Boolean(options.emptyOnInit);
     this.listeners = new Set();
     this.lastStored = undefined;
     this.recovery = null;
     this.data = null;
+    this.remoteSync = null;
+    this.remoteVersion = 1;
     this._load();
+  }
+
+  _initialData() {
+    return this._clone(this.emptyOnInit ? createEmptyFactoryData() : SEED_FACTORY_DATA);
   }
 
   _clone(obj) {
@@ -60,7 +68,7 @@ export class FactoryStore {
 
   _load() {
     if (!this.getStorage) {
-      this.data = this._clone(SEED_FACTORY_DATA);
+      this.data = this._initialData();
       return;
     }
     try {
@@ -78,10 +86,31 @@ export class FactoryStore {
       return;
     }
     try {
-      this._save(this._clone(SEED_FACTORY_DATA));
+      this._save(this._initialData());
     } catch (error) {
       this.recovery = error.message;
     }
+  }
+
+  setRemoteSync(fn) {
+    this.remoteSync = fn;
+  }
+
+  applyRemoteState(remoteState, version = 1) {
+    const normalized = parseFactoryData(JSON.stringify(remoteState || createEmptyFactoryData()));
+    this.remoteVersion = Number(version || 1);
+    if (this.getStorage) {
+      try {
+        const raw = JSON.stringify(normalized);
+        this.getStorage().setItem(STORAGE_KEY, raw);
+        this.lastStored = raw;
+      } catch {
+        // Remote state stays authoritative even if localStorage cache is unavailable.
+      }
+    }
+    this.data = normalized;
+    this.recovery = null;
+    this.listeners.forEach((fn) => fn(this.data));
   }
 
   _save(nextData, recover = false) {
@@ -105,6 +134,9 @@ export class FactoryStore {
     this.data = nextData;
     this.recovery = null;
     this.listeners.forEach((fn) => fn(this.data));
+    if (this.remoteSync) {
+      this.remoteSync(nextData, this.remoteVersion);
+    }
   }
 
   subscribe(fn) {
@@ -1437,4 +1469,7 @@ export class FactoryStore {
   }
 }
 
-export const factoryStore = new FactoryStore();
+export const factoryStore = new FactoryStore(
+  typeof window === 'undefined' ? null : () => window.localStorage,
+  { emptyOnInit: typeof window !== 'undefined' }
+);

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, CheckCircle2, Factory, Layers3, PhoneCall, Send, ShieldCheck, Truck } from 'lucide-react';
 import { factoryStore } from './services/factoryStore';
+import { apiClient } from './services/apiClient';
 
 const products = [
   { name: 'Plywood', detail: 'Panels for furniture and interiors', icon: Layers3 },
@@ -13,10 +14,17 @@ export default function LandingPage() {
   const [submitted, setSubmitted] = useState(null);
   const [formError, setFormError] = useState('');
 
-  const handleInquiry = (event) => {
+  const handleInquiry = async (event) => {
     event.preventDefault();
     try {
-      const saved = factoryStore.addInquiry(form);
+      let saved = null;
+      try {
+        const res = await apiClient.submitPublicInquiry(form);
+        saved = res.inquiry;
+      } catch (apiErr) {
+        if (apiErr.status === 400) throw apiErr;
+        saved = factoryStore.addInquiry(form);
+      }
       setSubmitted(saved);
       setFormError('');
       setForm({ name: '', phone: '', city: '', product: 'Plywood', size: '8x4 · 19mm', qty: '100', note: '' });

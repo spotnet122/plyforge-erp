@@ -7,7 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test",
+    "cf:dev": "npm run build && wrangler dev",
+    "cf:db:local": "wrangler d1 execute plyforge-erp-db --local --file=worker/schema.sql",
+    "cf:db:remote": "wrangler d1 execute plyforge-erp-db --remote --file=worker/schema.sql",
+    "cf:deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
