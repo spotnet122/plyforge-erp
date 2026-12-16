@@ -59,10 +59,6 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
             </p>
           </div>
         </div>
-        {!(data.contractors || []).length && !(data.contractJobs || []).length &&
-          <button type="button" className={button} onClick={() => run(() => factoryStore.loadContractorDemoData(), 'Contractor demo records loaded.')}>
-            Load Contractor Demo
-          </button>}
       </header>
       {error && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800">{error}</p>}
       <div className="grid gap-4 lg:grid-cols-2">

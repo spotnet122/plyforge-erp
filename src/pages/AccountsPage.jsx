@@ -118,7 +118,7 @@ export default function AccountsPage({ data, theme, showToast }) {
     a.download = `plyforge-factory-backup-${todayISO()}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Full factory JSON backup downloaded.');
+    showToast('Factory backup downloaded.');
   };
 
   const handleImportJSON = (e) => {
@@ -128,7 +128,7 @@ export default function AccountsPage({ data, theme, showToast }) {
     reader.onload = () => {
       try {
         factoryStore.importBackupJSON(reader.result);
-        showToast('Database restored from JSON.');
+        showToast('Factory records restored from backup.');
       } catch (err) {
         showToast(err.message);
       }
@@ -389,28 +389,25 @@ export default function AccountsPage({ data, theme, showToast }) {
             </div>
 
             <div className={`${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs`}>
-              <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Local Data Backup</h3>
+              <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Data Backup &amp; Restore</h3>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={handleExportJSON} className="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-bold flex items-center gap-1 cursor-pointer">
-                  <Download className="w-3.5 h-3.5" /> Backup JSON
+                  <Download className="w-3.5 h-3.5" /> Download Backup
                 </button>
                 <button type="button" onClick={() => fileRef.current?.click()} className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center gap-1 cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" /> Restore
+                  <Upload className="w-3.5 h-3.5" /> Restore Backup
                 </button>
                 <input ref={fileRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
-                <button type="button" onClick={() => { factoryStore.resetDemoData(); showToast('Demo factory data reset!'); }} className="px-3 py-1.5 rounded-xl bg-rose-100 text-rose-700 font-bold flex items-center gap-1 cursor-pointer">
-                  <RotateCcw className="w-3.5 h-3.5" /> Reset Demo
-                </button>
                 <button
                   type="button"
                   onClick={() => {
-                    if (!window.confirm('Remove all current records and sample factory details from this browser? Download a JSON backup first if you need them.')) return;
+                    if (!window.confirm('Clear all factory records and start fresh? Download a backup first if you need existing data.')) return;
                     factoryStore.startEmptyFactory();
-                    showToast('Empty factory ready. Enter your factory profile to begin.');
+                    showToast('Workspace cleared. Update your factory profile to continue.');
                   }}
                   className="px-3 py-1.5 rounded-xl bg-rose-100 text-rose-700 font-bold flex items-center gap-1 cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" /> Start Empty Factory
+                  <Trash2 className="w-3.5 h-3.5" /> Clear Workspace
                 </button>
               </div>
             </div>

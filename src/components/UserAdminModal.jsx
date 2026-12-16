@@ -63,11 +63,11 @@ export default function UserAdminModal({ contractors = [], onClose, showToast })
         <div className="flex items-center justify-between gap-2 border-b border-stone-200 pb-3">
           <div className="flex items-center gap-2">
             <ShieldCheck className="size-5 text-emerald-700" />
-            <h3 className="text-sm font-black">Users, Role Permissions &amp; Audit Trail</h3>
+            <h3 className="text-sm font-black">Staff Accounts &amp; Activity Log</h3>
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setTab('users')} className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${tab === 'users' ? 'bg-stone-900 text-white' : 'bg-stone-100'}`}>Users ({users.length})</button>
-            <button type="button" onClick={() => setTab('audit')} className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 cursor-pointer ${tab === 'audit' ? 'bg-stone-900 text-white' : 'bg-stone-100'}`}><History className="size-3.5" /> Audit Log</button>
+            <button type="button" onClick={() => setTab('users')} className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${tab === 'users' ? 'bg-stone-900 text-white' : 'bg-stone-100'}`}>Staff ({users.length})</button>
+            <button type="button" onClick={() => setTab('audit')} className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 cursor-pointer ${tab === 'audit' ? 'bg-stone-900 text-white' : 'bg-stone-100'}`}><History className="size-3.5" /> Activity Log</button>
             <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-stone-100 cursor-pointer"><X className="size-4" /></button>
           </div>
         </div>

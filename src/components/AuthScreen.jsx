@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Factory, KeyRound, Lock, ShieldCheck, UserPlus, ArrowRight, WifiOff } from 'lucide-react';
 import { apiClient } from '../services/apiClient';
 
-export default function AuthScreen({ initialized, apiAvailable, mustResetUser, onAuthenticated, onContinueOffline }) {
+export default function AuthScreen({ initialized, apiAvailable, mustResetUser, onAuthenticated }) {
   const [mode, setMode] = useState(
     mustResetUser ? 'force-reset' : initialized ? 'login' : 'setup'
   ); // 'login' | 'setup' | 'forgot' | 'reset' | 'force-reset'
@@ -99,8 +99,8 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
               <Factory className="size-5" />
             </span>
             <div>
-              <h1 className="text-lg font-black tracking-tight">SSM Infratech ERP</h1>
-              <p className="text-xs text-stone-500">Cloudflare D1 · Role-Based Access</p>
+              <h1 className="text-lg font-black tracking-tight">SSM Infratech</h1>
+              <p className="text-xs text-stone-500">Factory Operations Portal</p>
             </div>
           </div>
           <a href="./" className="text-xs font-bold text-[#183f35] hover:underline">← Website</a>
@@ -108,12 +108,12 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
 
         {!apiAvailable && (
           <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 space-y-2">
-            <p className="font-black flex items-center gap-1.5"><WifiOff className="size-4" /> Cloudflare Worker API not connected</p>
+            <p className="font-black flex items-center gap-1.5"><WifiOff className="size-4" /> Unable to reach factory server</p>
             <p className="leading-relaxed">
-              Run <code className="bg-amber-100 px-1 rounded">npm run cf:dev</code> or deploy with Wrangler to enable multi-user D1 login. You can still open a clean local factory workspace below.
+              Please check your internet connection and try again.
             </p>
-            <button type="button" onClick={onContinueOffline} className="w-full rounded-xl bg-amber-800 py-2 font-bold text-white hover:bg-amber-900 cursor-pointer">
-              Open Clean Local Workspace
+            <button type="button" onClick={() => window.location.reload()} className="w-full rounded-xl bg-amber-800 py-2 font-bold text-white hover:bg-amber-900 cursor-pointer">
+              Retry Connection
             </button>
           </div>
         )}
@@ -127,14 +127,14 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
               <form onSubmit={submitSetup} className="space-y-3 text-xs">
                 <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-emerald-900">
                   <p className="font-black flex items-center gap-1.5"><UserPlus className="size-4" /> First-Time Owner Setup</p>
-                  <p className="mt-0.5 text-[11px]">Create the primary Owner account. Demo data is disabled — your factory starts clean.</p>
+                  <p className="mt-0.5 text-[11px]">Create the primary Owner account to set up your factory workspace.</p>
                 </div>
                 <input required className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Owner Full Name *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 <input required inputMode="numeric" maxLength={10} className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="10-Digit Mobile *" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} />
                 <input type="email" className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Email (optional, for password reset)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
                 <input required type="password" minLength={8} className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Password (min 8 chars) *" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
                 <button disabled={busy} className="w-full rounded-xl bg-[#183f35] py-2.5 font-black text-white hover:bg-[#10251f] flex items-center justify-center gap-1.5 cursor-pointer">
-                  <ShieldCheck className="size-4" /> {busy ? 'Creating...' : 'Create Owner & Enter ERP'}
+                  <ShieldCheck className="size-4" /> {busy ? 'Creating...' : 'Create Owner Account'}
                 </button>
               </form>
             )}

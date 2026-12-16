@@ -90,7 +90,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
                 <Sparkles className="w-3 h-3" /> Factory Live
               </span>
               <span className="text-[10px] text-amber-200/90 font-semibold truncate">
-                {activeRole} View Active
+                {activeRole} Workspace
               </span>
             </div>
             <h2 className="text-lg sm:text-xl font-black tracking-tight truncate mt-1">{data.settings.factoryName}</h2>

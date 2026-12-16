@@ -153,7 +153,7 @@ export default function LandingPage() {
               href="?app=1"
               className="inline-flex items-center gap-1.5 rounded-full border border-[#183f35] bg-[#183f35] px-4 py-2 text-white transition hover:bg-[#10251f]"
             >
-              <Lock className="size-3.5" /> ERP Login
+              <Lock className="size-3.5" /> Staff Login
             </a>
           </nav>
         </div>
@@ -416,7 +416,7 @@ export default function LandingPage() {
             <a href="#products" className="hover:text-[#183f35]">Products</a>
             <a href="#specs" className="hover:text-[#183f35]">Specifications</a>
             <a href="#inquiry" className="hover:text-[#183f35]">Bulk Inquiry</a>
-            <a href="?app=1" className="text-[#183f35] hover:underline">ERP Portal →</a>
+            <a href="?app=1" className="text-[#183f35] hover:underline">Staff Portal →</a>
           </div>
         </div>
       </footer>
