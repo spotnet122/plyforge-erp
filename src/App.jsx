@@ -47,6 +47,32 @@ const NAV_ITEMS = [
   { id: 'insights', label: 'Analytics & Advisor', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER', 'ACCOUNTS', 'SALES', 'PRODUCTION', 'ACCOUNTANT'] },
 ];
 
+class ErpErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <main className="min-h-dvh bg-slate-50 p-6 text-slate-900 grid place-items-center">
+          <section className="max-w-lg rounded-2xl border border-rose-200 bg-white p-6 space-y-3 shadow-lg">
+            <h1 className="text-lg font-black text-rose-800">Something went wrong</h1>
+            <p className="text-xs font-mono text-rose-700 break-words">{this.state.error?.message || String(this.state.error)}</p>
+            <button type="button" onClick={() => window.location.reload()} className="rounded-xl bg-stone-900 px-4 py-2 text-xs font-bold text-white cursor-pointer">
+              Reload PlyForge
+            </button>
+          </section>
+        </main>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const [data, setData] = useState(() => factoryStore.getState());
   const [error, setError] = useState('');
@@ -195,15 +221,17 @@ export default function App() {
           {error} <button type="button" className="underline" onClick={() => setError('')}>Dismiss</button>
         </div>
       )}
-      <FactoryApp
-        data={data}
-        authUser={authState.user}
-        onLogout={async () => {
-          try { await apiClient.logout(); } catch {}
-          factoryStore.setRemoteSync(null);
-          setAuthState((prev) => ({ ...prev, user: null }));
-        }}
-      />
+      <ErpErrorBoundary>
+        <FactoryApp
+          data={data}
+          authUser={authState.user}
+          onLogout={async () => {
+            try { await apiClient.logout(); } catch {}
+            factoryStore.setRemoteSync(null);
+            setAuthState((prev) => ({ ...prev, user: null }));
+          }}
+        />
+      </ErpErrorBoundary>
     </>
   );
 }
@@ -308,10 +336,10 @@ function FactoryApp({ data, authUser, onLogout }) {
 
           <div className="p-2.5 rounded-xl bg-white/8 border border-white/10 text-[10px] space-y-1">
             <div className="font-black text-amber-300 flex items-center gap-1">
-              <Sparkles className="w-3 h-3 shrink-0" /> Client Review Demo
+              <Sparkles className="w-3 h-3 shrink-0" /> Cloudflare D1 Live
             </div>
             <p className="opacity-75 leading-relaxed">
-              Review factory workflows with sample records. Shared access requires Cloud DB &amp; Auth.
+              Role-based access &amp; encrypted session sync enabled.
             </p>
           </div>
         </div>
