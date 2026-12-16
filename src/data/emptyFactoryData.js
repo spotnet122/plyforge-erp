@@ -35,6 +35,7 @@ export function createEmptyFactoryData() {
     qualityDispositions: [],
     finishedProducts: [],
     stockAdjustments: [],
+    productionBatches: [],
     productionLogs: [],
     bomRecipes: {},
     suppliers: [],
@@ -49,6 +50,7 @@ export function createEmptyFactoryData() {
     customerRefunds: [],
     employees: [],
     attendance: {},
+    advances: [],
     salaryPayouts: [],
     expenses: [],
   };

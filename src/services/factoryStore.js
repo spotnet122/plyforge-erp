@@ -20,7 +20,7 @@ function parseFactoryData(raw) {
   const data = {
     purchaseOrders: [], supplierPayments: [], inquiries: [],
     contractors: [], contractJobs: [], contractorPayments: [], contractorAdvances: [],
-    stockAdjustments: [],
+    stockAdjustments: [], productionBatches: [], advances: [],
     qualityDispositions: [],
     suppliers: [], purchaseBills: [], bomRecipes: {}, quotations: [], salesOrders: [], creditNotes: [], partyPayments: [],
     customerRefunds: [],

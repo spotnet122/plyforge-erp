@@ -37,7 +37,8 @@ test('RBAC isolates contractor data and blocks contractor factory mutations', ()
   assert.deepEqual(scoped.rawMaterials, []);
 });
 
-test('clean production factory state starts with zero demo records', () => {
+test('clean production factory state starts with zero demo records', async () => {
+  const { FactoryStore } = await import('../src/services/factoryStore.js');
   const empty = createEmptyFactoryData();
   assert.deepEqual(empty.parties, []);
   assert.deepEqual(empty.suppliers, []);
@@ -45,4 +46,7 @@ test('clean production factory state starts with zero demo records', () => {
   assert.deepEqual(empty.contractors, []);
   assert.deepEqual(empty.rawMaterials, []);
   assert.deepEqual(empty.finishedProducts, []);
+  const store = new FactoryStore(null);
+  store.applyRemoteState(empty, 1);
+  assert.deepEqual(store.getState().parties, []);
 });

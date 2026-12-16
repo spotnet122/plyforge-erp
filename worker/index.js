@@ -103,7 +103,7 @@ async function createSessionForUser(env, userId, isHttps) {
 
 async function ensureFactoryState(env) {
   const row = await env.DB.prepare('SELECT id, data_json, version, updated_at FROM factory_state WHERE id = ?').bind('main').first();
-  if (row) return { data: JSON.parse(row.data_json), version: Number(row.version), updatedAt: row.updated_at };
+  if (row) return { data: { ...createEmptyFactoryData(), ...JSON.parse(row.data_json) }, version: Number(row.version), updatedAt: row.updated_at };
   const initial = createEmptyFactoryData();
   const now = new Date().toISOString();
   await env.DB.prepare(
