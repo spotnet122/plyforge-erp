@@ -114,6 +114,34 @@ export default function App() {
     };
   }, []);
 
+  if (authState.loading) {
+    return (
+      <main className="min-h-dvh bg-[#172e28] text-stone-100 grid place-items-center p-6">
+        <p className="text-sm font-bold tracking-wide">Connecting to SSM Infratech ERP...</p>
+      </main>
+    );
+  }
+
+  if (!authState.offlineMode && (!authState.user || authState.user.mustResetPassword)) {
+    return (
+      <AuthScreen
+        initialized={authState.initialized}
+        apiAvailable={authState.apiAvailable}
+        mustResetUser={authState.user?.mustResetPassword ? authState.user : null}
+        onAuthenticated={async (user) => {
+          setAuthState((prev) => ({ ...prev, loading: true, apiAvailable: true, initialized: true }));
+          try {
+            await loadRemoteForUser(user);
+          } catch (err) {
+            setError(err.message);
+            setAuthState((prev) => ({ ...prev, loading: false, user: null }));
+          }
+        }}
+        onContinueOffline={() => setAuthState((prev) => ({ ...prev, offlineMode: true }))}
+      />
+    );
+  }
+
   if (!data) {
     const raw = factoryStore.lastStored;
     const downloadOriginal = () => {
@@ -147,40 +175,16 @@ export default function App() {
               <label className="block">Restore a factory backup
                 <input type="file" accept=".json,application/json" onChange={restore} className="block mt-1" />
               </label>
-              <button type="button" className="underline text-red-700" onClick={() => {
-                if (window.confirm('Replace the unreadable factory records with demo data?')) factoryStore.resetDemoData();
-              }}>Replace with demo data</button>
+              <button type="button" className="underline text-emerald-700 font-semibold" onClick={() => {
+                if (window.confirm('Start with a clean empty factory workspace?')) {
+                  factoryStore.recovery = null;
+                  factoryStore.startEmptyFactory();
+                }
+              }}>Start clean empty factory</button>
             </div>
           )}
         </section>
       </main>
-    );
-  }
-  if (authState.loading) {
-    return (
-      <main className="min-h-dvh bg-[#172e28] text-stone-100 grid place-items-center p-6">
-        <p className="text-sm font-bold tracking-wide">Connecting to SSM Infratech ERP...</p>
-      </main>
-    );
-  }
-
-  if (!authState.offlineMode && (!authState.user || authState.user.mustResetPassword)) {
-    return (
-      <AuthScreen
-        initialized={authState.initialized}
-        apiAvailable={authState.apiAvailable}
-        mustResetUser={authState.user?.mustResetPassword ? authState.user : null}
-        onAuthenticated={async (user) => {
-          setAuthState((prev) => ({ ...prev, loading: true, apiAvailable: true, initialized: true }));
-          try {
-            await loadRemoteForUser(user);
-          } catch (err) {
-            setError(err.message);
-            setAuthState((prev) => ({ ...prev, loading: false, user: null }));
-          }
-        }}
-        onContinueOffline={() => setAuthState((prev) => ({ ...prev, offlineMode: true }))}
-      />
     );
   }
 
