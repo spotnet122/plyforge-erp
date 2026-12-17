@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   Truck,
 } from 'lucide-react';
-import { factoryStore } from './services/factoryStore';
+import { sendPublicInquiry } from './utils/handover.js';
 import { apiClient } from './services/apiClient';
 
 const PRODUCT_CATALOG = [
@@ -99,16 +99,12 @@ export default function LandingPage() {
 
   const handleInquiry = async (event) => {
     event.preventDefault();
+    if (submitting) return;
     setSubmitting(true);
+    setSubmitted(null);
+    setFormError('');
     try {
-      let saved = null;
-      try {
-        const res = await apiClient.submitPublicInquiry(form);
-        saved = res.inquiry;
-      } catch (apiErr) {
-        if (apiErr.status === 400) throw apiErr;
-        saved = factoryStore.addInquiry(form);
-      }
+      const saved = await sendPublicInquiry(apiClient, form);
       setSubmitted(saved);
       setFormError('');
       setForm({

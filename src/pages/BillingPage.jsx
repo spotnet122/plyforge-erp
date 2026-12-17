@@ -1,3 +1,4 @@
+import { commercialPrintDocument } from '../utils/handover.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Receipt,
@@ -691,6 +692,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                       </button>
                       {q.status === 'OPEN' && (
                         <>
+                          <button type="button" className="px-2.5 py-1 rounded-lg bg-teal-100 text-teal-900 font-bold" onClick={() => onPreviewBill(commercialPrintDocument(q, 'PROFORMA'))}>Print Proforma</button>
                           <button type="button" className="rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white" onClick={() => {
                             const deliveryDate = window.prompt('Promised delivery date (YYYY-MM-DD)', todayISO());
                             if (deliveryDate === null) return;
@@ -732,6 +734,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
               {(data.salesOrders || []).length === 0 && <p className="p-4 text-xs text-stone-500">Create an order from an open quotation.</p>}
               {(data.salesOrders || []).map((order) => <div key={order.id} className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs">
                 <div><strong>{order.orderNumber} · {order.partyName}</strong><p className="text-stone-600">{order.status} · {order.items.reduce((sum, item) => sum + Number(item.qty || 0), 0)} sheets · Promised {order.deliveryDate}{order.quoteId ? ` · Quote ${order.billNumber}` : ''}</p></div>
+                {order.status !== 'CANCELLED' && <button type="button" className="rounded-lg bg-teal-100 px-2.5 py-1 font-bold text-teal-900" onClick={() => onPreviewBill(commercialPrintDocument(order, 'ORDER_SLIP'))}>Print Order Slip</button>}
                 {order.status === 'OPEN' && <div className="flex flex-wrap gap-2">
                   {['GST', 'NON_GST'].map((type) => <button key={type} type="button" className="rounded-lg bg-indigo-600 px-2.5 py-1 font-bold text-white" onClick={() => {
                     try { const bill = factoryStore.convertSalesOrderToBill(order.id, type); showToast(`Billed ${order.orderNumber} as ${bill.billNumber}.`); onPreviewBill(bill); }

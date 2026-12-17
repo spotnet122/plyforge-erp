@@ -1,3 +1,5 @@
+import { validateNewContractorPayments } from '../src/utils/handover.js';
+import { compareAndSaveFactorySnapshot } from './factorySnapshot.js';
 import { createEmptyFactoryData } from '../src/data/emptyFactoryData.js';
 import {
   buildSessionCookie,
@@ -434,7 +436,10 @@ export default {
           return json({ error: 'Invalid factory payload.' }, 400);
         }
         const current = await ensureFactoryState(env);
-        if (body.expectedVersion !== undefined && Number(body.expectedVersion) !== current.version) {
+        if (!Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 1) {
+          return json({ error: 'A current factory version is required. Reload and try again.' }, 400);
+        }
+        if (body.expectedVersion !== current.version) {
           return json({ error: 'Factory data was updated by another user. Reloading latest records.', version: current.version }, 409);
         }
 
@@ -445,11 +450,17 @@ export default {
           return json({ error: permErr.message }, 403);
         }
 
+        try { validateNewContractorPayments(current.data, mergedState); }
+        catch (paymentError) { return json({ error: paymentError.message }, 400); }
+
         const nextVersion = current.version + 1;
         const now = new Date().toISOString();
-        await env.DB.prepare(
-          'UPDATE factory_state SET data_json = ?, version = ?, updated_by = ?, updated_at = ? WHERE id = ?'
-        ).bind(JSON.stringify(mergedState), nextVersion, user.id, now, 'main').run();
+        const updated = await compareAndSaveFactorySnapshot(env.DB, {
+          dataJson: JSON.stringify(mergedState), expectedVersion: current.version, actorId: user.id, timestamp: now,
+        });
+        if (!updated) {
+          return json({ error: 'Factory data was updated by another user. Reload and recheck the changes before retrying.' }, 409);
+        }
 
         // Sync public inquiry statuses back to D1 inquiries table if Sales/Owner updated them
         for (const inq of mergedState.inquiries || []) {
@@ -501,9 +512,12 @@ export default {
         const current = await ensureFactoryState(env);
         const nextVersion = current.version + 1;
         const now = new Date().toISOString();
-        await env.DB.prepare(
-          'UPDATE factory_state SET data_json = ?, version = ?, updated_by = ?, updated_at = ? WHERE id = ?'
-        ).bind(backup.data_json, nextVersion, user.id, now, 'main').run();
+        const updated = await compareAndSaveFactorySnapshot(env.DB, {
+          dataJson: backup.data_json, expectedVersion: current.version, actorId: user.id, timestamp: now,
+        });
+        if (!updated) {
+          return json({ error: 'Factory data was updated by another user. Reload and recheck the changes before retrying.' }, 409);
+        }
         await recordAudit(env, user, 'CLOUD_RESTORE', `Restored cloud backup from ${backup.created_at}`, request);
         return json({ version: nextVersion, state: JSON.parse(backup.data_json) });
       }

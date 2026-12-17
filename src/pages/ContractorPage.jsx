@@ -1,3 +1,4 @@
+import { contractorSettlement } from '../utils/handover.js';
 import React, { useState } from 'react';
 import { Hammer, Wallet, AlertTriangle, CheckCircle2, Lock } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
@@ -30,6 +31,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
   const [returns, setReturns] = useState({});
   const [waste, setWaste] = useState({});
   const [payment, setPayment] = useState({});
+  const [allocation, setAllocation] = useState({});
   const [adj, setAdj] = useState({ contractorId: '', jobId: '', type: 'ADVANCE', amount: '', mode: 'Cash', note: '' });
   const [quality, setQuality] = useState({ target: '', qty: '', outcome: 'REWORK', reason: '' });
   const [rework, setRework] = useState({});
@@ -200,7 +202,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
         <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
           <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Advance &amp; Deduction Ledger</h3>
           <div className="grid gap-2 sm:grid-cols-2">
-            <select className={field} value={adj.contractorId} onChange={(e) => setAdj({ ...adj, contractorId: e.target.value })}>
+            <select className={field} value={adj.contractorId} onChange={(e) => setAdj({ ...adj, contractorId: e.target.value, jobId: '' })}>
               <option value="">Select contractor</option>
               {(data.contractors || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
@@ -208,7 +210,11 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
               <option value="ADVANCE">Cash / UPI Advance</option>
               <option value="DEDUCTION">Penalty / Shortage Deduction</option>
             </select>
-            <input className={field} type="number" min="1" step="0.01" placeholder="Amount (₹)" value={adj.amount} onChange={(e) => setAdj({ ...adj, amount: e.target.value })} />
+            <select className={field} aria-label="Apply adjustment to job" value={adj.jobId} onChange={(e) => setAdj({ ...adj, jobId: e.target.value })}>
+              <option value="">Unallocated advance / deduction</option>
+              {(data.contractJobs || []).filter(job => job.contractorId === adj.contractorId && job.status === 'APPROVED').map(job => <option key={job.id} value={job.id}>{job.number} · {fmtINR(contractorSettlement(data, job).net)} due</option>)}
+            </select>
+            <input className={field} type="number" min="0.01" step="0.01" placeholder="Amount (₹)" value={adj.amount} onChange={(e) => setAdj({ ...adj, amount: e.target.value })} />
             <input className={field} placeholder="Note (e.g. weekly advance / shortage)" value={adj.note} onChange={(e) => setAdj({ ...adj, note: e.target.value })} />
           </div>
           <button type="button" className={button} onClick={() => run(() => {
@@ -232,6 +238,14 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                     <span className={`ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-black ${entry.type === 'ADVANCE' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'}`}>
                       {entry.type}
                     </span>
+                    <span className={`ml-1.5 ${t.textMuted}`}>· {(data.contractJobs || []).find(job => job.id === entry.jobId)?.number || 'Unallocated'}</span>
+                    {!entry.jobId && <div className="mt-1.5 flex flex-wrap gap-1">
+                      <select className={field} aria-label="Allocate an existing adjustment to a job" value={allocation[entry.id] || ''} onChange={event => setAllocation({ ...allocation, [entry.id]: event.target.value })}>
+                        <option value="">Select approved job</option>
+                        {(data.contractJobs || []).filter(job => job.contractorId === entry.contractorId && job.status === 'APPROVED' && contractorSettlement(data,job).net >= entry.amount).map(job => <option key={job.id} value={job.id}>{job.number}</option>)}
+                      </select>
+                      <button type="button" className={button} disabled={!allocation[entry.id]} onClick={() => run(() => factoryStore.allocateContractorAdjustment({ adjustmentId:entry.id, jobId:allocation[entry.id] }), 'Adjustment allocated.')}>Allocate</button>
+                    </div>}
                     {entry.note && <span className={`ml-1.5 ${t.textMuted}`}>· {entry.note}</span>}
                   </div>
                   <span className="font-mono font-bold text-rose-600">{fmtINR(entry.amount)}</span>
@@ -246,6 +260,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
       <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
         <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Jobs and Contractor Ledger</h3>
         {(data.contractJobs || []).map((job) => {
+          const settlement = contractorSettlement(data, job);
           const totalIssued = job.materials.reduce((s, m) => s + Number(m.qty || 0), 0);
           const totalWaste = (job.rawReturns || []).reduce((s, r) => s + Number(r.wasteQty || 0), 0);
           const wastePct = totalIssued > 0 ? round2((totalWaste / totalIssued) * 100) : 0;
@@ -266,7 +281,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                 </span>
               )}
             </div>
-            <span className={`font-mono font-bold ${t.textMain}`}>Charge {fmtINR(job.charge || 0)} · Balance {fmtINR((job.charge || 0) - (job.paidAmount || 0))}</span>
+            <span className={`font-mono font-bold ${t.textMain}`}>Charge {fmtINR(job.charge || 0)} · Net balance {fmtINR(settlement.net)}</span>
           </div>
           <p className={`mt-1 ${t.textMuted}`}>Issued {job.date} · {job.materials.length} {job.materials.length === 1 ? 'material' : 'materials'} · Estimated issue value {fmtINR(job.materials.reduce((sum, item) => sum + item.qty * item.unitCost, 0))}</p>
           <details className={`mt-2 rounded-xl p-3 ${t.cardBg}`}>
@@ -291,8 +306,8 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
           </details>
           {job.status === 'RECEIVED' && canInspectJob && <button className={`${button} mt-2`} onClick={() => run(() => factoryStore.approveContractJob(job.id), 'Approved goods added to finished stock.')}>Approve after Inspection</button>}
           {job.status === 'APPROVED' && canApprovePayout && <div className="mt-2 flex gap-2">
-            <input className={field} type="number" min="0.01" step="0.01" placeholder="Payment amount" value={payment[job.id] || ''} onChange={(e) => setPayment({ ...payment, [job.id]: e.target.value })} />
-            <button className={button} onClick={() => run(() => {
+            <input className={field} type="number" min="0.01" max={settlement.payable} disabled={settlement.payable <= 0} step="0.01" placeholder={'Up to ' + fmtINR(settlement.payable)} value={payment[job.id] || ''} onChange={(e) => setPayment({ ...payment, [job.id]: e.target.value })} />
+            <button className={button} disabled={settlement.payable <= 0} onClick={() => run(() => {
               factoryStore.payContractor({ jobId: job.id, amount: Number(payment[job.id]) });
               setPayment({ ...payment, [job.id]: '' });
             }, 'Contractor payment approved & recorded.')}>Approve &amp; Pay</button>

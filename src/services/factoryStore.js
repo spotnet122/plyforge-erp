@@ -1,3 +1,4 @@
+import { contractorSettlement } from '../utils/handover.js';
 import { SEED_FACTORY_DATA } from '../data/seedFactoryData.js';
 import { createEmptyFactoryData } from '../data/emptyFactoryData.js';
 import { calcBillTotals, calcItemTotals, round2, todayISO } from '../utils/plywoodMath.js';
@@ -568,7 +569,7 @@ export class FactoryStore {
     });
     const contractors = this.data.contractors.map((item) => item.id === job.contractorId
       ? { ...item, balance: round2(Number(item.balance || 0) + job.charge) } : item);
-    const updated = { ...job, status: 'APPROVED', approvedOn: todayISO(), rawCost: round2(rawCost) };
+    const updated = { ...job, status: contractorSettlement(this.data, job).net === 0 ? 'SETTLED' : 'APPROVED', approvedOn: todayISO(), rawCost: round2(rawCost) };
     this._save({
       ...this.data, finishedProducts, contractors,
       contractJobs: this.data.contractJobs.map((item) => item.id === jobId ? updated : item),
@@ -579,12 +580,13 @@ export class FactoryStore {
   payContractor({ jobId, amount, mode = 'Bank' }) {
     const job = (this.data.contractJobs || []).find((item) => item.id === jobId);
     const paid = Number(amount);
-    if (!job || !['APPROVED', 'SETTLED'].includes(job.status) ||
-        !Number.isFinite(paid) || paid <= 0 || paid > round2(job.charge - job.paidAmount)) {
-      throw new Error('Payment exceeds the approved job balance.');
+    if (!job || job.status !== 'APPROVED') throw new Error('Choose an approved job with a pending payout.');
+    const settlement = contractorSettlement(this.data, job);
+    if (!Number.isFinite(paid) || paid <= 0 || round2(paid) !== paid || paid > settlement.payable) {
+      throw new Error('Payment exceeds the net payable balance after advances and deductions, or the amount is invalid.');
     }
-    const nextPaid = round2(job.paidAmount + paid);
-    const updated = { ...job, paidAmount: nextPaid, status: nextPaid === job.charge ? 'SETTLED' : 'APPROVED' };
+    const nextPaid = round2(Number(job.paidAmount || 0) + paid);
+    const updated = { ...job, paidAmount: nextPaid, status: round2(settlement.net - paid) === 0 ? 'SETTLED' : 'APPROVED' };
     const payment = { id: crypto.randomUUID(), jobId, contractorId: job.contractorId, amount: paid, mode, date: todayISO() };
     this._save({
       ...this.data,
@@ -601,7 +603,11 @@ export class FactoryStore {
     if (!contractor) throw new Error('Choose a contractor.');
     if (!['ADVANCE', 'DEDUCTION'].includes(type)) throw new Error('Choose advance or deduction.');
     const val = Number(amount);
-    if (!Number.isFinite(val) || val <= 0) throw new Error('Enter a valid positive amount.');
+    if (!Number.isFinite(val) || val <= 0 || round2(val) !== val) throw new Error('Enter a valid positive amount with at most two decimals.');
+    const job = jobId ? (this.data.contractJobs || []).find(item => item.id === jobId && item.contractorId === contractorId) : null;
+    if (jobId && (!job || job.status !== 'APPROVED' || val > contractorSettlement(this.data, job).net)) {
+      throw new Error('Choose an approved job for this contractor and keep the adjustment within its net balance.');
+    }
     const entry = {
       id: crypto.randomUUID(),
       contractorId,
@@ -612,11 +618,28 @@ export class FactoryStore {
       note: String(note || '').trim(),
       date: todayISO(),
     };
-    this._save({
-      ...this.data,
-      contractorAdvances: [entry, ...(this.data.contractorAdvances || [])],
-    });
+    const adjusted = { ...this.data, contractorAdvances: [entry, ...(this.data.contractorAdvances || [])] };
+    if (job && contractorSettlement(adjusted, job).net === 0) {
+      adjusted.contractJobs = this.data.contractJobs.map(item => item.id === jobId ? { ...item, status: 'SETTLED' } : item);
+    }
+    this._save(adjusted);
     return entry;
+  }
+
+  allocateContractorAdjustment({ adjustmentId, jobId }) {
+    const entry = (this.data.contractorAdvances || []).find(item => item.id === adjustmentId);
+    if (!entry || entry.jobId) throw new Error('Choose an unallocated adjustment.');
+    const job = (this.data.contractJobs || []).find(item => item.id === jobId && item.contractorId === entry.contractorId);
+    if (!job || job.status !== 'APPROVED' || Number(entry.amount) > contractorSettlement(this.data, job).net) {
+      throw new Error('Choose an approved job for this contractor with enough net balance.');
+    }
+    const allocated = { ...entry, jobId };
+    const adjusted = { ...this.data, contractorAdvances: this.data.contractorAdvances.map(item => item.id === entry.id ? allocated : item) };
+    if (contractorSettlement(adjusted, job).net === 0) {
+      adjusted.contractJobs = this.data.contractJobs.map(item => item.id === job.id ? { ...item, status: 'SETTLED' } : item);
+    }
+    this._save(adjusted);
+    return allocated;
   }
 
   addInquiry({ name, phone, city = '', product = '', grade = '', size = '', qty = 0, note = '' }) {

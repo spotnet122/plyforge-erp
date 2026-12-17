@@ -8,12 +8,14 @@ export default function PrintBillModal({ bill, settings, onClose }) {
 
   if (!bill) return null;
   const isGst = bill.billType === 'GST';
-  const isQuote = bill.billType === 'QUOTE';
+  const isProforma = bill.billType === 'PROFORMA';
+  const isOrderSlip = bill.billType === 'ORDER_SLIP';
+  const isQuote = bill.billType === 'QUOTE' || isProforma || isOrderSlip;
   const isCreditNote = bill.billType === 'CREDIT_NOTE';
   const showPrices = !(hideRatesForLoader && !isGst && !isCreditNote);
   const due = Math.max(0, Number(bill.grandTotal || 0) - Number(bill.paidAmount || 0));
 
-  const docTitle = isCreditNote
+  const docTitle = isProforma ? 'Proforma Invoice — Not a Tax Invoice' : isOrderSlip ? 'Sales Order Slip — Not a Tax Invoice' : isCreditNote
     ? 'Sales Return / Credit Note'
     : isQuote
       ? 'Price Quotation / Estimate'
@@ -155,6 +157,7 @@ export default function PrintBillModal({ bill, settings, onClose }) {
                 <div className="text-[11px] text-zinc-500 uppercase font-bold">Document No.</div>
                 <div className="text-base font-black font-mono text-zinc-950">{bill.billNumber}</div>
                 <div className="text-[11px] text-zinc-700 font-semibold">Date: {bill.date}</div>
+                {isOrderSlip && bill.deliveryDate && <div className="text-[11px] text-zinc-700 font-semibold">Promised delivery: {bill.deliveryDate}</div>}
                 {bill.origBillNumber && <div className="text-[11px] text-rose-700 font-bold">Against Bill: {bill.origBillNumber}</div>}
                 {(isGst || isCreditNote) && <div className="text-[11px] text-indigo-800 font-bold">HSN: {bill.hsnCode || settings.hsnCode}</div>}
               </div>
