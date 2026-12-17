@@ -1,5 +1,5 @@
 {
-  "name": "plyforge-erp",
+  "name": "ssm",
   "main": "worker/index.js",
   "compatibility_date": "2026-09-01",
   "assets": {
