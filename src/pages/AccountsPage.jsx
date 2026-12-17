@@ -13,12 +13,29 @@ import {
   Layers,
 } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
+import { apiClient } from '../services/apiClient';
 import { ERP_THEMES, THEME_ORDER } from '../utils/themes';
 import { exportRowsToCSV, fmtINR, todayISO } from '../utils/plywoodMath';
 
-export default function AccountsPage({ data, theme, showToast }) {
+export default function AccountsPage({ data, theme, activeRole = 'OWNER', showToast }) {
   const [subTab, setSubTab] = useState('accounts'); // 'accounts' | 'ca' | 'themes'
   const fileRef = useRef(null);
+  const [cloudBackups, setCloudBackups] = useState([]);
+  const [backupBusy, setBackupBusy] = useState(false);
+
+  const loadCloudBackups = async () => {
+    if (activeRole !== 'OWNER') return;
+    try {
+      const res = await apiClient.listBackups();
+      setCloudBackups(res.backups || []);
+    } catch {
+      setCloudBackups([]);
+    }
+  };
+
+  useEffect(() => {
+    if (subTab === 'themes' && activeRole === 'OWNER') loadCloudBackups();
+  }, [subTab, activeRole]);
 
   const [expForm, setExpForm] = useState({
     date: todayISO(),
@@ -398,18 +415,64 @@ export default function AccountsPage({ data, theme, showToast }) {
                   <Upload className="w-3.5 h-3.5" /> Restore Backup
                 </button>
                 <input ref={fileRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!window.confirm('Clear all factory records and start fresh? Download a backup first if you need existing data.')) return;
-                    factoryStore.startEmptyFactory();
-                    showToast('Workspace cleared. Update your factory profile to continue.');
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-rose-100 text-rose-700 font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> Clear Workspace
-                </button>
+                {activeRole === 'OWNER' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={backupBusy}
+                      onClick={async () => {
+                        setBackupBusy(true);
+                        try {
+                          await apiClient.createBackup();
+                          await loadCloudBackups();
+                          showToast('Cloud backup snapshot saved.');
+                        } catch (err) { showToast(err.message); }
+                        finally { setBackupBusy(false); }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      Save Cloud Backup
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!window.confirm('Clear all factory records and start fresh? Download a backup first if you need existing data.')) return;
+                        factoryStore.startEmptyFactory();
+                        showToast('Workspace cleared. Update your factory profile to continue.');
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-rose-100 text-rose-700 font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Clear Workspace
+                    </button>
+                  </>
+                )}
               </div>
+              {activeRole === 'OWNER' && cloudBackups.length > 0 && (
+                <div className="pt-2 border-t border-stone-200/70 space-y-1.5 max-h-40 overflow-y-auto">
+                  <p className={`text-[10px] font-bold uppercase ${theme.textMuted}`}>Cloud Restore Checkpoints ({cloudBackups.length})</p>
+                  {cloudBackups.slice(0, 6).map((b) => (
+                    <div key={b.id} className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 ${theme.subtleBg}`}>
+                      <span className="truncate text-[11px]">
+                        <strong>v{b.version}</strong> · {b.reason} · {b.created_at.slice(0, 16).replace('T', ' ')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.confirm(`Restore factory state to backup v${b.version}?`)) return;
+                          try {
+                            const res = await apiClient.restoreBackup(b.id);
+                            factoryStore.applyRemoteState(res.state, res.version);
+                            showToast(`Restored factory to backup v${b.version}.`);
+                          } catch (err) { showToast(err.message); }
+                        }}
+                        className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px] shrink-0 cursor-pointer"
+                      >
+                        Restore
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 

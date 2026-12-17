@@ -3,11 +3,18 @@ import { round2, todayISO } from './plywoodMath.js';
 
 const daysSince = (date, asOf) => Math.max(0, Math.floor((Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86400000));
 
-export function analyzeFactory(data, asOf = todayISO()) {
+export function analyzeFactory(data, asOf = todayISO(), period = {}) {
   const findings = [];
   const add = (severity, area, title, evidence, action, ref) => findings.push({ severity, area, title, evidence, action, ref });
-  const activeBills = (data.bills || []).filter((bill) => bill.status !== 'VOID');
+  const inPeriod = (dateStr) => {
+    if (!dateStr) return true;
+    if (period?.fromDate && dateStr < period.fromDate) return false;
+    if (period?.toDate && dateStr > period.toDate) return false;
+    return true;
+  };
+  const activeBills = (data.bills || []).filter((bill) => bill.status !== 'VOID' && inPeriod(bill.date));
   const products = new Map((data.finishedProducts || []).map((item) => [item.id, item]));
+  const partiesById = new Map((data.parties || []).map((item) => [item.id, item]));
 
   for (const material of data.rawMaterials || []) {
     if (Number(material.stockQty || 0) <= Number(material.minQty || 0)) {
@@ -101,24 +108,48 @@ export function analyzeFactory(data, asOf = todayISO()) {
   let estimatedCost = 0;
   let costCoverage = 0;
   const productSales = new Map();
+  const customerSales = new Map();
   for (const bill of activeBills) {
     const credited = (data.creditNotes || []).filter((note) => note.origBillNumber === bill.billNumber);
     const creditsByProduct = new Map();
     for (const note of credited) for (const item of note.items || []) {
       creditsByProduct.set(item.productId, (creditsByProduct.get(item.productId) || 0) + Number(item.qty || 0));
     }
+    const cKey = bill.partyId || bill.partyName || 'Unknown';
+    const cParty = partiesById.get(bill.partyId);
+    const cust = customerSales.get(cKey) || {
+      partyId: bill.partyId || cKey,
+      name: bill.partyName || cParty?.name || 'Customer',
+      city: bill.partyCity || cParty?.city || '',
+      bills: 0,
+      qty: 0,
+      revenue: 0,
+      estimatedCost: 0,
+      costCoverage: 0,
+      balance: Number(cParty?.balance || 0),
+    };
+    cust.bills += 1;
+
     for (const item of bill.items || []) {
       const qty = Math.max(0, Number(item.qty || 0) - Math.min(Number(item.qty || 0), creditsByProduct.get(item.productId) || 0));
       creditsByProduct.set(item.productId, Math.max(0, (creditsByProduct.get(item.productId) || 0) - Number(item.qty || 0)));
       const revenue = Number(item.qty || 0) ? Number(item.taxable || 0) * qty / Number(item.qty) : 0;
       salesExTax += revenue;
+      cust.qty += qty;
+      cust.revenue += revenue;
       const product = products.get(item.productId);
       const cost = product ? qty * Number(item.sqftPerSheet || product.sqftPerSheet || 32) * Number(product.prodCostPerSqFt || 0) : 0;
-      if (product && Number(product.prodCostPerSqFt || 0) > 0) { estimatedCost += cost; costCoverage += revenue; }
+      if (product && Number(product.prodCostPerSqFt || 0) > 0) {
+        estimatedCost += cost;
+        costCoverage += revenue;
+        cust.estimatedCost += cost;
+        cust.costCoverage += revenue;
+      }
       const entry = productSales.get(item.productId) || { productId: item.productId, name: product?.name || item.name, size: product?.sizeId || item.sizeId, qty: 0, revenue: 0, estimatedCost: 0 };
       entry.qty += qty; entry.revenue += revenue; entry.estimatedCost += cost;
       productSales.set(item.productId, entry);
     }
+    customerSales.set(cKey, cust);
     const due = Math.max(0, Number(bill.grandTotal || 0) - Number(bill.paidAmount || 0) - credited.reduce((sum, item) => sum + Number(item.grandTotal || 0), 0));
     if (due > 0 && daysSince(bill.date, asOf) >= 14) {
       add('High', 'Sales', `${bill.billNumber} is overdue`,
@@ -140,6 +171,46 @@ export function analyzeFactory(data, asOf = todayISO()) {
     }
   }
 
+  const customersRanked = [...customerSales.values()].map((entry) => {
+    const hasCost = entry.costCoverage > 0;
+    const profit = hasCost ? round2(entry.costCoverage - entry.estimatedCost) : null;
+    const marginPct = hasCost && entry.costCoverage > 0 ? round2(((entry.costCoverage - entry.estimatedCost) / entry.costCoverage) * 100) : null;
+    return {
+      ...entry,
+      revenue: round2(entry.revenue),
+      estimatedCost: round2(entry.estimatedCost),
+      estimatedProfit: profit,
+      marginPct,
+    };
+  }).sort((a, b) => (b.revenue || 0) - (a.revenue || 0));
+
+  const prodBatches = (data.productionBatches || []).filter((b) => inPeriod(b.date));
+  let acceptedTotal = prodBatches.reduce((s, b) => s + Number(b.aGradeSheets || 0) + Number(b.bGradeSheets || 0), 0);
+  let rejectedTotal = prodBatches.reduce((s, b) => s + Number(b.scrapSheets || 0), 0);
+  for (const job of (data.contractJobs || []).filter((j) => inPeriod(j.date))) {
+    for (const o of job.outputs || []) {
+      acceptedTotal += Number(o.goodQty || 0);
+      rejectedTotal += Number(o.rejectedQty || 0);
+    }
+  }
+  const totalManufactured = acceptedTotal + rejectedTotal;
+  const yieldPct = totalManufactured > 0 ? round2((acceptedTotal / totalManufactured) * 100) : 100;
+  const rejectionPct = totalManufactured > 0 ? round2((rejectedTotal / totalManufactured) * 100) : 0;
+
+  const cashIn = round2(
+    (data.partyPayments || []).filter((p) => inPeriod(p.date)).reduce((s, p) => s + Number(p.amount || 0), 0)
+  );
+  const periodExpenses = round2(
+    (data.expenses || []).filter((item) => item.status !== 'VOID' && inPeriod(item.date)).reduce((s, item) => s + Number(item.amount || 0), 0)
+  );
+  const cashOut = round2(
+    periodExpenses +
+    (data.purchaseBills || []).filter((p) => inPeriod(p.date)).reduce((s, p) => s + Number(p.paidAmt || 0), 0) +
+    (data.supplierPayments || []).filter((p) => inPeriod(p.date)).reduce((s, p) => s + Number(p.amount || 0), 0) +
+    (data.contractorPayments || []).filter((p) => inPeriod(p.date)).reduce((s, p) => s + Number(p.amount || 0), 0) +
+    (data.salaryPayouts || []).filter((p) => inPeriod(p.date)).reduce((s, p) => s + Number(p.netPaid || 0), 0)
+  );
+
   const productsRanked = [...productSales.values()].map((entry) => ({
     ...entry, revenue: round2(entry.revenue), estimatedCost: round2(entry.estimatedCost),
     estimatedMargin: products.get(entry.productId)?.prodCostPerSqFt > 0 ? round2(entry.revenue - entry.estimatedCost) : null,
@@ -156,15 +227,20 @@ export function analyzeFactory(data, asOf = todayISO()) {
   }
 
   findings.sort((a, b) => ({ High: 0, Medium: 1, Low: 2 }[a.severity] - { High: 0, Medium: 1, Low: 2 }[b.severity]));
-  return { findings, products: productsRanked, metrics: {
+  return { findings, products: productsRanked, customers: customersRanked, metrics: {
     salesExTax: round2(salesExTax), estimatedCost: round2(estimatedCost),
     estimatedGrossMargin: round2(costCoverage - estimatedCost),
     costCoverage: round2(costCoverage),
+    yieldPct,
+    rejectionPct,
+    cashIn,
+    cashOut,
+    netCashflow: round2(cashIn - cashOut),
     rawStockValue: round2((data.rawMaterials || []).reduce((sum, item) => sum + Number(item.stockQty || 0) * Number(item.avgCost || 0), 0)),
     finishedStockValue: round2((data.finishedProducts || []).reduce((sum, item) => sum + Number(item.sheetStock || 0) * Number(item.sqftPerSheet || 32) * Number(item.prodCostPerSqFt || 0), 0)),
     receivables: round2((data.parties || []).reduce((sum, item) => sum + Number(item.balance || 0), 0)),
     supplierDues: round2((data.suppliers || []).reduce((sum, item) => sum + Number(item.payableBalance || 0), 0)),
     contractorDues: round2((data.contractors || []).reduce((sum, item) => sum + Number(item.balance || 0), 0)),
-    expenses: round2((data.expenses || []).filter((item) => item.status !== 'VOID').reduce((sum, item) => sum + Number(item.amount || 0), 0)),
+    expenses: periodExpenses,
   } };
 }

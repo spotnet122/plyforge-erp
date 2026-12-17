@@ -85,6 +85,7 @@ export default function App() {
       try {
         const saved = await apiClient.saveFactoryState({ state: nextState, expectedVersion });
         factoryStore.remoteVersion = saved.version;
+        if (saved.state) factoryStore.applyRemoteState(saved.state, saved.version, true);
       } catch (err) {
         if (err.status === 409) {
           const latest = await apiClient.getFactoryState();
@@ -417,7 +418,7 @@ function FactoryApp({ data, authUser, onLogout }) {
             <ProductionPage data={data} theme={theme} showToast={showToast} />
           )}
           {activeNav === 'contractor' && (
-            <ContractorPage data={data} theme={theme} showToast={showToast} />
+            <ContractorPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
           )}
           {activeNav === 'stock' && (
             <StockPage data={data} theme={theme} showToast={showToast} />
@@ -426,16 +427,16 @@ function FactoryApp({ data, authUser, onLogout }) {
             <BillingPage data={data} theme={theme} initialBillType={initialBillMode} onPreviewBill={setPreviewBill} onPreviewPassbook={setPreviewPassbookParty} showToast={showToast} />
           )}
           {activeNav === 'dispatch' && (
-            <DispatchPage data={data} showToast={showToast} />
+            <DispatchPage data={data} theme={theme} showToast={showToast} />
           )}
           {activeNav === 'workforce' && (
             <WorkforcePage data={data} theme={theme} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />
           )}
           {activeNav === 'accounts' && (
-            <AccountsPage data={data} theme={theme} showToast={showToast} />
+            <AccountsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
           )}
           {activeNav === 'insights' && (
-            <InsightsPage data={data} showToast={showToast} />
+            <InsightsPage data={data} theme={theme} showToast={showToast} />
           )}
           </React.Suspense>
           </div>
@@ -443,7 +444,7 @@ function FactoryApp({ data, authUser, onLogout }) {
       </div>
 
       <PrintBillModal bill={previewBill} settings={data.settings} onClose={() => setPreviewBill(null)} />
-      <PrintPayslipModal payout={previewPayslip} settings={data.settings} onClose={() => setPreviewPayslip(null)} />
+      <PrintPayslipModal payout={previewPayslip} settings={data.settings} employees={data.employees} onClose={() => setPreviewPayslip(null)} />
       <PrintPassbookModal party={previewPassbookParty} data={data} onClose={() => setPreviewPassbookParty(null)} />
       {showUserAdmin && (
         <UserAdminModal

@@ -36,6 +36,9 @@ export const apiClient = {
   issueResetToken: (id) => request(`/api/users/${id}/reset-token`, { method: 'POST' }),
   getFactoryState: () => request('/api/factory/state'),
   saveFactoryState: (payload) => request('/api/factory/state', { method: 'PUT', body: JSON.stringify(payload) }),
+  listBackups: () => request('/api/backups'),
+  createBackup: () => request('/api/backups', { method: 'POST' }),
+  restoreBackup: (backupId) => request('/api/backups/restore', { method: 'POST', body: JSON.stringify({ backupId }) }),
   getAuditLogs: () => request('/api/audit-logs'),
   submitPublicInquiry: (payload) => request('/api/public/inquiries', { method: 'POST', body: JSON.stringify(payload) }),
 };

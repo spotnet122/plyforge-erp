@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hashPassword, signValue, verifyPassword, verifySignedValue } from '../worker/auth.js';
-import { canManageUsers, canWriteFactoryState, filterFactoryStateForUser } from '../worker/rbac.js';
+import {
+  canApproveContractorPayout,
+  canManageUsers,
+  canWriteFactoryState,
+  filterFactoryStateForUser,
+  mergeAuthorizedState,
+} from '../worker/rbac.js';
 import { SEED_FACTORY_DATA } from '../src/data/seedFactoryData.js';
 import { createEmptyFactoryData } from '../src/data/emptyFactoryData.js';
+import { analyzeFactory } from '../src/utils/factoryInsights.js';
 
 test('PBKDF2 password hashing verifies matching passwords and rejects tampered or short ones', async () => {
   await assert.rejects(() => hashPassword('short'));
@@ -23,6 +30,8 @@ test('HMAC signed session tokens detect tampering', async () => {
 test('RBAC isolates contractor data and blocks contractor factory mutations', () => {
   assert.equal(canManageUsers('OWNER'), true);
   assert.equal(canManageUsers('ACCOUNTS'), false);
+  assert.equal(canApproveContractorPayout('OWNER'), true);
+  assert.equal(canApproveContractorPayout('PRODUCTION'), false);
   assert.equal(canWriteFactoryState('CONTRACTOR'), false);
   assert.equal(canWriteFactoryState('SALES'), true);
 
@@ -35,6 +44,29 @@ test('RBAC isolates contractor data and blocks contractor factory mutations', ()
   assert.deepEqual(scoped.employees, []);
   assert.deepEqual(scoped.suppliers, []);
   assert.deepEqual(scoped.rawMaterials, []);
+});
+
+test('mergeAuthorizedState preserves hidden department slices when staff saves', () => {
+  const merged = mergeAuthorizedState(
+    SEED_FACTORY_DATA,
+    { ...SEED_FACTORY_DATA, employees: [], suppliers: [], expenses: [], bills: [{ id: 'new-bill' }] },
+    { role: 'SALES' }
+  );
+  assert.equal(merged.bills.length, 1);
+  assert.equal(merged.bills[0].id, 'new-bill');
+  assert.equal(merged.employees.length, SEED_FACTORY_DATA.employees.length);
+  assert.equal(merged.suppliers.length, SEED_FACTORY_DATA.suppliers.length);
+  assert.equal(merged.expenses.length, SEED_FACTORY_DATA.expenses.length);
+  assert.throws(() => mergeAuthorizedState(SEED_FACTORY_DATA, SEED_FACTORY_DATA, { role: 'CONTRACTOR' }));
+});
+
+test('analyzeFactory computes customer profit, cashflow and yield/rejection metrics', () => {
+  const report = analyzeFactory(SEED_FACTORY_DATA);
+  assert.ok(report.customers.length > 0);
+  assert.ok(typeof report.metrics.yieldPct === 'number');
+  assert.ok(typeof report.metrics.rejectionPct === 'number');
+  assert.ok(typeof report.metrics.cashIn === 'number');
+  assert.ok(typeof report.metrics.cashOut === 'number');
 });
 
 test('clean production factory state starts with zero demo records', async () => {

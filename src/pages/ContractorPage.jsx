@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
-import { Hammer, Wallet, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Hammer, Wallet, AlertTriangle, CheckCircle2, Lock } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
 import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
 
-export default function ContractorPage({ data, theme = {}, showToast }) {
+export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER', showToast }) {
+  const isContractorUser = activeRole === 'CONTRACTOR';
+  const canApprovePayout = activeRole === 'OWNER' || activeRole === 'ACCOUNTS';
+  const canInspectJob = ['OWNER', 'QUALITY', 'PRODUCTION', 'MUNIM'].includes(activeRole);
   const t = {
     cardBg: theme.cardBg || 'bg-white border border-stone-200 shadow-sm',
     inputBg: theme.inputBg || 'border border-stone-300 bg-white text-stone-900',
@@ -61,6 +64,13 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
         </div>
       </header>
       {error && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800">{error}</p>}
+      {isContractorUser ? (
+        <div className={`rounded-2xl p-3.5 text-xs flex items-center gap-2 ${t.cardBg}`}>
+          <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+          <span className={t.textSoft}>Contractor Portal: Showing your assigned jobs, returned quantities, quality inspection status, advances and approved payments.</span>
+        </div>
+      ) : (
+      <>
       <div className="grid gap-4 lg:grid-cols-2">
         <form className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`} onSubmit={(event) => {
           event.preventDefault();
@@ -153,6 +163,8 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
           }, 'Goods received. Approve after quality inspection.')}>Record Receipt</button>
         </>}
       </div>
+      </>
+      )}
 
       {/* Contractor Balance & Advance / Deduction Ledger */}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -184,6 +196,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
           </div>
         </div>
 
+        {canApprovePayout && (
         <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
           <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Advance &amp; Deduction Ledger</h3>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -227,6 +240,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
             })}
           </div>
         </div>
+        )}
       </div>
 
       <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
@@ -275,17 +289,18 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
             </div>
             {!!job.outputs?.length && <p className={`mt-2 font-semibold ${t.textSoft}`}>Finished goods: {job.outputs.map((item) => `${item.name} (${item.sizeId}) Accepted ${item.goodQty}, Rejected ${item.rejectedQty}`).join(' · ')}</p>}
           </details>
-          {job.status === 'RECEIVED' && <button className={`${button} mt-2`} onClick={() => run(() => factoryStore.approveContractJob(job.id), 'Approved goods added to finished stock.')}>Approve after Inspection</button>}
-          {job.status === 'APPROVED' && <div className="mt-2 flex gap-2">
+          {job.status === 'RECEIVED' && canInspectJob && <button className={`${button} mt-2`} onClick={() => run(() => factoryStore.approveContractJob(job.id), 'Approved goods added to finished stock.')}>Approve after Inspection</button>}
+          {job.status === 'APPROVED' && canApprovePayout && <div className="mt-2 flex gap-2">
             <input className={field} type="number" min="0.01" step="0.01" placeholder="Payment amount" value={payment[job.id] || ''} onChange={(e) => setPayment({ ...payment, [job.id]: e.target.value })} />
             <button className={button} onClick={() => run(() => {
               factoryStore.payContractor({ jobId: job.id, amount: Number(payment[job.id]) });
               setPayment({ ...payment, [job.id]: '' });
-            }, 'Contractor payment recorded.')}>Record Payment</button>
+            }, 'Contractor payment approved & recorded.')}>Approve &amp; Pay</button>
           </div>}
         </div>; })}
       </div>
 
+      {!isContractorUser && (
       <section className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
         <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Rejected Goods &amp; Rework Register</h3>
         <p className={`text-xs ${t.textMuted}`}>Classify each rejected size as scrap or rework. Only recovered sheets enter saleable stock after rework is closed.</p>
@@ -329,6 +344,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
           </div>;
         })}
       </section>
+      )}
     </div>
   );
 }

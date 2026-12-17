@@ -118,6 +118,11 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
 
   const handleCreateDocument = (e) => {
     e.preventDefault();
+    if (!selectedParty) {
+      showToast('Select or add a customer with a 10-digit mobile number first.');
+      setShowAddParty(true);
+      return;
+    }
     if (items.length === 0) {
       showToast('Add at least 1 plywood item first.');
       return;
@@ -125,10 +130,10 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
 
     const basePayload = {
       date,
-      partyId: selectedParty?.id || '',
-      partyName: selectedParty?.name || 'Cash Counter Party',
-      partyCity: selectedParty?.city || '',
-      partyGstin: selectedParty?.gstin || '',
+      partyId: selectedParty.id,
+      partyName: selectedParty.name,
+      partyCity: selectedParty.city || '',
+      partyGstin: selectedParty.gstin || '',
       taxMode,
       gstRate: billType === 'NON_GST' ? 0 : Number(gstRate),
       hsnCode: data.settings.hsnCode,
@@ -147,27 +152,31 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
       grandTotal: billTotals.grandTotal,
     };
 
-    if (billType === 'QUOTE') {
-      const q = factoryStore.createQuotation(basePayload);
-      setItems([]);
-      showToast(`Quotation ${q.billNumber} saved!`);
-      onPreviewBill(q);
-      return;
-    }
+    try {
+      if (billType === 'QUOTE') {
+        const q = factoryStore.createQuotation(basePayload);
+        setItems([]);
+        showToast(`Quotation ${q.billNumber} saved!`);
+        onPreviewBill(q);
+        return;
+      }
 
-    const created = factoryStore.createBill({
-      ...basePayload,
-      billType,
-      paidAmount: paidAmount === '' ? billTotals.grandTotal : Number(paidAmount),
-      paymentMode,
-    });
-    setItems([]);
-    setVehicleNo('');
-    setLrNumber('');
-    setEwayBill('');
-    setPaidAmount('');
-    showToast(`${billType === 'GST' ? 'GST Invoice' : 'Challan'} ${created.billNumber} saved!`);
-    onPreviewBill(created);
+      const created = factoryStore.createBill({
+        ...basePayload,
+        billType,
+        paidAmount: paidAmount === '' ? billTotals.grandTotal : Number(paidAmount),
+        paymentMode,
+      });
+      setItems([]);
+      setVehicleNo('');
+      setLrNumber('');
+      setEwayBill('');
+      setPaidAmount('');
+      showToast(`${billType === 'GST' ? 'GST Invoice' : 'Challan'} ${created.billNumber} saved!`);
+      onPreviewBill(created);
+    } catch (err) {
+      showToast(err.message);
+    }
   };
 
   const handleCreateParty = (e) => {

@@ -13,10 +13,30 @@ import {
   verifyPassword,
   verifySignedValue,
 } from './auth.js';
-import { canManageUsers, canWriteFactoryState, filterFactoryStateForUser, normalizeRole } from './rbac.js';
+import {
+  canManageUsers,
+  canWriteFactoryState,
+  filterFactoryStateForUser,
+  mergeAuthorizedState,
+  normalizeRole,
+} from './rbac.js';
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+function withSecurityHeaders(response, cacheControl) {
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
+  if (cacheControl) headers.set('Cache-Control', cacheControl);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
 
 function json(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -24,6 +44,7 @@ function json(body, status = 200, extraHeaders = {}) {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'private, no-store, no-cache, must-revalidate',
+      ...SECURITY_HEADERS,
       ...extraHeaders,
     },
   });
@@ -137,7 +158,16 @@ export default {
     const isHttps = url.protocol === 'https:';
 
     if (!url.pathname.startsWith('/api/')) {
-      return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
+      if (!env.ASSETS) return withSecurityHeaders(new Response('Not found', { status: 404 }));
+      const assetRes = await env.ASSETS.fetch(request);
+      const isImmutableAsset = url.pathname.startsWith('/assets/');
+      const isPublicLanding = (url.pathname === '/' || url.pathname === '/index.html') && !url.searchParams.has('app');
+      const cc = isImmutableAsset
+        ? 'public, max-age=31536000, immutable'
+        : isPublicLanding
+          ? 'public, max-age=60, stale-while-revalidate=300'
+          : 'private, no-cache, must-revalidate';
+      return withSecurityHeaders(assetRes, cc);
     }
 
     try {
@@ -407,13 +437,75 @@ export default {
         if (body.expectedVersion !== undefined && Number(body.expectedVersion) !== current.version) {
           return json({ error: 'Factory data was updated by another user. Reloading latest records.', version: current.version }, 409);
         }
+
+        let mergedState;
+        try {
+          mergedState = mergeAuthorizedState(current.data, body.state, user);
+        } catch (permErr) {
+          return json({ error: permErr.message }, 403);
+        }
+
         const nextVersion = current.version + 1;
         const now = new Date().toISOString();
         await env.DB.prepare(
           'UPDATE factory_state SET data_json = ?, version = ?, updated_by = ?, updated_at = ? WHERE id = ?'
-        ).bind(JSON.stringify(body.state), nextVersion, user.id, now, 'main').run();
-        await recordAudit(env, user, body.action || 'STATE_UPDATE', body.summary || 'Updated factory records', request);
-        return json({ version: nextVersion, updatedAt: now });
+        ).bind(JSON.stringify(mergedState), nextVersion, user.id, now, 'main').run();
+
+        // Sync public inquiry statuses back to D1 inquiries table if Sales/Owner updated them
+        for (const inq of mergedState.inquiries || []) {
+          if (inq?.id && inq?.status) {
+            await env.DB.prepare('UPDATE inquiries SET status = ? WHERE id = ? AND status != ?')
+              .bind(inq.status, inq.id, inq.status).run();
+          }
+        }
+
+        // Save automatic cloud restore checkpoint every 5 versions (and on first save)
+        if (nextVersion === 2 || nextVersion % 5 === 0) {
+          await env.DB.prepare(
+            'INSERT INTO factory_backups (id, version, created_by, reason, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+          ).bind(crypto.randomUUID(), nextVersion, user.name, 'Auto Checkpoint', JSON.stringify(mergedState), now).run();
+          await env.DB.prepare(
+            'DELETE FROM factory_backups WHERE id NOT IN (SELECT id FROM factory_backups ORDER BY created_at DESC LIMIT 20)'
+          ).run();
+        }
+
+        await recordAudit(env, user, body.action || 'STATE_UPDATE', body.summary || `Updated records (v${nextVersion})`, request);
+        return json({ version: nextVersion, updatedAt: now, state: filterFactoryStateForUser(mergedState, user) });
+      }
+
+      if (url.pathname === '/api/backups' && request.method === 'GET') {
+        if (!canManageUsers(user.role)) return json({ error: 'Forbidden.' }, 403);
+        const { results } = await env.DB.prepare(
+          'SELECT id, version, created_by, reason, created_at, LENGTH(data_json) AS size_bytes FROM factory_backups ORDER BY created_at DESC LIMIT 20'
+        ).all();
+        return json({ backups: results });
+      }
+
+      if (url.pathname === '/api/backups' && request.method === 'POST') {
+        if (!canManageUsers(user.role)) return json({ error: 'Forbidden.' }, 403);
+        const current = await ensureFactoryState(env);
+        const now = new Date().toISOString();
+        const id = crypto.randomUUID();
+        await env.DB.prepare(
+          'INSERT INTO factory_backups (id, version, created_by, reason, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).bind(id, current.version, user.name, 'Manual Cloud Backup', JSON.stringify(current.data), now).run();
+        await recordAudit(env, user, 'CLOUD_BACKUP', `Saved cloud backup v${current.version}`, request);
+        return json({ id, version: current.version, created_at: now }, 201);
+      }
+
+      if (url.pathname === '/api/backups/restore' && request.method === 'POST') {
+        if (!canManageUsers(user.role)) return json({ error: 'Forbidden.' }, 403);
+        const body = await readJson(request);
+        const backup = await env.DB.prepare('SELECT * FROM factory_backups WHERE id = ?').bind(String(body?.backupId || '')).first();
+        if (!backup) return json({ error: 'Backup not found.' }, 404);
+        const current = await ensureFactoryState(env);
+        const nextVersion = current.version + 1;
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          'UPDATE factory_state SET data_json = ?, version = ?, updated_by = ?, updated_at = ? WHERE id = ?'
+        ).bind(backup.data_json, nextVersion, user.id, now, 'main').run();
+        await recordAudit(env, user, 'CLOUD_RESTORE', `Restored cloud backup from ${backup.created_at}`, request);
+        return json({ version: nextVersion, state: JSON.parse(backup.data_json) });
       }
 
       if (url.pathname === '/api/audit-logs' && request.method === 'GET') {

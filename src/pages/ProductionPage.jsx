@@ -28,11 +28,11 @@ export default function ProductionPage({ data, theme, showToast }) {
   const [showAddPo, setShowAddPo] = useState(false);
   const [poForm, setPoForm] = useState({
     supplierId: data.suppliers?.[0]?.id || '',
-    rawId: data.rawMaterials?.[0]?.id || '',
-    qty: '1000',
-    rate: String(data.rawMaterials?.[0]?.avgCost || 0),
     date: todayISO(),
   });
+  const [poLines, setPoLines] = useState([
+    { rawId: data.rawMaterials?.[0]?.id || '', qty: '1000', rate: String(data.rawMaterials?.[0]?.avgCost || 0) },
+  ]);
   const [poError, setPoError] = useState('');
 
   const [paySupModal, setPaySupModal] = useState(null);
@@ -49,7 +49,8 @@ export default function ProductionPage({ data, theme, showToast }) {
 
   const [batchForm, setBatchForm] = useState({
     date: todayISO(),
-    shift: 'Day Shift (Press #1)',
+    shift: 'Day Shift',
+    machine: 'Hot Press #1 (12-Daylight)',
     productId: data.finishedProducts[0]?.id || '',
     bGradeProductId: data.finishedProducts.find((p) => p.name.toLowerCase().includes('b-grade'))?.id || '',
     coreId: coreOptions[0]?.id || data.rawMaterials[0]?.id || '',
@@ -58,11 +59,13 @@ export default function ProductionPage({ data, theme, showToast }) {
     faceUsed: '200',
     glueId: glueOptions[0]?.id || data.rawMaterials[0]?.id || '',
     glueUsedKg: '280',
+    powerFuelCost: '1800',
+    labourOtCost: '2400',
     otherCost: '4200',
     aGradeSheets: '100',
     bGradeSheets: '8',
     scrapSheets: '2',
-    supervisor: data.employees.find((e) => e.role.toLowerCase().includes('supervisor'))?.name || 'Ramesh Verma',
+    supervisor: data.employees.find((e) => e.role.toLowerCase().includes('supervisor'))?.name || 'Plant Supervisor',
   });
 
   // Apply Saved BOM Formula automatically for selected product & target sheet count
@@ -99,11 +102,12 @@ export default function ProductionPage({ data, theme, showToast }) {
       const rm = data.rawMaterials.find((r) => r.id === id);
       return Number(rm?.avgCost || 0) * Math.max(0, Number(qty || 0));
     };
+    const combinedOther = round2(Math.max(0, Number(batchForm.powerFuelCost || 0)) + Math.max(0, Number(batchForm.labourOtCost || 0)));
     const total =
       getCost(batchForm.coreId, batchForm.coreUsed) +
       getCost(batchForm.faceId, batchForm.faceUsed) +
       getCost(batchForm.glueId, batchForm.glueUsedKg) +
-      Math.max(0, Number(batchForm.otherCost || 0));
+      (combinedOther > 0 ? combinedOther : Math.max(0, Number(batchForm.otherCost || 0)));
     const usable = Math.max(1, Number(batchForm.aGradeSheets || 0) + Number(batchForm.bGradeSheets || 0));
     return {
       totalBatchCost: round2(total),
@@ -114,7 +118,14 @@ export default function ProductionPage({ data, theme, showToast }) {
   const handleLogBatch = (e) => {
     e.preventDefault();
     try {
-      const created = factoryStore.logProductionBatch(batchForm);
+      const combinedOther = round2(Math.max(0, Number(batchForm.powerFuelCost || 0)) + Math.max(0, Number(batchForm.labourOtCost || 0)));
+      const created = factoryStore.logProductionBatch({
+        ...batchForm,
+        otherCost: combinedOther > 0 ? combinedOther : Number(batchForm.otherCost || 0),
+        machine: batchForm.machine,
+        powerFuelCost: Number(batchForm.powerFuelCost || 0),
+        labourOtCost: Number(batchForm.labourOtCost || 0),
+      });
       setBatchError('');
       showToast(`Batch ${created.batchNo} logged! +${created.aGradeSheets} A-Grade added.`);
     } catch (error) {
@@ -156,11 +167,12 @@ export default function ProductionPage({ data, theme, showToast }) {
       const order = factoryStore.createPurchaseOrder({
         supplierId: poForm.supplierId,
         date: poForm.date,
-        items: [{ rawId: poForm.rawId, qty: Number(poForm.qty), rate: Number(poForm.rate) }],
+        items: poLines.map((l) => ({ rawId: l.rawId, qty: Number(l.qty), rate: Number(l.rate) })),
       });
       setPoError('');
       setShowAddPo(false);
-      showToast(`${order.orderNumber} created for ${order.supplierName}`);
+      setPoLines([{ rawId: data.rawMaterials?.[0]?.id || '', qty: '1000', rate: String(data.rawMaterials?.[0]?.avgCost || 0) }]);
+      showToast(`${order.orderNumber} created (${order.items.length} items) for ${order.supplierName}`);
     } catch (error) {
       setPoError(error.message);
     }
@@ -249,17 +261,25 @@ export default function ProductionPage({ data, theme, showToast }) {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Date</label>
-                <input type="date" value={batchForm.date} onChange={(e) => setBatchForm({ ...batchForm, date: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-lg ${theme.inputBg}`} />
+                <input type="date" value={batchForm.date} onChange={(e) => setBatchForm({ ...batchForm, date: e.target.value })} className={`w-full px-2 py-1.5 rounded-lg ${theme.inputBg}`} />
               </div>
               <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Press / Shift</label>
-                <select value={batchForm.shift} onChange={(e) => setBatchForm({ ...batchForm, shift: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-lg ${theme.inputBg}`}>
-                  <option>Day Shift (Press #1)</option>
-                  <option>Night Shift (Press #2)</option>
-                  <option>Hot Press #3 (Doors)</option>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Shift</label>
+                <select value={batchForm.shift} onChange={(e) => setBatchForm({ ...batchForm, shift: e.target.value })} className={`w-full px-2 py-1.5 rounded-lg ${theme.inputBg}`}>
+                  <option>Day Shift</option>
+                  <option>Night Shift</option>
+                </select>
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Machine / Press</label>
+                <select value={batchForm.machine} onChange={(e) => setBatchForm({ ...batchForm, machine: e.target.value })} className={`w-full px-2 py-1.5 rounded-lg ${theme.inputBg}`}>
+                  <option>Hot Press #1 (12-Daylight)</option>
+                  <option>Hot Press #2 (15-Daylight)</option>
+                  <option>Door Press #3</option>
+                  <option>Core Composer &amp; Peeling</option>
                 </select>
               </div>
             </div>
@@ -357,14 +377,18 @@ export default function ProductionPage({ data, theme, showToast }) {
               ))}
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Fuel / Labour ₹</label>
-                <input type="number" min="0" value={batchForm.otherCost} onChange={(e) => setBatchForm({ ...batchForm, otherCost: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-lg font-mono ${theme.inputBg}`} />
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Power / Fuel ₹</label>
+                <input type="number" min="0" value={batchForm.powerFuelCost} onChange={(e) => setBatchForm({ ...batchForm, powerFuelCost: e.target.value, otherCost: String(Number(e.target.value || 0) + Number(batchForm.labourOtCost || 0)) })} className={`w-full px-2 py-1.5 rounded-lg font-mono ${theme.inputBg}`} />
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Labour + OT ₹</label>
+                <input type="number" min="0" value={batchForm.labourOtCost} onChange={(e) => setBatchForm({ ...batchForm, labourOtCost: e.target.value, otherCost: String(Number(batchForm.powerFuelCost || 0) + Number(e.target.value || 0)) })} className={`w-full px-2 py-1.5 rounded-lg font-mono ${theme.inputBg}`} />
               </div>
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Supervisor</label>
-                <input type="text" value={batchForm.supervisor} onChange={(e) => setBatchForm({ ...batchForm, supervisor: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-lg ${theme.inputBg}`} />
+                <input type="text" value={batchForm.supervisor} onChange={(e) => setBatchForm({ ...batchForm, supervisor: e.target.value })} className={`w-full px-2 py-1.5 rounded-lg ${theme.inputBg}`} />
               </div>
             </div>
 
@@ -414,7 +438,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                       </td>
                       <td className="px-3 py-2.5">
                         <div className={`font-bold ${theme.textMain}`}>{pb.productName}</div>
-                        <div className={`text-[10px] ${theme.textMuted}`}>{pb.shift} • {pb.supervisor}</div>
+                        <div className={`text-[10px] ${theme.textMuted}`}>{pb.machine ? `${pb.machine} • ` : ''}{pb.shift} • {pb.supervisor}</div>
                       </td>
                       <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono">
                         <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black">+{pb.aGradeSheets} A</span>
@@ -802,44 +826,60 @@ export default function ProductionPage({ data, theme, showToast }) {
         </div>
       )}
 
-      {/* Create Purchase Order Modal */}
+      {/* Create Purchase Order Modal (Multi-Item) */}
       {showAddPo && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleCreatePo} className={`${theme.cardBg} w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
-            <h3 className={`text-sm font-black ${theme.textMain}`}>Create Purchase Order (PO)</h3>
-            {poError && <p role="alert" className="rounded-lg bg-rose-100 p-2 text-[11px] font-semibold text-rose-800">{poError}</p>}
-            <div>
-              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Supplier</label>
-              <select value={poForm.supplierId} onChange={(e) => setPoForm({ ...poForm, supplierId: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-bold ${theme.inputBg}`}>
-                {(data.suppliers || []).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.city})</option>)}
-              </select>
-            </div>
-            <div>
-              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Raw Material</label>
-              <select
-                value={poForm.rawId}
-                onChange={(e) => {
-                  const rm = data.rawMaterials.find((r) => r.id === e.target.value);
-                  setPoForm({ ...poForm, rawId: e.target.value, rate: String(rm?.avgCost || 0) });
-                }}
-                className={`w-full px-3 py-2 rounded-xl font-bold ${theme.inputBg}`}
+          <form onSubmit={handleCreatePo} className={`${theme.cardBg} w-full max-w-lg rounded-2xl p-5 space-y-3 shadow-2xl text-xs max-h-[90dvh] overflow-y-auto`}>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className={`text-sm font-black ${theme.textMain}`}>Create Purchase Order (PO)</h3>
+              <button
+                type="button"
+                onClick={() => setPoLines([...poLines, { rawId: data.rawMaterials?.[0]?.id || '', qty: '500', rate: String(data.rawMaterials?.[0]?.avgCost || 0) }])}
+                className="px-2.5 py-1 rounded-lg bg-teal-100 text-teal-800 font-bold cursor-pointer"
               >
-                {data.rawMaterials.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.unit})</option>)}
-              </select>
+                + Add Line
+              </button>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            {poError && <p role="alert" className="rounded-lg bg-rose-100 p-2 text-[11px] font-semibold text-rose-800">{poError}</p>}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Ordered Qty</label>
-                <input type="number" min="0.01" step="any" required value={poForm.qty} onChange={(e) => setPoForm({ ...poForm, qty: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`} />
-              </div>
-              <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate ₹</label>
-                <input type="number" min="0" step="any" required value={poForm.rate} onChange={(e) => setPoForm({ ...poForm, rate: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Supplier</label>
+                <select value={poForm.supplierId} onChange={(e) => setPoForm({ ...poForm, supplierId: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-bold ${theme.inputBg}`}>
+                  {(data.suppliers || []).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.city})</option>)}
+                </select>
               </div>
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>PO Date</label>
-                <input type="date" value={poForm.date} onChange={(e) => setPoForm({ ...poForm, date: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl ${theme.inputBg}`} />
+                <input type="date" value={poForm.date} onChange={(e) => setPoForm({ ...poForm, date: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} />
               </div>
+            </div>
+            <div className="space-y-2">
+              {poLines.map((line, idx) => (
+                <div key={idx} className={`rounded-xl p-2.5 space-y-2 ${theme.subtleBg}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[10px]">Item #{idx + 1}</span>
+                    {poLines.length > 1 && (
+                      <button type="button" onClick={() => setPoLines(poLines.filter((_, i) => i !== idx))} className="text-[10px] font-bold text-rose-600 cursor-pointer">
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-12 gap-2">
+                    <select
+                      value={line.rawId}
+                      onChange={(e) => {
+                        const rm = data.rawMaterials.find((r) => r.id === e.target.value);
+                        setPoLines(poLines.map((l, i) => i === idx ? { ...l, rawId: e.target.value, rate: String(rm?.avgCost || 0) } : l));
+                      }}
+                      className={`col-span-6 px-2.5 py-2 rounded-xl font-bold ${theme.inputBg}`}
+                    >
+                      {data.rawMaterials.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.unit})</option>)}
+                    </select>
+                    <input type="number" min="0.01" step="any" required placeholder="Qty" value={line.qty} onChange={(e) => setPoLines(poLines.map((l, i) => i === idx ? { ...l, qty: e.target.value } : l))} className={`col-span-3 px-2 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                    <input type="number" min="0" step="any" required placeholder="Rate ₹" value={line.rate} onChange={(e) => setPoLines(poLines.map((l, i) => i === idx ? { ...l, rate: e.target.value } : l))} className={`col-span-3 px-2 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                  </div>
+                </div>
+              ))}
             </div>
             <div className="flex gap-2">
               <button type="button" onClick={() => setShowAddPo(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>

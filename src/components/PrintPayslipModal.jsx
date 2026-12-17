@@ -1,9 +1,19 @@
 import React from 'react';
-import { X, Printer, Wallet } from 'lucide-react';
+import { X, Printer, Wallet, Send } from 'lucide-react';
 import { fmtINR } from '../utils/plywoodMath';
+import { whatsappLink } from '../utils/sharing';
 
-export default function PrintPayslipModal({ payout, settings, onClose }) {
+export default function PrintPayslipModal({ payout, settings, employees = [], onClose }) {
   if (!payout) return null;
+  const emp = employees.find((e) => e.id === payout.empId);
+  const shareWhatsApp = () => {
+    const msg = `*${settings.factoryName || 'SSM Infratech'} — Salary Slip*\nWorker: *${payout.empName}*\nPeriod: ${payout.periodLabel}\nGross: ${fmtINR(payout.grossEarned)}\nAdvance Deducted: -${fmtINR(payout.advanceDeducted)}\n*Net Paid: ${fmtINR(payout.netPaid)}* (${payout.mode})`;
+    try {
+      window.open(whatsappLink(emp?.phone, msg), '_blank', 'noopener,noreferrer');
+    } catch {
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto print:static print:p-0 print:bg-white">
@@ -16,10 +26,22 @@ export default function PrintPayslipModal({ payout, settings, onClose }) {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => window.print()}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-emerald-500 text-zinc-950 hover:bg-emerald-400 flex items-center gap-1.5 cursor-pointer"
+              onClick={shareWhatsApp}
+              className="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-emerald-600 text-white hover:bg-emerald-500 flex items-center gap-1.5 cursor-pointer"
             >
-              <Printer className="w-3.5 h-3.5" /> Print Slip
+              <Send className="w-3.5 h-3.5" /> WhatsApp
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const prev = document.title;
+                document.title = `Payslip-${payout.empName}-${payout.date}`;
+                window.print();
+                window.setTimeout(() => { document.title = prev; }, 500);
+              }}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-amber-400 text-zinc-950 hover:bg-amber-300 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" /> Print / PDF
             </button>
             <button type="button" onClick={onClose} className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer">
               <X className="w-4 h-4" />

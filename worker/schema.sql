@@ -76,3 +76,14 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_resets_user ON password_resets(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS factory_backups (
+  id TEXT PRIMARY KEY,
+  version INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  reason TEXT DEFAULT '',
+  data_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_backups_created ON factory_backups(created_at DESC);

@@ -63,10 +63,15 @@ export default function PrintBillModal({ bill, settings, onClose }) {
             )}
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => {
+                const prev = document.title;
+                document.title = bill.billNumber || 'Document';
+                window.print();
+                window.setTimeout(() => { document.title = prev; }, 500);
+              }}
               className="px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 flex items-center gap-1.5 cursor-pointer"
             >
-              <Printer className="w-3.5 h-3.5" /> Print
+              <Printer className="w-3.5 h-3.5" /> Print / Save PDF
             </button>
             <button type="button" onClick={onClose} className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer">
               <X className="w-4 h-4" />

@@ -18,6 +18,7 @@ import { fmtINR, todayISO } from '../utils/plywoodMath';
 export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNavigate, onStartBill }) {
   const today = todayISO();
   const isMunim = activeRole === 'MUNIM';
+  const showCommercial = ['OWNER', 'ACCOUNTS', 'SALES'].includes(activeRole);
 
   const stats = useMemo(() => {
     const validBills = data.bills.filter((b) => b.status !== 'VOID');
@@ -98,7 +99,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
 
           {/* Crisp Non-Wrapping Action Grid */}
           <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
-            {!isMunim && (
+            {showCommercial && (
               <>
                 <button
                   type="button"
@@ -116,27 +117,31 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
                 </button>
               </>
             )}
-            <button
-              type="button"
-              onClick={() => onNavigate('production')}
-              className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow whitespace-nowrap cursor-pointer"
-            >
-              <Factory className="w-3.5 h-3.5 shrink-0" /> Press Log
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('workforce')}
-              className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <ClipboardCheck className="w-3.5 h-3.5 shrink-0" /> Mark Haziri
-            </button>
+            {['OWNER', 'PRODUCTION', 'MUNIM', 'PURCHASE', 'STORE'].includes(activeRole) && (
+              <button
+                type="button"
+                onClick={() => onNavigate('production')}
+                className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow whitespace-nowrap cursor-pointer"
+              >
+                <Factory className="w-3.5 h-3.5 shrink-0" /> Press Log
+              </button>
+            )}
+            {['OWNER', 'HR', 'PRODUCTION', 'MUNIM', 'ACCOUNTS'].includes(activeRole) && (
+              <button
+                type="button"
+                onClick={() => onNavigate('workforce')}
+                className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <ClipboardCheck className="w-3.5 h-3.5 shrink-0" /> Mark Haziri
+              </button>
+            )}
           </div>
         </div>
       </div>
 
       {/* Tight 4-Card KPI Grid */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-        {!isMunim ? (
+        {showCommercial ? (
           <div
             onClick={() => onNavigate('billing')}
             className={`${theme.cardBg} rounded-2xl p-3.5 border-t-4 border-t-indigo-600 cursor-pointer hover:shadow-md transition min-w-0`}
@@ -181,7 +186,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
           </div>
           <div className={`text-lg sm:text-xl font-black font-mono mt-1.5 truncate ${theme.textMain}`}>{stats.totalSheets.toLocaleString('en-IN')} Sh</div>
           <div className={`text-[10px] mt-1.5 font-semibold truncate ${theme.textSoft}`}>
-            <strong className="font-mono">{stats.totalSqFt.toLocaleString('en-IN')}</strong> Sq.Ft {!isMunim && `• ${fmtINR(stats.stockValuation)}`}
+            <strong className="font-mono">{stats.totalSqFt.toLocaleString('en-IN')}</strong> Sq.Ft {showCommercial && `• ${fmtINR(stats.stockValuation)}`}
           </div>
         </div>
 
@@ -224,20 +229,22 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
 
       {/* Dual Split & Alerts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {!isMunim && (
+        {showCommercial && (
           <div className={`lg:col-span-7 ${theme.cardBg} rounded-2xl p-4 space-y-3`}>
             <div className="flex items-center justify-between gap-2">
               <h3 className={`font-extrabold text-xs sm:text-sm flex items-center gap-1.5 ${theme.textMain}`}>
                 <TrendingUp className="w-4 h-4 text-orange-500 shrink-0" />
                 GST vs Non-GST &amp; Payables Summary
               </h3>
-              <button
-                type="button"
-                onClick={() => onNavigate('accounts')}
-                className="text-[11px] font-bold text-orange-600 hover:underline flex items-center gap-0.5 whitespace-nowrap cursor-pointer"
-              >
-                Reports <ArrowUpRight className="w-3.5 h-3.5" />
-              </button>
+              {['OWNER', 'ACCOUNTS'].includes(activeRole) && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('accounts')}
+                  className="text-[11px] font-bold text-orange-600 hover:underline flex items-center gap-0.5 whitespace-nowrap cursor-pointer"
+                >
+                  Reports <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -272,13 +279,13 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
           </div>
         )}
 
-        <div className={`${isMunim ? 'lg:col-span-12' : 'lg:col-span-5'} ${theme.cardBg} rounded-2xl p-4 space-y-2.5`}>
+        <div className={`${!showCommercial ? 'lg:col-span-12' : 'lg:col-span-5'} ${theme.cardBg} rounded-2xl p-4 space-y-2.5`}>
           <div className="flex items-center justify-between gap-2">
             <h3 className={`font-extrabold text-xs sm:text-sm flex items-center gap-1.5 ${theme.textMain}`}>
               <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
               Reorder Alerts
             </h3>
-            {!isMunim && (
+            {showCommercial && (
               <button
                 type="button"
                 onClick={() => onNavigate('billing')}
@@ -321,7 +328,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
         <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
           <div className="px-4 py-2.5 border-b border-stone-200/70 flex items-center justify-between">
             <h4 className={`font-extrabold text-xs uppercase tracking-wider ${theme.textMain}`}>Recent Dispatches</h4>
-            {!isMunim && <button type="button" onClick={() => onNavigate('billing')} className="text-[11px] font-bold text-indigo-600 cursor-pointer">View All</button>}
+            {showCommercial && <button type="button" onClick={() => onNavigate('billing')} className="text-[11px] font-bold text-indigo-600 cursor-pointer">View All</button>}
           </div>
           <div className={`divide-y ${theme.divideCls}`}>
             {data.bills.slice(0, 4).map((b) => (
@@ -336,7 +343,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
                   </div>
                 </div>
                 <div className="text-right shrink-0 whitespace-nowrap">
-                  <span className={`font-mono font-black ${theme.textMain}`}>{isMunim ? `${(b.items || []).reduce((s, it) => s + Number(it.qty || 0), 0)} Sh` : fmtINR(b.grandTotal)}</span>
+                  <span className={`font-mono font-black ${theme.textMain}`}>{!showCommercial ? `${(b.items || []).reduce((s, it) => s + Number(it.qty || 0), 0)} Sh` : fmtINR(b.grandTotal)}</span>
                 </div>
               </div>
             ))}
