@@ -81,8 +81,8 @@ test('public signup creates active OWNER first and holds subsequent staff signup
           if (sql.includes('SELECT id FROM users WHERE phone')) {
             return users.find((u) => u.phone === args[0] || (args[1] && u.email === args[2])) || null;
           }
-          if (sql.includes('SELECT * FROM users WHERE phone')) {
-            return users.find((u) => u.phone === args[0] || u.email === args[1]) || null;
+          if (sql.includes('SELECT * FROM users WHERE')) {
+            return users.find((u) => (args[0] && u.phone === args[0]) || (args[2] && u.email === args[2])) || null;
           }
           if (sql.includes('FROM factory_state')) return { id: 'main', data_json: JSON.stringify(createEmptyFactoryData()), version: 1, updated_at: 'now' };
           return null;

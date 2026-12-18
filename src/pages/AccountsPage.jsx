@@ -116,9 +116,13 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
   const handleAddExpense = (e) => {
     e.preventDefault();
     if (!expForm.title.trim() || Number(expForm.amount) <= 0) return;
-    factoryStore.addExpense(expForm);
-    showToast(`Expense recorded: ${fmtINR(expForm.amount)}`);
-    setExpForm({ ...expForm, title: '', amount: '' });
+    try {
+      factoryStore.addExpense(expForm);
+      showToast(`Expense recorded: ${fmtINR(expForm.amount)}`);
+      setExpForm({ ...expForm, title: '', amount: '' });
+    } catch (err) {
+      showToast(err.message);
+    }
   };
 
   const handleSaveSettings = (e) => {

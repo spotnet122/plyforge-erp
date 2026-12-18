@@ -60,21 +60,25 @@ export default function StockPage({ data, theme, showToast }) {
   const handleAddSku = (e) => {
     e.preventDefault();
     if (!newSku.name.trim()) return;
-    factoryStore.addFinishedProduct(newSku);
-    showToast(`Added SKU "${newSku.name}" (${newSku.thickness})`);
-    setShowAddModal(false);
-    setNewSku({
-      name: '',
-      grade: 'BWP-710',
-      thickness: '18mm',
-      sizeId: '8x4',
-      sqftPerSheet: 32,
-      sheetStock: '100',
-      minStock: '50',
-      ratePerSqFt: '',
-      prodCostPerSqFt: '',
-      godown: 'Shed A • Rack 1',
-    });
+    try {
+      factoryStore.addFinishedProduct(newSku);
+      showToast(`Added SKU "${newSku.name}" (${newSku.thickness})`);
+      setShowAddModal(false);
+      setNewSku({
+        name: '',
+        grade: 'BWP-710',
+        thickness: '18mm',
+        sizeId: '8x4',
+        sqftPerSheet: 32,
+        sheetStock: '100',
+        minStock: '50',
+        ratePerSqFt: '',
+        prodCostPerSqFt: '',
+        godown: 'Shed A • Rack 1',
+      });
+    } catch (err) {
+      showToast(err.message);
+    }
   };
 
   const handleExport = () => {

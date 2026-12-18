@@ -21,6 +21,7 @@ export function createEmptyFactoryData() {
       nextQuoteNum: 1,
       nextCnNum: 1,
       defaultGstRate: 18,
+      hsnCode: '4412',
       activeTheme: 'teak',
       activeRole: 'OWNER',
     },

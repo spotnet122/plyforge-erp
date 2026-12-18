@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Users,
   CheckCircle2,
@@ -50,6 +50,12 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
     return data.employees.filter((e) => payFilter === 'ALL' || e.payType === payFilter);
   }, [data.employees, payFilter]);
 
+  useEffect(() => {
+    if ((!advForm.empId || !data.employees.some((e) => e.id === advForm.empId)) && data.employees.length > 0) {
+      setAdvForm((prev) => ({ ...prev, empId: data.employees[0].id }));
+    }
+  }, [data.employees, advForm.empId]);
+
   const getMonthAttendanceSummary = (emp) => {
     let days = 0;
     let otHours = 0;
@@ -79,11 +85,18 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
 
   const handleGiveAdvance = (e) => {
     e.preventDefault();
-    if (!advForm.empId || Number(advForm.amount) <= 0) return;
-    factoryStore.recordAdvance(advForm);
-    const emp = data.employees.find((x) => x.id === advForm.empId);
-    showToast(`Recorded ${fmtINR(advForm.amount)} Kharchi Advance for ${emp?.name}`);
-    setAdvForm({ ...advForm, amount: '' });
+    if (!advForm.empId || Number(advForm.amount) <= 0) {
+      showToast('Select a worker and enter a positive advance amount.');
+      return;
+    }
+    try {
+      factoryStore.recordAdvance(advForm);
+      const emp = data.employees.find((x) => x.id === advForm.empId);
+      showToast(`Recorded ${fmtINR(advForm.amount)} Kharchi Advance for ${emp?.name}`);
+      setAdvForm({ ...advForm, amount: '' });
+    } catch (err) {
+      showToast(err.message);
+    }
   };
 
   const openSettleModal = (emp) => {
@@ -119,27 +132,35 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
   const handleConfirmSettlement = (e) => {
     e.preventDefault();
     if (!settleModal) return;
-    const payout = factoryStore.settlePayroll({
-      empId: settleModal.id,
-      periodLabel: settleForm.periodLabel,
-      daysWorked: Number(settleForm.daysWorked),
-      otHours: Number(settleForm.otHours),
-      grossEarned: Number(settleForm.grossEarned),
-      advanceDeducted: Number(settleForm.advanceDeducted),
-      mode: settleForm.mode,
-    });
-    showToast(`Settled ${settleModal.name} — Net: ${fmtINR(payout.netPaid)}`);
-    setSettleModal(null);
-    if (payout) onPreviewPayslip(payout);
+    try {
+      const payout = factoryStore.settlePayroll({
+        empId: settleModal.id,
+        periodLabel: settleForm.periodLabel,
+        daysWorked: Number(settleForm.daysWorked),
+        otHours: Number(settleForm.otHours),
+        grossEarned: Number(settleForm.grossEarned),
+        advanceDeducted: Number(settleForm.advanceDeducted),
+        mode: settleForm.mode,
+      });
+      showToast(`Settled ${settleModal.name} — Net: ${fmtINR(payout.netPaid)}`);
+      setSettleModal(null);
+      if (payout) onPreviewPayslip(payout);
+    } catch (err) {
+      showToast(err.message);
+    }
   };
 
   const handleAddWorker = (e) => {
     e.preventDefault();
     if (!newEmp.name.trim()) return;
-    factoryStore.addEmployee(newEmp);
-    showToast(`Added "${newEmp.name}" (${newEmp.payType})`);
-    setShowAddEmp(false);
-    setNewEmp({ name: '', phone: '', role: 'Press Operator', department: 'Pressing', payType: 'DAILY', basePay: '600', otRatePerHr: '75' });
+    try {
+      factoryStore.addEmployee(newEmp);
+      showToast(`Added "${newEmp.name}" (${newEmp.payType})`);
+      setShowAddEmp(false);
+      setNewEmp({ name: '', phone: '', role: 'Press Operator', department: 'Pressing', payType: 'DAILY', basePay: '600', otRatePerHr: '75' });
+    } catch (err) {
+      showToast(err.message);
+    }
   };
 
   const totalPendingAdv = data.employees.reduce((a, e) => a + Number(e.advanceBalance || 0), 0);

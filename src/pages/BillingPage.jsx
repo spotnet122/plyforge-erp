@@ -70,6 +70,19 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
   const selectedSku = data.finishedProducts.find((p) => p.id === selectedProdId);
   const selectedParty = data.parties.find((p) => p.id === partyId);
 
+  useEffect(() => {
+    if ((!partyId || !data.parties.some((p) => p.id === partyId)) && data.parties.length > 0) {
+      setPartyId(data.parties[0].id);
+    }
+  }, [data.parties, partyId]);
+
+  useEffect(() => {
+    if ((!selectedProdId || !data.finishedProducts.some((p) => p.id === selectedProdId)) && data.finishedProducts.length > 0) {
+      setSelectedProdId(data.finishedProducts[0].id);
+      setDraftRate(String(data.finishedProducts[0].ratePerSqFt || 0));
+    }
+  }, [data.finishedProducts, selectedProdId]);
+
   const handleSelectSku = (id) => {
     setSelectedProdId(id);
     const fp = data.finishedProducts.find((p) => p.id === id);
@@ -197,37 +210,49 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
   const handleReceivePayment = (e) => {
     e.preventDefault();
     if (!payModalParty || Number(payAmt) <= 0) return;
-    factoryStore.receivePartyPayment({ partyId: payModalParty.id, amount: Number(payAmt) });
-    showToast(`Received ${fmtINR(payAmt)} from ${payModalParty.name}`);
-    setPayModalParty(null);
-    setPayAmt('');
+    try {
+      factoryStore.receivePartyPayment({ partyId: payModalParty.id, amount: Number(payAmt) });
+      showToast(`Received ${fmtINR(payAmt)} from ${payModalParty.name}`);
+      setPayModalParty(null);
+      setPayAmt('');
+    } catch (err) {
+      showToast(err.message);
+    }
   };
 
   const handleCollectBillDue = (e) => {
     e.preventDefault();
     if (!billDueModal || Number(billDueAmt) <= 0) return;
-    factoryStore.collectBillDue({ billId: billDueModal.id, amount: Number(billDueAmt) });
-    showToast(`Collected ${fmtINR(billDueAmt)} on ${billDueModal.billNumber}`);
-    setBillDueModal(null);
-    setBillDueAmt('');
+    try {
+      factoryStore.collectBillDue({ billId: billDueModal.id, amount: Number(billDueAmt) });
+      showToast(`Collected ${fmtINR(billDueAmt)} on ${billDueModal.billNumber}`);
+      setBillDueModal(null);
+      setBillDueAmt('');
+    } catch (err) {
+      showToast(err.message);
+    }
   };
 
   const handleConfirmReturn = (e) => {
     e.preventDefault();
     if (!returnModalBill) return;
-    const cn = factoryStore.createCreditNoteReturn({
-      origBillId: returnModalBill.id,
-      returnQtyByProduct: returnQtyMap,
-      reason: returnReason,
-    });
-    if (!cn) {
-      showToast('Enter at least 1 sheet to return.');
-      return;
+    try {
+      const cn = factoryStore.createCreditNoteReturn({
+        origBillId: returnModalBill.id,
+        returnQtyByProduct: returnQtyMap,
+        reason: returnReason,
+      });
+      if (!cn) {
+        showToast('Enter at least 1 sheet to return.');
+        return;
+      }
+      showToast(`Credit Note ${cn.billNumber} issued & stock restored!`);
+      setReturnModalBill(null);
+      setReturnQtyMap({});
+      onPreviewBill(cn);
+    } catch (err) {
+      showToast(err.message);
     }
-    showToast(`Credit Note ${cn.billNumber} issued & stock restored!`);
-    setReturnModalBill(null);
-    setReturnQtyMap({});
-    onPreviewBill(cn);
   };
 
   const sendWhatsAppDispatch = (bill) => {

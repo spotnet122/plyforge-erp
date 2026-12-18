@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Factory,
   Trees,
@@ -46,6 +46,32 @@ export default function ProductionPage({ data, theme, showToast }) {
   const coreOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('core') || r.category === 'Timber');
   const faceOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('face') || r.category.toLowerCase().includes('core'));
   const glueOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('glue'));
+
+  useEffect(() => {
+    if (!poForm.supplierId && (data.suppliers || []).length > 0) {
+      setPoForm((prev) => ({ ...prev, supplierId: data.suppliers[0].id }));
+    }
+  }, [data.suppliers, poForm.supplierId]);
+
+  useEffect(() => {
+    if (data.rawMaterials.length > 0 && poLines.some((l) => !l.rawId)) {
+      const first = data.rawMaterials[0];
+      setPoLines((prev) => prev.map((l) => (l.rawId ? l : { ...l, rawId: first.id, rate: String(first.avgCost || 0) })));
+    }
+  }, [data.rawMaterials, poLines]);
+
+  useEffect(() => {
+    setBatchForm((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      if (!next.productId && data.finishedProducts.length > 0) { next.productId = data.finishedProducts[0].id; changed = true; }
+      const defaultRaw = data.rawMaterials[0]?.id || '';
+      if (!next.coreId && (coreOptions[0]?.id || defaultRaw)) { next.coreId = coreOptions[0]?.id || defaultRaw; changed = true; }
+      if (!next.faceId && (faceOptions[0]?.id || defaultRaw)) { next.faceId = faceOptions[0]?.id || defaultRaw; changed = true; }
+      if (!next.glueId && (glueOptions[0]?.id || defaultRaw)) { next.glueId = glueOptions[0]?.id || defaultRaw; changed = true; }
+      return changed ? next : prev;
+    });
+  }, [data.finishedProducts, data.rawMaterials]);
 
   const [batchForm, setBatchForm] = useState({
     date: todayISO(),
@@ -181,19 +207,27 @@ export default function ProductionPage({ data, theme, showToast }) {
   const handleCreateRaw = (e) => {
     e.preventDefault();
     if (!newRaw.name.trim()) return;
-    factoryStore.addRawMaterial(newRaw);
-    showToast(`Raw item "${newRaw.name}" added.`);
-    setShowAddRaw(false);
-    setNewRaw({ name: '', category: 'Timber', unit: 'CFT', stockQty: '', minQty: '500', avgCost: '', supplier: '' });
+    try {
+      factoryStore.addRawMaterial(newRaw);
+      showToast(`Raw item "${newRaw.name}" added.`);
+      setShowAddRaw(false);
+      setNewRaw({ name: '', category: 'Timber', unit: 'CFT', stockQty: '', minQty: '500', avgCost: '', supplier: data.suppliers?.[0]?.name || '' });
+    } catch (err) {
+      showToast(err.message);
+    }
   };
 
   const handlePaySupplier = (e) => {
     e.preventDefault();
     if (!paySupModal || Number(paySupAmt) <= 0) return;
-    factoryStore.paySupplier({ supplierId: paySupModal.id, amount: Number(paySupAmt) });
-    showToast(`Paid ${fmtINR(paySupAmt)} to ${paySupModal.name}`);
-    setPaySupModal(null);
-    setPaySupAmt('');
+    try {
+      factoryStore.paySupplier({ supplierId: paySupModal.id, amount: Number(paySupAmt) });
+      showToast(`Paid ${fmtINR(paySupAmt)} to ${paySupModal.name}`);
+      setPaySupModal(null);
+      setPaySupAmt('');
+    } catch (err) {
+      showToast(err.message);
+    }
   };
 
   const handleAddSupplier = (e) => {

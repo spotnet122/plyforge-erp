@@ -293,12 +293,13 @@ export default {
         const body = await readJson(request);
         const identifier = String(body?.identifier || '').trim();
         const password = String(body?.password || '');
-        const cleanPhone = identifier.replace(/\D/g, '').slice(-10);
+        const isEmailInput = identifier.includes('@');
+        const cleanPhone = isEmailInput ? '' : identifier.replace(/\D/g, '').slice(-10);
         const cleanEmail = identifier.toLowerCase();
 
         const user = await env.DB.prepare(
-          'SELECT * FROM users WHERE phone = ? OR LOWER(email) = ?'
-        ).bind(cleanPhone, cleanEmail).first();
+          'SELECT * FROM users WHERE (LENGTH(?) = 10 AND phone = ?) OR (? != \'\' AND LOWER(email) = ?)'
+        ).bind(cleanPhone, cleanPhone, cleanEmail, cleanEmail).first();
 
         const ok = await verifyPassword(password, user?.password_hash, user?.password_salt);
         if (!user || !ok) {
@@ -348,10 +349,12 @@ export default {
       if (url.pathname === '/api/auth/forgot-password' && request.method === 'POST') {
         const body = await readJson(request);
         const identifier = String(body?.identifier || '').trim();
-        const cleanPhone = identifier.replace(/\D/g, '').slice(-10);
+        const isEmailInput = identifier.includes('@');
+        const cleanPhone = isEmailInput ? '' : identifier.replace(/\D/g, '').slice(-10);
         const cleanEmail = identifier.toLowerCase();
-        const user = await env.DB.prepare('SELECT id, name, email, is_active FROM users WHERE phone = ? OR LOWER(email) = ?')
-          .bind(cleanPhone, cleanEmail).first();
+        const user = await env.DB.prepare(
+          'SELECT id, name, email, is_active FROM users WHERE (LENGTH(?) = 10 AND phone = ?) OR (? != \'\' AND LOWER(email) = ?)'
+        ).bind(cleanPhone, cleanPhone, cleanEmail, cleanEmail).first();
         if (user && user.is_active) {
           const resetCode = randomToken(18);
           const tokenHash = await sha256Hex(resetCode);
