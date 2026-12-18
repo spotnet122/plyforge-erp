@@ -2,27 +2,46 @@ import React, { useState } from 'react';
 import { Factory, KeyRound, Lock, ShieldCheck, UserPlus, ArrowRight, WifiOff } from 'lucide-react';
 import { apiClient } from '../services/apiClient';
 
+const SIGNUP_ROLES = [
+  { id: 'SALES', label: 'Sales & Billing' },
+  { id: 'PURCHASE', label: 'Purchase & Suppliers' },
+  { id: 'STORE', label: 'Store & Godown' },
+  { id: 'PRODUCTION', label: 'Production & Press' },
+  { id: 'QUALITY', label: 'Quality Control' },
+  { id: 'ACCOUNTS', label: 'Accounts' },
+  { id: 'HR', label: 'HR & Haziri' },
+  { id: 'CONTRACTOR', label: 'Contractor (Job-Work)' },
+];
+
 export default function AuthScreen({ initialized, apiAvailable, mustResetUser, onAuthenticated }) {
   const [mode, setMode] = useState(
-    mustResetUser ? 'force-reset' : initialized ? 'login' : 'setup'
-  ); // 'login' | 'setup' | 'forgot' | 'reset' | 'force-reset'
-  const [form, setForm] = useState({ name: '', phone: '', email: '', identifier: '', password: '', code: '', newPassword: '' });
+    mustResetUser ? 'force-reset' : initialized ? 'login' : 'signup'
+  ); // 'login' | 'signup' | 'forgot' | 'reset' | 'force-reset'
+  const [form, setForm] = useState({ name: '', phone: '', email: '', role: 'SALES', identifier: '', password: '', code: '', newPassword: '' });
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const submitSetup = async (e) => {
+  const submitSignup = async (e) => {
     e.preventDefault();
     setBusy(true);
     setError('');
+    setInfo('');
     try {
-      const res = await apiClient.setupOwner({
+      const res = await apiClient.signup({
         name: form.name,
         phone: form.phone,
         email: form.email,
+        role: initialized ? form.role : 'OWNER',
         password: form.password,
       });
-      onAuthenticated(res.user);
+      if (res.pendingApproval) {
+        setInfo(res.message);
+        setForm((f) => ({ ...f, identifier: f.phone, password: '' }));
+        setMode('login');
+      } else if (res.user) {
+        onAuthenticated(res.user);
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -90,6 +109,8 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
     }
   };
 
+  const showAuthTabs = mode === 'login' || mode === 'signup';
+
   return (
     <main className="min-h-dvh bg-[#172e28] text-stone-100 flex items-center justify-center p-4">
       <section className="w-full max-w-md rounded-3xl bg-white text-stone-900 p-6 sm:p-8 shadow-2xl space-y-5">
@@ -120,21 +141,58 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
 
         {apiAvailable && (
           <>
+            {showAuthTabs && (
+              <div className="grid grid-cols-2 gap-1 rounded-xl bg-stone-100 p-1 text-xs font-extrabold">
+                <button
+                  type="button"
+                  onClick={() => { setError(''); setMode('login'); }}
+                  className={`rounded-lg py-2 flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                    mode === 'login' ? 'bg-[#183f35] text-white shadow-xs' : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  <Lock className="size-3.5" /> Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setError(''); setMode('signup'); }}
+                  className={`rounded-lg py-2 flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                    mode === 'signup' ? 'bg-[#183f35] text-white shadow-xs' : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  <UserPlus className="size-3.5" /> Sign Up
+                </button>
+              </div>
+            )}
+
             {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">{error}</p>}
             {info && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">{info}</p>}
 
-            {mode === 'setup' && (
-              <form onSubmit={submitSetup} className="space-y-3 text-xs">
+            {mode === 'signup' && (
+              <form onSubmit={submitSignup} className="space-y-3 text-xs">
                 <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-emerald-900">
-                  <p className="font-black flex items-center gap-1.5"><UserPlus className="size-4" /> First-Time Owner Setup</p>
-                  <p className="mt-0.5 text-[11px]">Create the primary Owner account to set up your factory workspace.</p>
+                  <p className="font-black flex items-center gap-1.5">
+                    <UserPlus className="size-4" /> {initialized ? 'Staff / Contractor Sign Up' : 'First-Time Owner Setup'}
+                  </p>
+                  <p className="mt-0.5 text-[11px]">
+                    {initialized
+                      ? 'Submit your registration. Access starts once the Owner approves your account.'
+                      : 'Create the primary Owner account to initialize your factory workspace.'}
+                  </p>
                 </div>
-                <input required className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Owner Full Name *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                <input required className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Full Name *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 <input required inputMode="numeric" maxLength={10} className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="10-Digit Mobile *" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} />
                 <input type="email" className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Email (optional, for password reset)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                {initialized && (
+                  <div>
+                    <label className="block font-bold text-stone-600 mb-1">Department / Role</label>
+                    <select className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 font-semibold" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                      {SIGNUP_ROLES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+                    </select>
+                  </div>
+                )}
                 <input required type="password" minLength={8} className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Password (min 8 chars) *" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
                 <button disabled={busy} className="w-full rounded-xl bg-[#183f35] py-2.5 font-black text-white hover:bg-[#10251f] flex items-center justify-center gap-1.5 cursor-pointer">
-                  <ShieldCheck className="size-4" /> {busy ? 'Creating...' : 'Create Owner Account'}
+                  <ShieldCheck className="size-4" /> {busy ? 'Submitting...' : initialized ? 'Create Staff Account' : 'Create Owner Account'}
                 </button>
               </form>
             )}

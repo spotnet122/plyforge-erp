@@ -99,22 +99,55 @@ export default function UserAdminModal({ contractors = [], onClose, showToast })
 
             <div className="divide-y divide-stone-200 border border-stone-200 rounded-xl overflow-hidden">
               {users.map((u) => (
-                <div key={u.id} className="p-3 flex flex-wrap items-center justify-between gap-2">
+                <div key={u.id} className={`p-3 flex flex-wrap items-center justify-between gap-2 ${!u.is_active ? 'bg-amber-50/70' : ''}`}>
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold">{u.name}</span>
                       <span className="px-2 py-0.5 rounded-full bg-stone-100 font-black text-[10px]">{u.role}</span>
-                      {!u.is_active && <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black text-[10px]">DISABLED</span>}
+                      {!u.is_active && <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 font-black text-[10px]">PENDING / DISABLED</span>}
                     </div>
                     <div className="text-[11px] text-stone-500">{u.phone}{u.email ? ` · ${u.email}` : ''}</div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {u.role !== 'OWNER' && (
+                      <select
+                        value={u.role}
+                        onChange={async (e) => {
+                          try {
+                            await apiClient.updateUser(u.id, { role: e.target.value });
+                            showToast(`Updated role for ${u.name}`);
+                            load();
+                          } catch (err) { setError(err.message); }
+                        }}
+                        className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-[11px] font-bold"
+                        aria-label={`Role for ${u.name}`}
+                      >
+                        {ROLES.filter((r) => r !== 'OWNER').map((r) => <option key={r} value={r}>{r}</option>)}
+                      </select>
+                    )}
+                    {u.role === 'CONTRACTOR' && (
+                      <select
+                        value={u.contractor_id || ''}
+                        onChange={async (e) => {
+                          try {
+                            await apiClient.updateUser(u.id, { contractorId: e.target.value });
+                            showToast(`Linked contractor for ${u.name}`);
+                            load();
+                          } catch (err) { setError(err.message); }
+                        }}
+                        className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-[11px] font-bold"
+                        aria-label={`Link contractor for ${u.name}`}
+                      >
+                        <option value="">Link Contractor</option>
+                        {contractors.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      </select>
+                    )}
                     <button type="button" onClick={() => handleResetToken(u)} className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 font-bold flex items-center gap-1 cursor-pointer">
                       <KeyRound className="size-3" /> Reset Code
                     </button>
                     {u.role !== 'OWNER' && (
-                      <button type="button" onClick={() => handleToggleActive(u)} className="px-2.5 py-1 rounded-lg bg-stone-200 text-stone-800 font-bold cursor-pointer">
-                        {u.is_active ? 'Disable' : 'Enable'}
+                      <button type="button" onClick={() => handleToggleActive(u)} className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${u.is_active ? 'bg-stone-200 text-stone-800' : 'bg-emerald-600 text-white'}`}>
+                        {u.is_active ? 'Disable' : 'Approve / Enable'}
                       </button>
                     )}
                   </div>

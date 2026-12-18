@@ -226,6 +226,7 @@ export default {
         const password = String(body?.password || '');
         if (!name) return json({ error: 'Enter owner name.' }, 400);
         if (!/^\d{10}$/.test(phone)) return json({ error: 'Enter a valid 10-digit mobile number.' }, 400);
+        if (password.length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
 
         const { hash, salt } = await hashPassword(password);
         const id = crypto.randomUUID();
@@ -240,6 +241,54 @@ export default {
         return json({ user: { id, name, phone, email: email || '', role: 'OWNER', contractorId: '', mustResetPassword: false } }, 201, { 'Set-Cookie': cookie });
       }
 
+      if (url.pathname === '/api/auth/signup' && request.method === 'POST') {
+        const body = await readJson(request);
+        const name = String(body?.name || '').trim();
+        const phone = String(body?.phone || '').replace(/\D/g, '').slice(-10);
+        const email = String(body?.email || '').trim().toLowerCase() || null;
+        const password = String(body?.password || '');
+        if (!name) return json({ error: 'Enter your full name.' }, 400);
+        if (!/^\d{10}$/.test(phone)) return json({ error: 'Enter a valid 10-digit mobile number.' }, 400);
+        if (password.length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
+
+        const countRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM users').first();
+        const isFirstUser = Number(countRow?.cnt || 0) === 0;
+        const requestedRole = normalizeRole(body?.role || 'SALES');
+        const assignedRole = isFirstUser ? 'OWNER' : requestedRole && requestedRole !== 'OWNER' ? requestedRole : null;
+        if (!assignedRole) {
+          return json({ error: 'Choose a valid staff or contractor role.' }, 400);
+        }
+
+        const existing = await env.DB.prepare(
+          'SELECT id FROM users WHERE phone = ? OR (? IS NOT NULL AND LOWER(email) = ?)'
+        ).bind(phone, email, email).first();
+        if (existing) {
+          return json({ error: 'An account with this mobile number or email already exists.' }, 409);
+        }
+
+        const { hash, salt } = await hashPassword(password);
+        const id = crypto.randomUUID();
+        const now = new Date().toISOString();
+        const isActive = isFirstUser ? 1 : 0;
+
+        await env.DB.prepare(
+          'INSERT INTO users (id, name, phone, email, password_hash, password_salt, role, contractor_id, is_active, must_reset_password, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)'
+        ).bind(id, name, phone, email, hash, salt, assignedRole, '', isActive, now, now).run();
+
+        if (isFirstUser) {
+          await ensureFactoryState(env);
+          const cookie = await createSessionForUser(env, id, isHttps);
+          await recordAudit(env, { id, name, role: 'OWNER' }, 'OWNER_SETUP', 'Initial owner account created', request);
+          return json({ user: { id, name, phone, email: email || '', role: 'OWNER', contractorId: '', mustResetPassword: false }, pendingApproval: false }, 201, { 'Set-Cookie': cookie });
+        }
+
+        await recordAudit(env, { id, name, role: assignedRole }, 'USER_SIGNUP_REQUEST', `Signup request for ${assignedRole} (${phone})`, request);
+        return json({
+          pendingApproval: true,
+          message: 'Account created and sent to the Owner for approval. You can Sign In once approved.',
+        }, 201);
+      }
+
       if (url.pathname === '/api/auth/login' && request.method === 'POST') {
         const body = await readJson(request);
         const identifier = String(body?.identifier || '').trim();
@@ -251,19 +300,24 @@ export default {
           'SELECT * FROM users WHERE phone = ? OR LOWER(email) = ?'
         ).bind(cleanPhone, cleanEmail).first();
 
-        if (!user || !user.is_active) {
+        const ok = await verifyPassword(password, user?.password_hash, user?.password_salt);
+        if (!user || !ok) {
+          if (user) {
+            if (Number(user.locked_until || 0) > Date.now()) {
+              return json({ error: 'Account temporarily locked due to failed attempts. Try again in 15 minutes.' }, 429);
+            }
+            const attempts = Number(user.failed_attempts || 0) + 1;
+            const lockedUntil = attempts >= MAX_FAILED_ATTEMPTS ? Date.now() + LOCK_DURATION_MS : 0;
+            await env.DB.prepare('UPDATE users SET failed_attempts = ?, locked_until = ?, updated_at = ? WHERE id = ?')
+              .bind(attempts, lockedUntil, new Date().toISOString(), user.id).run();
+          }
           return json({ error: 'Invalid mobile/email or password.' }, 401);
         }
         if (Number(user.locked_until || 0) > Date.now()) {
           return json({ error: 'Account temporarily locked due to failed attempts. Try again in 15 minutes.' }, 429);
         }
-        const ok = await verifyPassword(password, user.password_hash, user.password_salt);
-        if (!ok) {
-          const attempts = Number(user.failed_attempts || 0) + 1;
-          const lockedUntil = attempts >= MAX_FAILED_ATTEMPTS ? Date.now() + LOCK_DURATION_MS : 0;
-          await env.DB.prepare('UPDATE users SET failed_attempts = ?, locked_until = ?, updated_at = ? WHERE id = ?')
-            .bind(attempts, lockedUntil, new Date().toISOString(), user.id).run();
-          return json({ error: 'Invalid mobile/email or password.' }, 401);
+        if (!user.is_active) {
+          return json({ error: 'Your account is pending Owner approval or has been disabled.' }, 403);
         }
 
         await env.DB.prepare('UPDATE users SET failed_attempts = 0, locked_until = 0, updated_at = ? WHERE id = ?')
@@ -314,6 +368,7 @@ export default {
         const code = String(body?.code || '').trim();
         const newPassword = String(body?.newPassword || '');
         if (!code) return json({ error: 'Enter the reset code.' }, 400);
+        if (newPassword.length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
         const tokenHash = await sha256Hex(code);
         const row = await env.DB.prepare(
           'SELECT id, user_id, expires_at, used_at FROM password_resets WHERE token_hash = ?'
@@ -346,6 +401,7 @@ export default {
           const ok = await verifyPassword(String(body?.currentPassword || ''), dbUser.password_hash, dbUser.password_salt);
           if (!ok) return json({ error: 'Current password is incorrect.' }, 400);
         }
+        if (String(body?.newPassword || '').length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
         const { hash, salt } = await hashPassword(String(body?.newPassword || ''));
         const now = new Date().toISOString();
         await env.DB.prepare(
@@ -376,6 +432,7 @@ export default {
         if (!name) return json({ error: 'Enter staff/contractor name.' }, 400);
         if (!/^\d{10}$/.test(phone)) return json({ error: 'Enter a valid 10-digit mobile number.' }, 400);
         if (!role) return json({ error: 'Choose a valid role.' }, 400);
+        if (String(body?.password || '').length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
         const { hash, salt } = await hashPassword(String(body?.password || ''));
         const id = crypto.randomUUID();
         const now = new Date().toISOString();
@@ -405,14 +462,21 @@ export default {
       if (userMatch && request.method === 'PATCH') {
         if (!canManageUsers(user.role)) return json({ error: 'Forbidden.' }, 403);
         const targetId = userMatch[1];
+        const target = await env.DB.prepare('SELECT id, role, contractor_id, is_active FROM users WHERE id = ?').bind(targetId).first();
+        if (!target) return json({ error: 'User not found.' }, 404);
         const body = await readJson(request);
-        const isActive = body?.isActive === undefined ? 1 : body.isActive ? 1 : 0;
-        await env.DB.prepare('UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?')
-          .bind(isActive, new Date().toISOString(), targetId).run();
+        const isActive = body?.isActive === undefined ? Number(target.is_active) : body.isActive ? 1 : 0;
+        const nextRole = body?.role !== undefined ? normalizeRole(body.role) : target.role;
+        if (!nextRole) return json({ error: 'Choose a valid role.' }, 400);
+        const nextContractorId = nextRole === 'CONTRACTOR'
+          ? String(body?.contractorId !== undefined ? body.contractorId : target.contractor_id || '').trim()
+          : '';
+        await env.DB.prepare('UPDATE users SET is_active = ?, role = ?, contractor_id = ?, updated_at = ? WHERE id = ?')
+          .bind(isActive, nextRole, nextContractorId, new Date().toISOString(), targetId).run();
         if (!isActive) {
           await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(targetId).run();
         }
-        await recordAudit(env, user, 'USER_STATUS', `Set user ${targetId} active=${isActive}`, request);
+        await recordAudit(env, user, 'USER_UPDATED', `Updated user ${targetId}: role=${nextRole}, active=${isActive}`, request);
         return json({ ok: true });
       }
 

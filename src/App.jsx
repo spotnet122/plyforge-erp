@@ -81,19 +81,37 @@ export default function App() {
   const loadRemoteForUser = async (user) => {
     const remote = await apiClient.getFactoryState();
     factoryStore.applyRemoteState(remote.state, remote.version);
-    factoryStore.setRemoteSync(async (nextState, expectedVersion) => {
+    let inFlight = false;
+    let pendingState = null;
+    const flushSync = async (nextState) => {
+      pendingState = nextState;
+      if (inFlight) return;
+      inFlight = true;
       try {
-        const saved = await apiClient.saveFactoryState({ state: nextState, expectedVersion });
-        factoryStore.remoteVersion = saved.version;
-        if (saved.state) factoryStore.applyRemoteState(saved.state, saved.version, true);
+        while (pendingState) {
+          const stateToSave = pendingState;
+          pendingState = null;
+          const saved = await apiClient.saveFactoryState({
+            state: stateToSave,
+            expectedVersion: factoryStore.remoteVersion,
+          });
+          factoryStore.remoteVersion = saved.version;
+          if (!pendingState && saved.state) {
+            factoryStore.applyRemoteState(saved.state, saved.version);
+          }
+        }
       } catch (err) {
+        pendingState = null;
         if (err.status === 409) {
           const latest = await apiClient.getFactoryState();
           factoryStore.applyRemoteState(latest.state, latest.version);
         }
         setError(err.message);
+      } finally {
+        inFlight = false;
       }
-    });
+    };
+    factoryStore.setRemoteSync((nextState) => flushSync(nextState));
     setAuthState((prev) => ({ ...prev, loading: false, user }));
   };
 
