@@ -1,0 +1,71 @@
+const DAY=86400000;
+const dateMs=d=>Date.parse(String(d||'').slice(0,10)+'T00:00:00Z');
+const elapsed=(from,to)=>(dateMs(to)-dateMs(from))/DAY;
+const dayAfter=(d,n)=>new Date(dateMs(d)+n*DAY).toISOString().slice(0,10);
+const numeric=n=>n!==null && n!==undefined && n!=='' && Number.isFinite(Number(n)) && Number(n)>=0;
+const positive=n=>numeric(n)&&Number(n)>0;
+const n=x=>numeric(x)?Number(x):0;
+export function capacityPlan({material=[], workers, hours, unitsPerWorkerHour, presses, pressHours, cycleMinutes, unitsPerCycle, plannedLossPct}={}) {
+ const materialLimit=material.length&&material.every(x=>numeric(x.available)&&positive(x.perUnit))?Math.floor(Math.min(...material.map(x=>n(x.available)/n(x.perUnit)))):null;
+ const workforce=[workers,hours,unitsPerWorkerHour].every(positive)?Math.floor(n(workers)*n(hours)*n(unitsPerWorkerHour)):null;
+ const press=[presses,pressHours,cycleMinutes,unitsPerCycle].every(positive)?Math.floor(n(pressHours)*60/n(cycleMinutes))*n(presses)*n(unitsPerCycle):null;
+ const limits={Material:materialLimit,Workforce:workforce,Press:press}; const missing=Object.keys(limits).filter(k=>limits[k]===null);
+ const gross=missing.length?null:Math.min(...Object.values(limits)); const bottlenecks=gross===null?[]:Object.entries(limits).filter(([,v])=>v===gross).map(([k])=>k);
+ const accepted=gross!==null&&numeric(plannedLossPct)&&Number(plannedLossPct)<=100?Math.floor(gross*(100-n(plannedLossPct))/100):null;
+ return {limits,missing,gross,bottlenecks,accepted};
+}
+export function dailyActual(data,day,productId) {
+ const match=id=>!productId||id===productId;
+ const jobs=data.contractJobs||[];
+ const linkedJobs=new Set(jobs.filter(j=>Array.isArray(j.pressRuns)&&j.pressRuns.length).map(j=>j.id));
+ const goodJob=j=>['APPROVED','SETTLED'].includes(j.status);
+ const pressRunIds=new Set(jobs.flatMap(j=>(j.pressRuns||[]).map(r=>r.id)).filter(Boolean));
+ let accepted=0,reject=0,loggedRuns=0,cycles=0,pending=0;
+ for(const batch of data.productionBatches||[]) {
+  if(batch.date!==day||linkedJobs.has(batch.jobId||batch.contractJobId)||pressRunIds.has(batch.pressRunId)) continue;
+  if(match(batch.productId)){accepted+=n(batch.aGradeSheets);reject+=n(batch.scrapSheets);}
+  if(match(batch.bGradeProductId||batch.productId)) accepted+=n(batch.bGradeSheets);
+ }
+ for(const j of jobs) {
+  const runs=(j.pressRuns||[]).filter(r=>(r.date||String(r.start||'').slice(0,10))===day&&match(r.productId));
+  loggedRuns+=runs.length;cycles+=runs.reduce((a,r)=>a+n(r.cycles),0);
+  if((j.receivedOn||j.date)!==day) continue;
+  for(const o of j.outputs||[]) if(match(o.productId)) {
+    if(goodJob(j)){accepted+=n(o.goodQty);reject+=n(o.rejectedQty);} else pending+=n(o.goodQty);
+  }
+ }
+ return {accepted,reject,loggedRuns,cycles,pending};
+}
+export function factoryExceptions(data,day,{leadDays,bufferDays,quoteDays,creditDays}={}) {
+ const out=[];const add=(id,group,title,reason,action,owner,deadline=day,draft='')=>out.push({id,group,title,reason,action,owner,deadline,draft});
+ const bills=(data.bills||[]).filter(b=>b.status!=='VOID');
+ const invoiced=bills.filter(b=>['GST','NON_GST'].includes(b.billType));
+ const usage=(data.productionBatches||[]).filter(b=>elapsed(b.date,day)>=0&&elapsed(b.date,day)<30);
+ for(const raw of data.rawMaterials||[]) {
+  const open=(data.purchaseOrders||[]).filter(o=>!o.closedOn&&o.status!=='VOID').flatMap(o=>o.items||[]).filter(i=>i.rawId===raw.id).reduce((a,i)=>a+Math.max(0,n(i.qty)-n(i.receivedQty)),0);
+  const used=usage.reduce((a,b)=>a+(b.materials||[]).filter(m=>m.rawId===raw.id).reduce((sum,m)=>sum+n(m.qty),0),0);
+  const jobUsed=(data.contractJobs||[]).filter(j=>['APPROVED','SETTLED'].includes(j.status)&&elapsed(j.receivedOn||j.date,day)>=0&&elapsed(j.receivedOn||j.date,day)<30).flatMap(j=>j.rawReturns||[]).filter(m=>m.rawId===raw.id).reduce((a,m)=>a+n(m.usedQty)+n(m.wasteQty),0);
+  const consumption=used+jobUsed>0?(used+jobUsed)/30:null;
+  const threshold=consumption&&positive(leadDays)&&numeric(bufferDays)?Math.max(n(raw.minQty),consumption*(n(leadDays)+n(bufferDays))):n(raw.minQty);
+  if(threshold>0&&n(raw.stockQty)<=threshold) add('raw-'+raw.id,'Purchase',raw.name+' needs stock review',n(raw.stockQty)+' '+raw.unit+' on hand; '+open+' on open POs (not counted as available); trigger '+Math.ceil(threshold)+ (consumption ? ' based on recorded usage/minimum.' : ' from the stock minimum; usage unavailable.'),'Verify dry usable stock and supplier ETA before drafting a PO.','Purchase lead');
+ }
+ for(const j of data.contractJobs||[]) if(j.status==='ISSUED'&&elapsed(j.date,day)>=1 || j.status==='RECEIVED') add('job-'+j.id,'Production',j.number+' needs '+(j.status==='RECEIVED'?'QC approval':'a production check'),j.status==='RECEIVED'?'Output was received but not posted as saleable stock.':'Material is under the same-site contractor’s custody.','Review runs, quantities, returns and reject reasons.','Floor supervisor');
+ for(const b of bills.filter(b=>b.billType==='QUOTE')) {
+ const converted=invoiced.some(i=>i.quoteId===b.id || i.quoteBillId===b.id || i.sourceQuoteId===b.id || (i.partyId===b.partyId && dateMs(i.date)>=dateMs(b.date)));
+ if(!converted&&!['CONVERTED','REJECTED','CLOSED'].includes(b.status)&&positive(quoteDays)&&elapsed(b.date,day)>=n(quoteDays)) add('quote-'+b.id,'Sales','Unanswered quote '+b.billNumber,b.partyName+' has no newer recorded sale.','Check latest response; prepare a follow-up for approval.','Sales lead',day,'Hello '+b.partyName+', checking whether you would like to proceed with our quote '+b.billNumber+'. Please let us know if sizes or delivery requirements have changed.');
+ }
+ for(const b of invoiced) {
+ const credited=(data.creditNotes||[]).filter(c=>c.origBillNumber===b.billNumber&&c.status!=='VOID').reduce((a,c)=>a+n(c.grandTotal),0);
+ const due=n(b.grandTotal)-n(b.paidAmount)-credited;
+ const deadline=b.dueDate||(positive(creditDays)&&Number.isFinite(dateMs(b.date))?dayAfter(b.date,n(creditDays)):null);
+ if(due>0&&deadline&&elapsed(deadline,day)>0) add('due-'+b.id,'Collections','Review payment '+b.billNumber,'Invoice balance ₹'+due.toFixed(2)+'; '+(b.dueDate?'recorded due date ':'review date based on entered terms ')+deadline+'.','Reconcile receipts and credits before contacting.','Accounts',day,'Hello '+b.partyName+', could you confirm the payment status of invoice '+b.billNumber+'? Please share the reference if payment has already been made.');
+ }
+ for(const p of data.parties||[]) {
+ const dates=[...new Set(invoiced.filter(b=>b.partyId===p.id&&dateMs(b.date)<=dateMs(day)).map(b=>b.date))].sort();
+ if(dates.length<3) continue;
+ const intervals=dates.slice(1).map((d,i)=>elapsed(dates[i],d)).filter(x=>x>0).sort((a,b)=>a-b);
+ const typical=intervals[Math.floor(intervals.length/2)]; const last=dates.at(-1);
+ if(typical&&elapsed(last,day)>=Math.ceil(typical*1.5)) add('repeat-'+p.id,'Sales','Repeat order check: '+p.name,'Last invoiced '+last+'; usual gap around '+typical+' days.','Confirm customer interest before reserving production.','Sales lead',day,'Hello '+p.name+', are any plywood or door requirements coming up? If so, please share the size, grade and quantity so we can plan availability.');
+ }
+ return out;
+}

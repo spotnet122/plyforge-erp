@@ -1,5 +1,6 @@
 import { validateNewContractorPayments } from '../src/utils/handover.js';
 import { compareAndSaveFactorySnapshot } from './factorySnapshot.js';
+import { recordFilters, searchFactoryRecords } from './factoryRecordSearch.js';
 import { createEmptyFactoryData } from '../src/data/emptyFactoryData.js';
 import {
   buildSessionCookie,
@@ -481,6 +482,14 @@ export default {
         }
         await recordAudit(env, user, 'USER_UPDATED', `Updated user ${targetId}: role=${nextRole}, active=${isActive}`, request);
         return json({ ok: true });
+      }
+
+      if (url.pathname === '/api/factory/records' && request.method === 'GET') {
+        if (normalizeRole(user.role) !== 'OWNER') return json({ error: 'Forbidden.' }, 403);
+        let filters;
+        try { filters = recordFilters(url.searchParams); }
+        catch (error) { return json({ error: error.message }, 400); }
+        return json(await searchFactoryRecords(env.DB, filters));
       }
 
       if (url.pathname === '/api/factory/state' && request.method === 'GET') {

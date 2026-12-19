@@ -30,6 +30,9 @@ const ProductionPage = React.lazy(() => import('./pages/ProductionPage'));
 const ContractorPage = React.lazy(() => import('./pages/ContractorPage'));
 const DispatchPage = React.lazy(() => import('./pages/DispatchPage'));
 const InsightsPage = React.lazy(() => import('./pages/InsightsPage'));
+const FactoryCEOPage = React.lazy(() => import('./pages/FactoryCEOPage'));
+const FactoryOperationsPanel = React.lazy(() => import('./components/FactoryOperationsPanel'));
+const FactoryRecordSearch = React.lazy(() => import('./components/FactoryRecordSearch'));
 const StockPage = React.lazy(() => import('./pages/StockPage'));
 const BillingPage = React.lazy(() => import('./pages/BillingPage'));
 const WorkforcePage = React.lazy(() => import('./pages/WorkforcePage'));
@@ -44,6 +47,7 @@ const NAV_ITEMS = [
   { id: 'dispatch', label: 'Dispatch & Delivery', icon: Truck, dot: 'bg-teal-400', roles: ['OWNER', 'STORE', 'SALES', 'ACCOUNTS', 'ACCOUNTANT', 'MUNIM'] },
   { id: 'workforce', label: 'Payroll & Haziri', icon: Users, dot: 'bg-cyan-400', roles: ['OWNER', 'HR', 'ACCOUNTS', 'PRODUCTION', 'ACCOUNTANT', 'MUNIM'] },
   { id: 'accounts', label: 'Accounts & Studio', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'ACCOUNTS', 'ACCOUNTANT'] },
+  { id: 'ceo', label: 'Factory CEO', icon: Sparkles, dot: 'bg-teal-400', roles: ['OWNER'] },
   { id: 'insights', label: 'Analytics & Advisor', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER', 'ACCOUNTS', 'SALES', 'PRODUCTION', 'ACCOUNTANT'] },
 ];
 
@@ -452,6 +456,13 @@ function FactoryApp({ data, authUser, onLogout }) {
           )}
           {activeNav === 'accounts' && (
             <AccountsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
+          )}
+          {activeNav === 'ceo' && activeRole === 'OWNER' && (
+            <>
+              <FactoryCEOPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} onNavigate={handleNavigate} onSaveAction={(action) => factoryStore.saveCEOAction(action)} />
+              <FactoryOperationsPanel data={data} theme={theme} showToast={showToast} onSave={(type, row) => factoryStore.saveCEOOperations(type, row)} />
+              <FactoryRecordSearch theme={theme} connected={Boolean(authUser)} />
+            </>
           )}
           {activeNav === 'insights' && (
             <InsightsPage data={data} theme={theme} showToast={showToast} />

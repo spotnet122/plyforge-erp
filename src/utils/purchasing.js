@@ -29,3 +29,24 @@ export function purchaseShortages(data) {
     return short > 0 ? [{ raw, outstanding, short }] : [];
   });
 }
+
+const key = (v) => String(v ?? '').trim().toLowerCase();
+export function purchaseComparables(entries, spec) {
+  return (entries || []).filter((bill) => bill.rawId === spec.rawId
+    && key(bill.unit) === key(spec.unit)
+    && key(bill.purchaseDetails?.grade) === key(spec.grade)
+    && key(bill.purchaseDetails?.thickness) === key(spec.thickness)
+    && Number(bill.qty) > 0
+  ).sort((a,b) => String(b.date || '').localeCompare(String(a.date || '')));
+}
+export function receiptRates({ qty, rejectedQty, rate, freight, usableQty }) {
+  const accepted = Number(qty || 0);
+  const rejected = Number(rejectedQty || 0);
+  const cost = accepted * Number(rate || 0) + Number(freight || 0);
+  return {
+    quoted: Number(rate || 0),
+    landed: accepted > 0 ? cost / accepted : null,
+    rejectPct: accepted + rejected > 0 ? rejected / (accepted + rejected) * 100 : null,
+    usable: Number(usableQty) > 0 && Number(usableQty) <= accepted ? cost / Number(usableQty) : null,
+  };
+}

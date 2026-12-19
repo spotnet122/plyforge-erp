@@ -11,7 +11,8 @@
     "cf:dev": "npm run build && wrangler dev",
     "cf:db:local": "wrangler d1 execute plyforge-erp-db --local --file=worker/schema.sql",
     "cf:db:remote": "wrangler d1 execute plyforge-erp-db --remote --file=worker/schema.sql",
-    "cf:deploy": "npm run build && wrangler deploy"
+    "cf:deploy": "npm run build && wrangler deploy",
+    "cf:deploy:git": "npx --yes wrangler d1 migrations apply DB --remote && npx --yes wrangler deploy"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

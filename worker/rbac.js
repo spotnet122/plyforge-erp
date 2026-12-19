@@ -46,6 +46,9 @@ const ALL_STATE_KEYS = [
   'advances',
   'salaryPayouts',
   'expenses',
+  'ceoActions',
+  'ceoShiftPlans',
+  'ceoFuelLogs',
 ];
 
 const ROLE_WRITE_KEYS = {
@@ -208,5 +211,8 @@ export function filterFactoryStateForUser(state, user) {
     copy.purchaseBills = [];
     copy.supplierPayments = [];
   }
+  delete copy.ceoActions;
+  delete copy.ceoShiftPlans;
+  delete copy.ceoFuelLogs;
   return copy;
 }

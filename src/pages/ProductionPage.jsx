@@ -15,7 +15,7 @@ import {
 import { factoryStore } from '../services/factoryStore';
 import PriceComparison from '../components/PriceComparison';
 import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
-import { orderStatus } from '../utils/purchasing';
+import { orderStatus, purchaseComparables, receiptRates } from '../utils/purchasing';
 
 export default function ProductionPage({ data, theme, showToast }) {
   const [subTab, setSubTab] = useState('press'); // 'press' | 'raw' | 'suppliers'
@@ -176,6 +176,14 @@ export default function ProductionPage({ data, theme, showToast }) {
         freight,
         paidNow: inwardForm.paidNow === '' ? addQty * rate + freight : Number(inwardForm.paidNow),
         vehicleNo: inwardForm.vehicleNo,
+        supplierId: inwardForm.supplierId,
+        purchaseDetails: {
+          documentType: inwardForm.documentType || 'INTERNAL_VOUCHER',
+          documentNumber: (inwardForm.documentNumber || '').trim(),
+          lotReference: (inwardForm.lotReference || '').trim(),
+          grade: (inwardForm.grade || '').trim(),
+          thickness: (inwardForm.thickness || '').trim(),
+        },
         date: inwardForm.date,
         ...(inwardForm.purchaseOrderId ? { purchaseOrderId: inwardForm.purchaseOrderId, expectedReceived: inwardForm.expectedReceived } : {}),
       });
@@ -529,7 +537,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                       type="button"
                       onClick={() => {
                         setInwardModal(rm);
-                        setInwardForm({ qty: '', rate: String(rm.avgCost), freight: '0', paidNow: '', vehicleNo: '', date: todayISO() });
+                        setInwardForm({ qty: '', rejectedQty: '0', rejectReason: '', supplierId: (data.suppliers || []).find(s => s.name === rm.supplier)?.id || '', rate: String(rm.avgCost), freight: '0', paidNow: '', vehicleNo: '', date: todayISO() });
                       }}
                       className="px-2.5 py-1 rounded-lg bg-teal-600 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
                     >
@@ -636,6 +644,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                                       vehicleNo: '',
                                       date: todayISO(),
                                       purchaseOrderId: order.id,
+                                      supplierId: order.supplierId,
                                       expectedReceived: line.receivedQty,
                                     });
                                   }}
@@ -740,11 +749,24 @@ export default function ProductionPage({ data, theme, showToast }) {
       {/* Receive GRN Modal */}
       {inwardModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleConfirmInward} className={`${theme.cardBg} w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
+          <form onSubmit={handleConfirmInward} className={`${theme.cardBg} w-full max-h-[90vh] overflow-y-auto max-w-xl rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
             <h3 className={`text-sm font-black ${theme.textMain}`}>
               Receive Purchase Bill (GRN) {inwardForm.purchaseOrderId ? '· Against PO' : ''}
             </h3>
-            <p className="font-bold text-teal-600">{inwardModal.name} • {inwardModal.supplier}</p>
+            <p className="font-bold text-teal-600">{inwardModal.name} • {inwardModal.unit}</p>
+            <label className="block">Supplier
+              <select aria-label="Supplier" className={`w-full px-2 py-2 ${theme.inputBg}`} value={inwardForm.supplierId || ''} disabled={Boolean(inwardForm.purchaseOrderId)} onChange={e => setInwardForm({ ...inwardForm, supplierId: e.target.value })}>
+                <option value="">Default material supplier</option>
+                {(data.suppliers || []).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <select aria-label="Purchase document type" className={`px-2 py-2 ${theme.inputBg}`} value={inwardForm.documentType || 'INTERNAL_VOUCHER'} onChange={e => setInwardForm({ ...inwardForm, documentType: e.target.value })}>
+                <option value="INTERNAL_VOUCHER">Internal purchase voucher</option><option value="GST_INVOICE">Supplier GST invoice</option>
+              </select>
+              {[['documentNumber','Document number'],['lotReference','Supplier lot reference'],['grade','Grade / quality'],['thickness','Thickness / specification']].map(([field, label]) => <input key={field} aria-label={label} placeholder={label} maxLength={120} required={field === 'documentNumber' && inwardForm.documentType === 'GST_INVOICE'} className={`px-2 py-2 ${theme.inputBg}`} value={inwardForm[field] || ''} onChange={e => setInwardForm({ ...inwardForm, [field]: e.target.value })} />)}
+            </div>
+            <p>Records the document reference only. This receipt does not calculate GST or create a tax invoice.</p>
             {inwardError && <p role="alert" className="rounded-lg bg-rose-100 p-2 text-[11px] font-semibold text-rose-800">{inwardError}</p>}
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -754,16 +776,23 @@ export default function ProductionPage({ data, theme, showToast }) {
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate / {inwardModal.unit} (₹)</label>
                 <input type="number" min="0" step="any" value={inwardForm.rate} onChange={(e) => setInwardForm({ ...inwardForm, rate: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
-                <PriceComparison
-                  kind="Purchase"
-                  unit={inwardModal.unit}
-                  value={inwardForm.rate}
-                  effectiveValue={Number(inwardForm.rate || 0) + Number(inwardForm.freight || 0) / Math.max(1, Number(inwardForm.qty || 0))}
-                  entries={(data.purchaseBills || []).filter((bill) => bill.rawId === inwardModal.id).map((bill) => ({
-                    id: bill.id, reference: bill.grnNumber, date: bill.date, party: bill.supplierName, qty: bill.qty, rate: bill.rate,
-                    effectiveRate: Number(bill.rate || 0) + Number(bill.freight || 0) / Math.max(1, Number(bill.qty || 0)),
-                  }))}
-                />
+                {(() => {
+                  const comparable = purchaseComparables(data.purchaseBills, { rawId: inwardModal.id, unit: inwardModal.unit, grade: inwardForm.grade, thickness: inwardForm.thickness });
+                  const current = receiptRates(inwardForm);
+                  const supplier = (data.suppliers || []).find(row => row.id === inwardForm.supplierId);
+                  const same = comparable.filter(b => supplier && b.supplierId === supplier.id);
+                  const other = comparable.filter(b => b.supplierId && b.supplierId !== supplier?.id);
+                  const seen = new Set();
+                  const rows = other.filter(b => !seen.has(b.supplierId) && seen.add(b.supplierId));
+                  return <div className="space-y-1">
+                    <p>Same supplier · same material, grade, thickness and unit</p>
+                    <PriceComparison kind="Purchase" unit={inwardModal.unit} value={inwardForm.rate} effectiveValue={current.landed ?? undefined} entries={same.map(b => ({ ...b, reference: b.grnNumber, party: b.supplierName, effectiveRate: receiptRates(b).landed }))} />
+                    <details><summary>Other suppliers · last comparable receipts ({rows.length})</summary>
+                      {rows.map(b => { const rates = receiptRates(b); return <p key={b.id}>{b.supplierName} · {b.date}: ₹{rates.quoted.toFixed(2)} quoted · ₹{rates.landed?.toFixed(2)} landed{rates.rejectPct != null ? ' · ' + rates.rejectPct.toFixed(1) + '% receipt rejects' : ''}{current.landed != null && rates.landed != null ? ' · current differs by ₹' + (current.landed - rates.landed).toFixed(2) : ''}</p>; })}
+                    </details>
+                    <p>Pre-tax recorded rates. Landed includes freight per accepted unit; drying losses require measured usable quantity. Unspecified grades compare only with unspecified grades.</p>
+                  </div>;
+                })()}
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
