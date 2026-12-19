@@ -228,7 +228,7 @@ export class FactoryStore {
     this._save(next);
   }
 
-  inwardRawMaterial({ id, addQty, rejectedQty = 0, rejectReason = '', unitCost, freight = 0, paidNow = 0, creditAmount = 0, vehicleNo = '', date, purchaseOrderId, expectedReceived }) {
+  inwardRawMaterial({ id, addQty, rejectedQty = 0, rejectReason = '', unitCost, freight = 0, paidNow = 0, creditAmount = 0, vehicleNo = '', date, purchaseOrderId, expectedReceived, purchaseDetails, supplierId }) {
     const rejQty = purchaseValue(rejectedQty, 'rejected quantity');
     const qty = rejQty > 0 && Number(addQty || 0) === 0 ? 0 : purchaseValue(addQty, 'received quantity', 0.01);
     const cost = purchaseValue(unitCost, 'unit cost');
@@ -255,7 +255,8 @@ export class FactoryStore {
     const totalAmt = round2(qty * cost + fr);
     const unpaid = creditAmount > 0 ? purchaseValue(creditAmount, 'credit') : round2(totalAmt - paid);
     if (unpaid < 0 || unpaid > totalAmt) throw new Error('The payment or credit exceeds the receipt total.');
-    const supObj = this.data.suppliers.find((s) => order ? s.id === order.supplierId : s.name === matchedRaw.supplier);
+    const supObj = this.data.suppliers.find((s) => order ? s.id === order.supplierId : supplierId ? s.id === supplierId : s.name === matchedRaw.supplier);
+    if (!order && supplierId && !supObj) throw new Error('Select a registered supplier.');
     if (!supObj && unpaid > 0) throw new Error('Register this supplier or receive against a purchase order before recording credit.');
 
     const suppliers = (this.data.suppliers || []).map((s) =>
@@ -268,6 +269,7 @@ export class FactoryStore {
     const purchaseRecord = {
       id: crypto.randomUUID(),
       grnNumber: `GRN-${nextGrnNum}`,
+      ...(purchaseDetails ? { purchaseDetails: { documentType: ['GST_INVOICE', 'INTERNAL_VOUCHER'].includes(purchaseDetails.documentType) ? purchaseDetails.documentType : '', ...Object.fromEntries(['documentNumber','lotReference','grade','thickness'].map((key) => [key, String(purchaseDetails[key] || '').trim().slice(0,120)])) } } : {}),
       purchaseOrderId: order?.id || '', orderNumber: order?.orderNumber || '',
       date: date || todayISO(),
       supplierId: supObj?.id || '',
@@ -372,7 +374,8 @@ export class FactoryStore {
     const rawMaterials = this.data.rawMaterials.map((rm) => {
       const deduct = usage.get(rm.id);
       if (!deduct) return rm;
-      const available = Number(rm.stockQty || 0);
+      const reserved = (this.data.purchaseBills || []).filter((lot) => lot.rawId === rm.id).reduce((sum, lot) => sum + Number(lot.drying?.remainingQty || 0), 0);
+      const available = round2(Number(rm.stockQty || 0) - reserved);
       if (!Number.isFinite(available) || deduct > available) {
         throw new Error(`${rm.name} needs ${deduct} ${rm.unit}. Available stock is ${available} ${rm.unit}.`);
       }
@@ -462,23 +465,68 @@ export class FactoryStore {
     });
   }
 
+  recordLotDrying({ lotId, dryQty, workerHours, date, note = '' }) {
+    const lot = (this.data.purchaseBills || []).find((item) => item.id === lotId);
+    if (!lot || lot.drying) throw new Error('Select a purchase receipt not yet registered for drying.');
+    const raw = this.data.rawMaterials.find((item) => item.id === lot.rawId);
+    const dry = purchaseValue(dryQty, 'usable dry quantity');
+    const hours = purchaseValue(workerHours, 'factory worker hours');
+    const wet = Number(lot.qty);
+    const loss = round2(wet - dry);
+    const reserved = (this.data.purchaseBills || []).filter((item) => item.rawId === lot.rawId).reduce((sum, item) => sum + Number(item.drying?.remainingQty || 0), 0);
+    if (!raw || !Number.isFinite(wet) || wet <= 0 || loss < 0 || wet > round2(Number(raw.stockQty) - reserved)) throw new Error('Drying quantities exceed the unallocated stock for this receipt.');
+    const drying = { date: date || todayISO(), wetQty: wet, dryQty: dry, remainingQty: dry, lossQty: loss, workerHours: hours, note: String(note).trim() };
+    this._save({
+      ...this.data,
+      purchaseBills: this.data.purchaseBills.map((item) => item.id === lotId ? { ...item, drying } : item),
+      rawMaterials: this.data.rawMaterials.map((item) => item.id === raw.id ? { ...item, stockQty: round2(Number(item.stockQty) - loss) } : item),
+    });
+    return drying;
+  }
+
+  recordContractPressRun({ jobId, machine, start, end, cycles, productId, goodQty, rejectedQty }) {
+    const job = (this.data.contractJobs || []).find((item) => item.id === jobId && item.status === 'ISSUED' && item.workflow === 'SAME_SITE');
+    const product = this.data.finishedProducts.find((item) => item.id === productId);
+    const press = String(machine || '').trim();
+    const duration = (Date.parse(end) - Date.parse(start)) / 60000;
+    const count = Number(cycles), good = Number(goodQty || 0), reject = Number(rejectedQty || 0);
+    if (!job || !product || !press || !Number.isFinite(duration) || duration <= 0 ||
+        ![count, good, reject].every(Number.isSafeInteger) || count <= 0 || good < 0 || reject < 0 || good + reject <= 0) throw new Error('Enter the machine, valid start/end, cycles and output for the issued job.');
+    const runs = job.pressRuns || [];
+    if ((this.data.contractJobs || []).some((entry) => (entry.pressRuns || []).some((run) => run.machine.toLowerCase() === press.toLowerCase() && Date.parse(start) < Date.parse(run.end) && Date.parse(end) > Date.parse(run.start)))) throw new Error('A run for this machine overlaps the selected time.');
+    const run = { id: crypto.randomUUID(), machine: press, start, end, durationMinutes: duration, cycles: count, productId, thickness: product.thickness, sizeId: product.sizeId, goodQty: good, rejectedQty: reject };
+    this._save({ ...this.data, contractJobs: this.data.contractJobs.map((item) => item.id === jobId ? { ...item, pressRuns: [...runs, run] } : item) });
+    return run;
+  }
+
   issueContractJob({ contractorId, materials, date, note = '' }) {
     const contractor = (this.data.contractors || []).find((item) => item.id === contractorId);
     if (!contractor) throw new Error('Select a contractor.');
     if (!Array.isArray(materials) || !materials.length) throw new Error('Add raw material to issue.');
     const quantities = new Map();
+    const lots = new Map();
     for (const line of materials) {
       const material = this.data.rawMaterials.find((item) => item.id === line.rawId);
       const qty = Number(line.qty);
       if (!material || !Number.isFinite(qty) || qty <= 0 || qty !== round2(qty)) {
         throw new Error('Enter a valid raw material and quantity.');
       }
+      if (line.lotId) {
+        const lot = (this.data.purchaseBills || []).find((item) => item.id === line.lotId && item.rawId === material.id);
+        const allocated = round2((lots.get(line.lotId) || 0) + qty);
+        if (!lot?.drying || allocated > Number(lot.drying.remainingQty)) throw new Error('Issue exceeds the drying lot balance.');
+        lots.set(line.lotId, allocated);
+      }
       quantities.set(material.id, round2((quantities.get(material.id) || 0) + qty));
     }
     const issued = [...quantities].map(([rawId, qty]) => {
       const material = this.data.rawMaterials.find((item) => item.id === rawId);
       if (qty > Number(material.stockQty || 0)) throw new Error(`${material.name} has insufficient stock.`);
-      return { rawId, name: material.name, unit: material.unit, qty, unitCost: Number(material.avgCost || 0) };
+      const lotAllocations = (this.data.purchaseBills || []).filter((item) => item.rawId === rawId && lots.has(item.id)).map((item) => ({ lotId: item.id, qty: lots.get(item.id), reference: item.grnNumber }));
+      const reserved = (this.data.purchaseBills || []).filter((item) => item.rawId === rawId).reduce((sum, item) => sum + Number(item.drying?.remainingQty || 0), 0);
+      const lotQty = round2(lotAllocations.reduce((sum, item) => sum + item.qty, 0));
+      if (round2(qty - lotQty) > round2(Number(material.stockQty) - reserved)) throw new Error('Choose a drying lot for the allocated stock.');
+      return { rawId, name: material.name, unit: material.unit, qty, unitCost: Number(material.avgCost || 0), ...(lotAllocations.length ? { lotAllocations } : {}) };
     });
     const rawMaterials = this.data.rawMaterials.map((item) => ({
       ...item, stockQty: round2(Number(item.stockQty || 0) - (quantities.get(item.id) || 0)),
@@ -488,15 +536,27 @@ export class FactoryStore {
       contractorId, contractorName: contractor.name, date: date || todayISO(),
       note: note.trim(), status: 'ISSUED', materials: issued, outputs: [],
       rawReturns: [], rawWaste: [], charge: 0, paidAmount: 0,
+      ...(lots.size ? { workflow: 'SAME_SITE', pressRuns: [] } : {}),
     };
-    this._save({ ...this.data, rawMaterials, contractJobs: [job, ...(this.data.contractJobs || [])] });
+    const purchaseBills = lots.size ? this.data.purchaseBills.map((item) => lots.has(item.id) ? { ...item, drying: { ...item.drying, remainingQty: round2(item.drying.remainingQty - lots.get(item.id)) } } : item) : this.data.purchaseBills;
+    this._save({ ...this.data, rawMaterials, purchaseBills, contractJobs: [job, ...(this.data.contractJobs || [])] });
     return job;
   }
 
   receiveContractJob({ jobId, outputs, rawReturns = [], rawWaste = [] }) {
     const job = (this.data.contractJobs || []).find((item) => item.id === jobId);
     if (!job || job.status !== 'ISSUED') throw new Error('Select an issued job.');
-    if (!Array.isArray(outputs) || !outputs.length) throw new Error('Enter finished goods by product and size.');
+    if (job.workflow === 'SAME_SITE') {
+      const byProduct = new Map();
+      for (const run of job.pressRuns || []) {
+        const row = byProduct.get(run.productId) || { productId: run.productId, goodQty: 0, rejectedQty: 0 };
+        row.goodQty += run.goodQty;
+        row.rejectedQty += run.rejectedQty;
+        byProduct.set(run.productId, row);
+      }
+      outputs = [...byProduct.values()];
+    }
+    if (!Array.isArray(outputs) || !outputs.length) throw new Error('Enter finished goods or record a press run before receipt.');
     const countedOutputs = outputs.map((line) => {
       const product = this.data.finishedProducts.find((item) => item.id === line.productId);
       const goodQty = Number(line.goodQty || 0);

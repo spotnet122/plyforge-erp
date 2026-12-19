@@ -26,6 +26,10 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
   const [contractor, setContractor] = useState({ name: '', phone: '', ratePerSheet: '' });
   const [issue, setIssue] = useState({ contractorId: '', rawId: '', qty: '', date: todayISO(), note: '' });
   const [materials, setMaterials] = useState([]);
+  const [drying, setDrying] = useState({ lotId: '', dryQty: '', workerHours: '', note: '' });
+  const [press, setPress] = useState({ machine: '', start: '', end: '', cycles: '', productId: '', goodQty: '', rejectedQty: '' });
+  const receipts = data.purchaseBills || [];
+  const lotLabel = (lot) => `${lot.purchaseDetails?.lotReference || lot.grnNumber} · ${lot.rawName}`;
   const [receipt, setReceipt] = useState({ jobId: '', productId: '', goodQty: '', rejectedQty: '' });
   const [outputs, setOutputs] = useState([]);
   const [returns, setReturns] = useState({});
@@ -91,23 +95,44 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
         </form>
 
         <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
-          <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Issue Raw Materials</h3>
+          <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Same-site material handover</h3>
+          {canInspectJob && <form className="grid gap-2 sm:grid-cols-2" onSubmit={(e) => {
+            e.preventDefault();
+            run(() => {
+              factoryStore.recordLotDrying(drying);
+              setDrying({ lotId: '', dryQty: '', workerHours: '', note: '' });
+            }, 'Drying recorded and usable balance updated.');
+          }}>
+            <strong className="col-span-full">Factory drying · book a received lot</strong>
+            <select required aria-label="Purchase receipt lot" className={field} value={drying.lotId} onChange={(e) => setDrying({ ...drying, lotId: e.target.value })}>
+              <option value="">Choose receipt lot</option>
+              {receipts.filter((lot) => !lot.drying && Number(lot.qty) > 0).map((lot) => <option value={lot.id} key={lot.id}>{lotLabel(lot)} · {lot.qty} {lot.unit}</option>)}
+            </select>
+            <input required type="number" min="0" step="0.01" aria-label="Usable dry quantity" placeholder="Usable quantity (same unit)" className={field} value={drying.dryQty} onChange={(e) => setDrying({ ...drying, dryQty: e.target.value })} />
+            <input required type="number" min="0" step="0.01" aria-label="Factory worker hours" placeholder="Factory worker hours" className={field} value={drying.workerHours} onChange={(e) => setDrying({ ...drying, workerHours: e.target.value })} />
+            <input aria-label="Drying note" placeholder="Drying or loss notes" className={field} value={drying.note} onChange={(e) => setDrying({ ...drying, note: e.target.value })} />
+            <button className={button}>Record drying</button>
+          </form>}
           <div className="grid gap-2 sm:grid-cols-2">
             <select className={field} value={issue.contractorId} onChange={(e) => setIssue({ ...issue, contractorId: e.target.value })}>
               <option value="">Select contractor</option>
               {(data.contractors || []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
             <input className={field} type="date" value={issue.date} onChange={(e) => setIssue({ ...issue, date: e.target.value })} />
-            <select className={field} value={issue.rawId} onChange={(e) => setIssue({ ...issue, rawId: e.target.value })}>
+            <select className={field} value={issue.rawId} onChange={(e) => setIssue({ ...issue, rawId: e.target.value, lotId: '' })}>
               <option value="">Select raw material</option>
               {data.rawMaterials.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.stockQty} {item.unit}</option>)}
+            </select>
+            <select aria-label="Drying lot" className={field} value={issue.lotId || ''} onChange={(e) => setIssue({ ...issue, lotId: e.target.value })}>
+              <option value="">Unallocated stock (legacy)</option>
+              {receipts.filter((lot) => lot.rawId === issue.rawId && lot.drying?.remainingQty > 0).map((lot) => <option key={lot.id} value={lot.id}>{lotLabel(lot)} · {lot.drying.remainingQty} {lot.unit} dry</option>)}
             </select>
             <input className={field} type="number" min="0.01" step="0.01" placeholder="Issue quantity" value={issue.qty} onChange={(e) => setIssue({ ...issue, qty: e.target.value })} />
           </div>
           <button type="button" className={button} onClick={() => run(() => {
             if (!issue.rawId || Number(issue.qty) <= 0) throw new Error('Select a material and quantity.');
-            setMaterials([...materials, { rawId: issue.rawId, qty: Number(issue.qty) }]);
-            setIssue({ ...issue, rawId: '', qty: '' });
+            setMaterials([...materials, { rawId: issue.rawId, qty: Number(issue.qty), lotId: issue.lotId }]);
+            setIssue({ ...issue, rawId: '', qty: '', lotId: '' });
           }, 'Material added to the issue list.')}>Add Material</button>
           <ul className="text-sm">{materials.map((item, index) => <li key={index}>{data.rawMaterials.find((raw) => raw.id === item.rawId)?.name} · {item.qty} <button type="button" className="text-rose-700" onClick={() => setMaterials(materials.filter((_, position) => position !== index))}>Remove</button></li>)}</ul>
           <input className={field + ' w-full'} placeholder="Job description" value={issue.note} onChange={(e) => setIssue({ ...issue, note: e.target.value })} />
@@ -131,6 +156,26 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
             <option key={job.id} value={job.id}>{job.number} · {job.contractorName}</option>)}
         </select>
         {selectedJob && <>
+          {selectedJob.workflow === 'SAME_SITE' ? <>
+            <form className="grid gap-2 sm:grid-cols-3" onSubmit={(e) => {
+              e.preventDefault();
+              run(() => {
+                factoryStore.recordContractPressRun({ ...press, jobId: selectedJob.id });
+                setPress({ machine: press.machine, start: '', end: '', cycles: '', productId: '', goodQty: '', rejectedQty: '' });
+              }, 'Press run recorded. Stock posts only after QC.');
+            }}>
+              <strong className="col-span-full">Press run · {selectedJob.number}</strong>
+              <input required aria-label="Press machine" className={field} placeholder="Machine" value={press.machine} onChange={(e) => setPress({ ...press, machine: e.target.value })} />
+              {['start', 'end'].map((key) => <input key={key} required aria-label={`Run ${key}`} type="datetime-local" className={field} value={press[key]} onChange={(e) => setPress({ ...press, [key]: e.target.value })} />)}
+              <select required aria-label="Press product" className={field} value={press.productId} onChange={(e) => setPress({ ...press, productId: e.target.value })}>
+                <option value="">Product / size / thickness</option>
+                {data.finishedProducts.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.sizeId} · {item.thickness}</option>)}
+              </select>
+              {[['cycles','Cycles'],['goodQty','Good units'],['rejectedQty','Rejected units']].map(([key,label]) => <input key={key} aria-label={label} required={key === 'cycles'} className={field} type="number" step="1" min={key === 'cycles' ? 1 : 0} placeholder={label} value={press[key]} onChange={(e) => setPress({ ...press, [key]: e.target.value })} />)}
+              <button className={button}>Record press run</button>
+            </form>
+            <ul className="text-xs">{(selectedJob.pressRuns || []).map((run) => <li key={run.id}>{run.machine} · {run.start.replace('T', ' ')} to {run.end.replace('T', ' ')} · {run.cycles} cycles · {run.sizeId} / {run.thickness} · Good {run.goodQty} · Reject {run.rejectedQty}</li>)}</ul>
+          </> : <>
           <div className="grid gap-2 sm:grid-cols-4">
             <select className={field} value={receipt.productId} onChange={(e) => setReceipt({ ...receipt, productId: e.target.value })}>
               <option value="">Product / size</option>
@@ -145,6 +190,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
             }, 'Product and size added.')}>Add Size</button>
           </div>
           <ul className="text-sm">{outputs.map((item, index) => <li key={index}>{data.finishedProducts.find((product) => product.id === item.productId)?.name} · Accepted {item.goodQty} · Rejected {item.rejectedQty}</li>)}</ul>
+          </>}
           <div className="grid gap-2 sm:grid-cols-2">
             {selectedJob.materials.map((item) => <div key={item.rawId} className={`rounded-xl p-2.5 text-xs ${t.subtleBg}`}>
               <strong className={t.textMain}>{item.name}</strong> <span className={t.textMuted}>· Issued {item.qty} {item.unit}</span>
