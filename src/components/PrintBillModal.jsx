@@ -13,7 +13,7 @@ export default function PrintBillModal({ bill, settings, onClose }) {
   const isQuote = bill.billType === 'QUOTE' || isProforma || isOrderSlip;
   const isCreditNote = bill.billType === 'CREDIT_NOTE';
   const showPrices = !(hideRatesForLoader && !isGst && !isCreditNote);
-  const due = Math.max(0, Number(bill.grandTotal || 0) - Number(bill.paidAmount || 0));
+  const due = bill.adjustedDue ?? Math.max(0, Number(bill.grandTotal || 0) - Number(bill.paidAmount || 0));
 
   const docTitle = isProforma ? 'Proforma Invoice — Not a Tax Invoice' : isOrderSlip ? 'Sales Order Slip — Not a Tax Invoice' : isCreditNote
     ? 'Sales Return / Credit Note'
@@ -23,7 +23,7 @@ export default function PrintBillModal({ bill, settings, onClose }) {
         ? 'Tax Invoice (GST)'
         : hideRatesForLoader
           ? 'Factory Gate / Truck Loading Slip'
-          : 'Dispatch Challan / Estimate (Non-GST)';
+          : 'Non-GST Bill';
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto print:static print:p-0 print:bg-white">

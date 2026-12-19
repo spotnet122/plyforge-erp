@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 @layer base {
   html {
@@ -6,7 +6,14 @@
     overflow-x: hidden;
   }
   body {
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family:
+      'Inter',
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      Roboto,
+      sans-serif;
     -webkit-tap-highlight-color: transparent;
     overflow-x: hidden;
   }
@@ -49,7 +56,7 @@
   animation: fadeSlideUp 0.18s ease-out both;
 }
 
-/* Crisp A4 Print Styling for GST Tax Invoices, Non-GST Challans & Payslips */
+/* Crisp A4 Print Styling for GST Tax Invoices, Non-GST Bills & Payslips */
 @page {
   size: A4;
   margin: 10mm 12mm;
@@ -78,5 +85,116 @@
     padding: 0 !important;
     background: #ffffff !important;
     color: #000000 !important;
+  }
+}
+
+.ops {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ops summary {
+  font-weight: 800;
+  cursor: pointer;
+  line-height: 1.6;
+  letter-spacing: 0.01em;
+}
+.ops summary::marker {
+  color: #0d9488;
+}
+.ops button {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2rem;
+  font-weight: 700;
+}
+.ops button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ops input:not([type='checkbox']),
+.ops select {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 0.6rem;
+  background-color: color-mix(in srgb, currentColor 4%, transparent);
+  padding: 0.61rem 0.65rem;
+}
+.ops select option {
+  background: white;
+  color: #172e28;
+}
+.ops-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.5rem;
+}
+.ops-form button {
+  border-radius: 0.6rem;
+  background: #116052;
+  color: white;
+  justify-content: center;
+  padding: 0.55rem 0.8rem;
+}
+.ops-table {
+  max-width: 100%;
+  max-height: 22rem;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 0.65rem;
+}
+.ops-table table {
+  width: 100%;
+  text-align: left;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ops-table :is(td, th) {
+  padding: 0.58rem 0.7rem;
+}
+.ops-table th {
+  position: sticky;
+  top: 0;
+  background: #203b38;
+  color: white;
+  font-size: 11px;
+  letter-spacing: 0.025em;
+}
+.ops-table tr:nth-child(even) {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.ops-table tr:hover {
+  background: #10b98118;
+}
+@media print {
+  body:has(.ops-paper) #root {
+    display: none !important;
+  }
+  .ops-paper {
+    position: static !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  .ops-paper .ops-table {
+    max-height: none;
+    overflow: visible;
+  }
+  .ops-table table {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 9pt;
+  }
+  .ops-table :is(td, th) {
+    padding: 4px;
+  }
+  .ops-table th {
+    position: static;
+    color: black;
+    background: #eee;
+  }
+  .ops-table tr {
+    break-inside: avoid;
   }
 }

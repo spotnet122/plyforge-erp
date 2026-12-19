@@ -14,14 +14,14 @@ export default function PrintPassbookModal({ party, data, onClose }) {
         list.push({
           date: b.date,
           ref: b.billNumber,
-          desc: `${b.billType === 'GST' ? 'GST Sales' : 'Challan Dispatch'} (${(b.items || []).reduce((s, it) => s + Number(it.qty || 0), 0)} Sh)`,
+          desc: `${b.billType === 'GST' ? 'GST Sales' : 'Non-GST Sale'} (${(b.items || []).reduce((s, it) => s + Number(it.qty || 0), 0)} Sh)`,
           debit: Number(b.grandTotal || 0),
           credit: 0,
         });
       });
 
     (data.creditNotes || [])
-      .filter((cn) => cn.partyId === party.id)
+      .filter((cn) => cn.partyId === party.id&&data.bills.some(b=>b.billNumber===cn.origBillNumber&&b.status!=='VOID'))
       .forEach((cn) => {
         list.push({
           date: cn.date,
@@ -38,7 +38,7 @@ export default function PrintPassbookModal({ party, data, onClose }) {
         list.push({
           date: pp.date,
           ref: pp.mode,
-          desc: pp.note || 'Payment Received',
+          desc: [pp.note || 'Payment Received',...(pp.allocations||[]).map(a=>a.billNumber+' '+fmtINR(a.amount))].join(' · '),
           debit: 0,
           credit: Number(pp.amount || 0),
         });

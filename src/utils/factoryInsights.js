@@ -205,6 +205,7 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
   );
   const cashOut = round2(
     periodExpenses +
+    ['advances','customerRefunds','contractorAdvances'].reduce((n,key)=>n+(data[key]||[]).filter(r=>r.type!=='DEDUCTION'&&inPeriod(r.date)).reduce((v,r)=>v+Number(r.amount||0),0),0) +
     (data.purchaseBills || []).filter((p) => inPeriod(p.date)).reduce((s, p) => s + Number(p.paidAmt || 0), 0) +
     (data.supplierPayments || []).filter((p) => inPeriod(p.date)).reduce((s, p) => s + Number(p.amount || 0), 0) +
     (data.contractorPayments || []).filter((p) => inPeriod(p.date)).reduce((s, p) => s + Number(p.amount || 0), 0) +

@@ -23,7 +23,7 @@ export async function searchFactoryRecords(db, f) {
   const k = KINDS[f.kind];
   if (!Object.hasOwn(KINDS,f.kind)) throw new Error('Unknown factory register.');
   const {date,status,ref,party,name}=k;
-  const sql = 'SELECT COALESCE('+date+",'') AS date, UPPER(COALESCE("+status+",'')) AS status, COALESCE("+ref+",'') AS reference, COALESCE("+party+",'') AS party, COALESCE("+name+",'') AS name FROM factory_state s, json_each(s.data_json, ?) row WHERE s.id = 'main' AND row.type = 'object' "
+  const sql = 'SELECT COALESCE('+date+",'') AS date, UPPER(COALESCE("+status+",'')) AS status, COALESCE("+ref+",'') AS reference, COALESCE("+party+",'') AS party, COALESCE("+name+",'') AS name FROM factory_state s, json_each(s.data_json, ?) row WHERE s.id IN (SELECT 'main' UNION SELECT pg.value FROM factory_state root, json_each(root.data_json,'$._pfPages') pg WHERE root.id='main') AND row.type = 'object' "
     + 'AND (? = \'\' OR '+date+' >= ?) AND (? = \'\' OR '+date+' <= ?) AND (? = \'\' OR UPPER(COALESCE('+status+",'')) = ?) "
     + 'AND (? = \'\' OR instr(lower(COALESCE('+party+",'')), ?) > 0) AND (? = '' OR instr(lower(COALESCE("+ref+",'') || ' ' || COALESCE("+party+",'') || ' ' || COALESCE("+name+",'')), ?) > 0) "
     + 'ORDER BY date DESC, row.key DESC LIMIT 51 OFFSET ?';

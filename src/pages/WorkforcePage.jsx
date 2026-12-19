@@ -1,3 +1,4 @@
+import {Crew} from '../components/Operations.jsx'
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Users,
@@ -101,7 +102,7 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
 
   const openSettleModal = (emp) => {
     const marked = getMonthAttendanceSummary(emp);
-    const defaultDays = emp.payType === 'MONTHLY' ? Math.max(26, marked.days || 26) : Math.max(6, marked.days || 6);
+    const defaultDays = marked.days || 0;
     const defaultOt = marked.otHours || 0;
     const baseEarned =
       emp.payType === 'MONTHLY'
@@ -167,7 +168,7 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
 
   return (
     <div className="space-y-3.5 animate-enter">
-      {/* Header + Add Staff + Full-Fit SubTabs */}
+<Crew data={data} theme={theme} showToast={showToast}/>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -282,7 +283,7 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
                   return (
                     <tr key={emp.id} className={theme.tableRowHover}>
                       <td className="px-3 py-2.5">
-                        <div className={`font-extrabold ${theme.textMain}`}>{emp.name}</div>
+                        <div className={`font-extrabold ${theme.textMain}`}>{emp.name} <small>{data.contractors.find(c=>c.id===emp.sourceId)?.name||'Company'} {emp.inContract?'· included':''}</small></div>
                         <div className={`text-[10px] ${theme.textMuted}`}>{emp.role} • {emp.department}</div>
                       </td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
@@ -350,6 +351,8 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
                 <option key={e.id} value={e.id}>{e.name} (Due: {fmtINR(e.advanceBalance)})</option>
               ))}
             </select>
+<label>Worker supplied by<select className={'w-full p-2 rounded-lg '+theme.inputBg} value={newEmp.sourceId||''} onChange={e=>setNewEmp({...newEmp,sourceId:e.target.value,inContract:!!e.target.value})}><option value="">Company</option>{data.contractors.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+{newEmp.sourceId&&<label className="block"><input type="checkbox" checked={!!newEmp.inContract} onChange={e=>setNewEmp({...newEmp,inContract:e.target.checked})}/> Wages included in contract · block separate payroll</label>}
             <div className="grid grid-cols-2 gap-2">
               <input type="number" min="1" placeholder="Amount ₹" value={advForm.amount} onChange={(e) => setAdvForm({ ...advForm, amount: e.target.value })} className={`px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} required />
               <select value={advForm.mode} onChange={(e) => setAdvForm({ ...advForm, mode: e.target.value })} className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}>
@@ -412,7 +415,7 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
                   </div>
                   <button
                     type="button"
-                    onClick={() => openSettleModal(emp)}
+                    disabled={emp.inContract} title={emp.inContract?"Included in contractor payment":""} onClick={() => openSettleModal(emp)}
                     className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
                   >
                     <Wallet className="w-3.5 h-3.5" /> Settle

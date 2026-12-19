@@ -13,7 +13,7 @@ export function createEmptyFactoryData() {
       ifsc: '',
       invoiceTerms: '1. Goods once dispatched will not be taken back.\n2. Subject to local jurisdiction.',
       gstPrefix: 'GST-',
-      nonGstPrefix: 'CH-',
+      nonGstPrefix: 'NG-',
       quotePrefix: 'QT-',
       cnPrefix: 'CN-',
       nextGstNum: 1,

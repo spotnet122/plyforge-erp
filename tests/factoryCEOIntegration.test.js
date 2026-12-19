@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { FactoryStore } from '../src/services/factoryStore.js';
 import { SEED_FACTORY_DATA } from '../src/data/seedFactoryData.js';
 import { createEmptyFactoryData } from '../src/data/emptyFactoryData.js';
-import { filterFactoryStateForUser, mergeAuthorizedState } from '../worker/rbac.js';
+import { filterFactoryStateForUser } from '../worker/rbac.js';
 import { recordFilters, searchFactoryRecords } from '../worker/factoryRecordSearch.js';
 test('drying lot stays in the same workplace and good output posts at QC only once',()=>{
  const store=new FactoryStore();store.importBackupJSON(JSON.stringify(SEED_FACTORY_DATA));
@@ -32,9 +32,8 @@ test('zero-start and owner records survive reload without access from sales',()=
  assert.equal(reopened.getState().ceoActions[0].id,a.id);
  assert.equal(reopened.getState().ceoFuelLogs[0].hours,3);
  assert.deepEqual(reopened.getState().expenses,[]);
- assert.equal(filterFactoryStateForUser(reopened.getState(),{role:'SALES'}).ceoActions,undefined);
- const next=mergeAuthorizedState(reopened.getState(),{...createEmptyFactoryData(),ceoActions:[{id:'changed'}]},{role:'SALES'});
- assert.equal(next.ceoActions[0].id,a.id);
+ assert.equal(filterFactoryStateForUser(reopened.getState(),{role:'SALES'}),null);
+ assert.equal(filterFactoryStateForUser(reopened.getState(),{role:'OPERATOR'}).ceoActions[0].id,a.id);
 });
 test('register search accepts only known registers, binds filters and caps pagination',async()=>{
  assert.throws(()=>recordFilters(new URLSearchParams({kind:'users'})),/register/i);

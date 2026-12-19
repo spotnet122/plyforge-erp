@@ -1,3 +1,4 @@
+import {Report} from '../components/Operations.jsx'
 import React, { useState } from 'react';
 import { Truck, Send } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
@@ -45,7 +46,7 @@ export default function DispatchPage({ data, theme = {}, showToast }) {
       <section className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
         <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Create Dispatch</h3>
         <select className={input + ' w-full'} value={billId} onChange={(event) => { setBillId(event.target.value); setQuantities({}); }}>
-          <option value="">Select invoice or challan</option>
+          <option value="">Select sales bill</option>
           {activeBills.map((item) => <option key={item.id} value={item.id}>{item.billNumber} · {item.partyName}</option>)}
         </select>
         {bill && <>
@@ -119,7 +120,10 @@ export default function DispatchPage({ data, theme = {}, showToast }) {
                 >
                   <Send className="w-3 h-3" /> Share delivery update
                 </button>
-                {shipment.note && <p className={t.textSoft}>Dispatch note: {shipment.note}</p>}
+                <details className="ops"><summary>Shipment slip · print / PDF</summary>
+ <Report title={'Delivery slip · '+shipment.number+' · '+shipment.status} company={data.settings} headers={['Bill','Product','Pieces']} rows={shipment.items.map(x=>[item.billNumber,item.items.find(i=>i.productId===x.productId)?.name,x.qty])} summary={[item.partyName,shipment.date,shipment.vehicleNo,shipment.transporter,shipment.lrNumber,shipment.note].filter(Boolean).join(' · ')} slip/>
+ </details>
+ {shipment.note && <p className={t.textSoft}>Dispatch note: {shipment.note}</p>}
                 {shipment.status === 'DELIVERED' && <p className="text-emerald-700 font-semibold">Delivered {shipment.deliveredOn} · Received by {shipment.receivedBy}{shipment.proofNote ? ` · Proof: ${shipment.proofNote}` : ''}</p>}
                 {shipment.status === 'CANCELLED' && <p className="text-rose-700 font-semibold">Cancelled: {shipment.cancelReason}</p>}
                 {shipment.status === 'DISPATCHED' && (

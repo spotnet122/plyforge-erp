@@ -11,7 +11,7 @@ async function request(path, options = {}) {
   } catch {
     data = null;
   }
-  if (!res.ok) {
+  if (!res.ok || !data) {
     const err = new Error(data?.error || `Request failed (${res.status})`);
     err.status = res.status;
     err.data = data;
@@ -25,7 +25,7 @@ export const apiClient = {
   authStatus: () => request('/api/auth/status'),
   me: () => request('/api/auth/me'),
   setupOwner: (payload) => request('/api/auth/setup', { method: 'POST', body: JSON.stringify(payload) }),
-  signup: (payload) => request('/api/auth/signup', { method: 'POST', body: JSON.stringify(payload) }),
+  revision: () => request('/api/factory/version'),
   login: (payload) => request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   forgotPassword: (identifier) => request('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ identifier }) }),
@@ -37,10 +37,11 @@ export const apiClient = {
   updateUser: (id, payload) => request(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   issueResetToken: (id) => request(`/api/users/${id}/reset-token`, { method: 'POST' }),
   getFactoryState: () => request('/api/factory/state'),
-  saveFactoryState: (payload) => request('/api/factory/state', { method: 'PUT', body: JSON.stringify(payload) }),
+  saveFactoryState: (payload, signal) => request('/api/factory/state', { signal, method: 'PUT', body: JSON.stringify(payload) }),
   listBackups: () => request('/api/backups'),
   createBackup: () => request('/api/backups', { method: 'POST' }),
-  restoreBackup: (backupId) => request('/api/backups/restore', { method: 'POST', body: JSON.stringify({ backupId }) }),
+  restoreBackup: (backupId, expectedVersion) =>
+    request('/api/backups/restore', { method: 'POST', body: JSON.stringify({ backupId, expectedVersion }) }),
   getAuditLogs: () => request('/api/audit-logs'),
   submitPublicInquiry: (payload) => request('/api/public/inquiries', { method: 'POST', body: JSON.stringify(payload) }),
 };

@@ -1,3 +1,5 @@
+import {Mode} from '../components/Operations.jsx'
+function purchaseTotal(form,item){ const base=Math.round((Number(form.qty||0)*Number(form.rate||item.avgCost||0)+Number(form.freight||0))*100)/100;return Math.round((base+Math.round(base*(form.documentType==='GST_INVOICE'?Number(form.gstRate??18):0))/100)*100)/100 }
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Factory,
@@ -36,14 +38,15 @@ export default function ProductionPage({ data, theme, showToast }) {
   const [poError, setPoError] = useState('');
 
   const [paySupModal, setPaySupModal] = useState(null);
+  const [paymentChannel,setChannel]=useState("Bank");
   const [paySupAmt, setPaySupAmt] = useState('');
   const [showAddSup, setShowAddSup] = useState(false);
   const [newSup, setNewSup] = useState({ name: '', phone: '', city: '', category: 'Timber Logs', payableBalance: '0' });
 
   const [showAddRaw, setShowAddRaw] = useState(false);
-  const [newRaw, setNewRaw] = useState({ name: '', category: 'Timber', unit: 'CFT', stockQty: '', minQty: '500', avgCost: '', supplier: data.suppliers?.[0]?.name || '' });
+  const [newRaw, setNewRaw] = useState({ name: '', category: 'Fanthi', unit: 'CFT', stockQty: '', minQty: '0', avgCost: '', supplier: data.suppliers?.[0]?.name || '' });
 
-  const coreOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('core') || r.category === 'Timber');
+  const coreOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('core') || r.category === 'Timber' || /fanthi|फंठी/i.test(r.category+' '+r.name));
   const faceOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('face') || r.category.toLowerCase().includes('core'));
   const glueOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('glue'));
 
@@ -174,10 +177,11 @@ export default function ProductionPage({ data, theme, showToast }) {
         rejectReason: inwardForm.rejectReason,
         unitCost: rate,
         freight,
-        paidNow: inwardForm.paidNow === '' ? addQty * rate + freight : Number(inwardForm.paidNow),
+        paidNow: inwardForm.paidNow === '' ? purchaseTotal(inwardForm,inwardModal) : Number(inwardForm.paidNow),
         vehicleNo: inwardForm.vehicleNo,
         supplierId: inwardForm.supplierId,
         purchaseDetails: {
+          gstRate:inwardForm.gstRate??18, paymentMode:inwardForm.paymentMode||'Cash',
           documentType: inwardForm.documentType || 'INTERNAL_VOUCHER',
           documentNumber: (inwardForm.documentNumber || '').trim(),
           lotReference: (inwardForm.lotReference || '').trim(),
@@ -219,7 +223,7 @@ export default function ProductionPage({ data, theme, showToast }) {
       factoryStore.addRawMaterial(newRaw);
       showToast(`Raw item "${newRaw.name}" added.`);
       setShowAddRaw(false);
-      setNewRaw({ name: '', category: 'Timber', unit: 'CFT', stockQty: '', minQty: '500', avgCost: '', supplier: data.suppliers?.[0]?.name || '' });
+      setNewRaw({ name: '', category: 'Fanthi', unit: 'CFT', stockQty: '', minQty: '0', avgCost: '', supplier: data.suppliers?.[0]?.name || '' });
     } catch (err) {
       showToast(err.message);
     }
@@ -229,7 +233,7 @@ export default function ProductionPage({ data, theme, showToast }) {
     e.preventDefault();
     if (!paySupModal || Number(paySupAmt) <= 0) return;
     try {
-      factoryStore.paySupplier({ supplierId: paySupModal.id, amount: Number(paySupAmt) });
+      factoryStore.paySupplier({ supplierId: paySupModal.id, mode:paymentChannel,amount: Number(paySupAmt) });
       showToast(`Paid ${fmtINR(paySupAmt)} to ${paySupModal.name}`);
       setPaySupModal(null);
       setPaySupAmt('');
@@ -762,11 +766,13 @@ export default function ProductionPage({ data, theme, showToast }) {
             </label>
             <div className="grid grid-cols-2 gap-2">
               <select aria-label="Purchase document type" className={`px-2 py-2 ${theme.inputBg}`} value={inwardForm.documentType || 'INTERNAL_VOUCHER'} onChange={e => setInwardForm({ ...inwardForm, documentType: e.target.value })}>
-                <option value="INTERNAL_VOUCHER">Internal purchase voucher</option><option value="GST_INVOICE">Supplier GST invoice</option>
+                <option value="INTERNAL_VOUCHER">GST · No — Non-GST bill</option><option value="GST_INVOICE">GST · Yes — Tax invoice</option>
               </select>
               {[['documentNumber','Document number'],['lotReference','Supplier lot reference'],['grade','Grade / quality'],['thickness','Thickness / specification']].map(([field, label]) => <input key={field} aria-label={label} placeholder={label} maxLength={120} required={field === 'documentNumber' && inwardForm.documentType === 'GST_INVOICE'} className={`px-2 py-2 ${theme.inputBg}`} value={inwardForm[field] || ''} onChange={e => setInwardForm({ ...inwardForm, [field]: e.target.value })} />)}
             </div>
-            <p>Records the document reference only. This receipt does not calculate GST or create a tax invoice.</p>
+{inwardForm.documentType==='GST_INVOICE'&&<label>GST % <input type="number" min="0" max="100" required step=".01" value={inwardForm.gstRate??18} className={theme.inputBg+' w-20 rounded p-2'} onChange={e=>setInwardForm({...inwardForm,gstRate:e.target.value})}/></label>}
+<label>Paid via <select className={theme.inputBg+' p-2 rounded'} value={inwardForm.paymentMode||'Cash'} onChange={e=>setInwardForm({...inwardForm,paymentMode:e.target.value})}><option>Cash</option><option>Bank</option><option>UPI</option><option>Cheque</option></select></label>
+<p className="font-bold">Total incl. freight &amp; supplier GST · {fmtINR(purchaseTotal(inwardForm,inwardModal))}</p>
             {inwardError && <p role="alert" className="rounded-lg bg-rose-100 p-2 text-[11px] font-semibold text-rose-800">{inwardError}</p>}
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -812,7 +818,7 @@ export default function ProductionPage({ data, theme, showToast }) {
               </div>
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Paid Now ₹</label>
-                <input type="number" min="0" placeholder="Full" value={inwardForm.paidNow} onChange={(e) => setInwardForm({ ...inwardForm, paidNow: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                <input type="number" min="0" step="0.01" placeholder="Blank = full" value={inwardForm.paidNow} onChange={(e) => setInwardForm({ ...inwardForm, paidNow: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`} />
               </div>
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Vehicle No.</label>
@@ -832,7 +838,7 @@ export default function ProductionPage({ data, theme, showToast }) {
           <form onSubmit={handlePaySupplier} className={`${theme.cardBg} w-full max-w-sm rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
             <h3 className={`text-sm font-black ${theme.textMain}`}>Pay Supplier — {paySupModal.name}</h3>
             <p className="font-bold text-orange-600">Current Payable: {fmtINR(paySupModal.payableBalance)}</p>
-            <input type="number" min="1" max={paySupModal.payableBalance} value={paySupAmt} onChange={(e) => setPaySupAmt(e.target.value)} className={`w-full px-3 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} required />
+<Mode className={theme.inputBg+" rounded-xl p-2"} value={paymentChannel} onChange={e=>setChannel(e.target.value)}/>            <input type="number" min="0.01" step=".01" max={paySupModal.payableBalance} value={paySupAmt} onChange={(e) => setPaySupAmt(e.target.value)} className={`w-full px-3 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} required />
             <div className="flex gap-2">
               <button type="button" onClick={() => setPaySupModal(null)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
               <button type="submit" className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-black cursor-pointer">Record Payment</button>
@@ -845,15 +851,10 @@ export default function ProductionPage({ data, theme, showToast }) {
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <form onSubmit={handleCreateRaw} className={`${theme.cardBg} w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
             <h3 className={`text-sm font-black ${theme.textMain}`}>Add Raw Material</h3>
-            <input type="text" placeholder="Material Name" value={newRaw.name} onChange={(e) => setNewRaw({ ...newRaw, name: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} required />
+            <input type="text" placeholder="Any item · Fanthi, Core, Face, etc." value={newRaw.name} onChange={(e) => setNewRaw({ ...newRaw, name: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} required />
             <div className="grid grid-cols-2 gap-2">
-              <select value={newRaw.category} onChange={(e) => setNewRaw({ ...newRaw, category: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`}>
-                <option>Timber</option>
-                <option>Core Veneer</option>
-                <option>Face Veneer</option>
-                <option>Glue / Chemical</option>
-                <option>Fuel &amp; Utility</option>
-              </select>
+<input list="raw-kinds" className={theme.inputBg+' rounded-xl px-2 min-w-0'} placeholder="Any category" value={newRaw.category} onChange={e=>setNewRaw({...newRaw,category:e.target.value})}/>
+<datalist id="raw-kinds">{['Fanthi · फंठी','Core Veneer','Face Veneer','Glue / Chemical','Timber','Fuel & Utility','Packaging','Other'].map(x=><option key={x} value={x}/>)}</datalist>
               <input type="text" placeholder="Unit (CFT, Sheets, Kg)" value={newRaw.unit} onChange={(e) => setNewRaw({ ...newRaw, unit: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`} required />
             </div>
             <div className="grid grid-cols-3 gap-2">

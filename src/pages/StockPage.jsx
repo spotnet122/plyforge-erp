@@ -1,15 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Layers, Plus, Search, Download, Minus } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
-import {
-  PLYWOOD_GRADES,
-  GRADE_MAP,
-  SHEET_SIZES,
-  THICKNESS_LIST,
-  getSizeSqFt,
-  fmtINR,
-  exportRowsToCSV,
-} from '../utils/plywoodMath';
+import { PLYWOOD_GRADES, GRADE_MAP, SHEET_SIZES, THICKNESS_LIST, getSizeSqFt, fmtINR, exportRowsToCSV } from '../utils/plywoodMath';
 
 export default function StockPage({ data, theme, showToast }) {
   const [search, setSearch] = useState('');
@@ -41,7 +33,7 @@ export default function StockPage({ data, theme, showToast }) {
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
-        p.thickness.toLowerCase().includes(q) ||
+        [p.thickness, p.doorType, p.design, p.finish, p.frame, p.filling, p.sizeId].join(' ').toLowerCase().includes(q) ||
         p.godown.toLowerCase().includes(q)
       );
     });
@@ -50,10 +42,7 @@ export default function StockPage({ data, theme, showToast }) {
   const totals = useMemo(() => {
     const sheets = filtered.reduce((a, p) => a + Number(p.sheetStock || 0), 0);
     const sqft = filtered.reduce((a, p) => a + Number(p.sheetStock || 0) * Number(p.sqftPerSheet || 32), 0);
-    const saleVal = filtered.reduce(
-      (a, p) => a + Number(p.sheetStock || 0) * Number(p.sqftPerSheet || 32) * Number(p.ratePerSqFt || 0),
-      0
-    );
+    const saleVal = filtered.reduce((a, p) => a + Number(p.sheetStock || 0) * Number(p.sqftPerSheet || 32) * Number(p.ratePerSqFt || 0), 0);
     return { sheets, sqft, saleVal };
   }, [filtered]);
 
@@ -61,7 +50,15 @@ export default function StockPage({ data, theme, showToast }) {
     e.preventDefault();
     if (!newSku.name.trim()) return;
     try {
-      factoryStore.addFinishedProduct(newSku);
+      const [h, w, ...extra] = newSku.sizeId.toLowerCase().split(/[x×]/).map(Number);
+      if (!(h > 0 && w > 0) || extra.length || !Number.isFinite(h * w)) throw Error('Enter size as height x width in feet.');
+      factoryStore.addFinishedProduct({
+        ...newSku,
+        grade: newSku.family === 'Door' ? 'DOOR' : newSku.grade,
+        doorType: newSku.family === 'Door' ? newSku.doorType : '',
+        sizeId: h + 'x' + w,
+        sqftPerSheet: Math.round(h * w * 100) / 100,
+      });
       showToast(`Added SKU "${newSku.name}" (${newSku.thickness})`);
       setShowAddModal(false);
       setNewSku({
@@ -107,16 +104,24 @@ export default function StockPage({ data, theme, showToast }) {
       factoryStore.adjustFinishedStock(product.id, delta, reason);
       setAdjustError('');
       showToast('Stock adjustment recorded.');
-    } catch (error) { setAdjustError(error.message); }
+    } catch (error) {
+      setAdjustError(error.message);
+    }
   };
 
   return (
     <div className="space-y-3.5 animate-enter">
-      {adjustError && <p role="alert" className="rounded-lg bg-rose-100 p-2 text-sm text-rose-800">{adjustError}</p>}
+      {adjustError && (
+        <p role="alert" className="rounded-lg bg-rose-100 p-2 text-sm text-rose-800">
+          {adjustError}
+        </p>
+      )}
       {/* Compact Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="p-2 rounded-xl bg-blue-100 text-blue-700 shrink-0"><Layers className="w-4 h-4" /></span>
+          <span className="p-2 rounded-xl bg-blue-100 text-blue-700 shrink-0">
+            <Layers className="w-4 h-4" />
+          </span>
           <div className="min-w-0">
             <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Godown Matrix</h2>
             <p className={`text-[11px] truncate ${theme.textMuted}`}>Sheets ↔ Sq.Ft • Grade × Thickness × Size</p>
@@ -145,7 +150,9 @@ export default function StockPage({ data, theme, showToast }) {
       <div className="grid grid-cols-3 gap-2 sm:gap-3">
         <div className={`${theme.cardBg} rounded-xl p-2.5 sm:p-3.5 border-l-4 border-l-blue-600 min-w-0`}>
           <span className={`text-[9px] sm:text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Sheets</span>
-          <div className={`text-sm sm:text-lg font-black font-mono truncate ${theme.textMain}`}>{totals.sheets.toLocaleString('en-IN')}</div>
+          <div className={`text-sm sm:text-lg font-black font-mono truncate ${theme.textMain}`}>
+            {totals.sheets.toLocaleString('en-IN')}
+          </div>
         </div>
         <div className={`${theme.cardBg} rounded-xl p-2.5 sm:p-3.5 border-l-4 border-l-cyan-500 min-w-0`}>
           <span className={`text-[9px] sm:text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Sq.Ft Area</span>
@@ -176,8 +183,10 @@ export default function StockPage({ data, theme, showToast }) {
             className={`px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 ${theme.inputBg}`}
           >
             <option value="ALL">All mm</option>
-            {THICKNESS_LIST.map((t) => (
-              <option key={t} value={t}>{t}</option>
+            {[...new Set([...THICKNESS_LIST, ...data.finishedProducts.map((p) => p.thickness)])].map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
             ))}
           </select>
           <select
@@ -186,8 +195,14 @@ export default function StockPage({ data, theme, showToast }) {
             className={`px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 ${theme.inputBg}`}
           >
             <option value="ALL">All Sizes</option>
-            {SHEET_SIZES.map((s) => (
-              <option key={s.id} value={s.id}>{s.label}</option>
+            {[
+              ...new Map(
+                [...data.finishedProducts.map((p) => ({ id: p.sizeId, label: p.sizeId })), ...SHEET_SIZES].map((s) => [s.id, s])
+              ).values(),
+            ].map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
             ))}
           </select>
         </div>
@@ -246,7 +261,7 @@ export default function StockPage({ data, theme, showToast }) {
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">
                       <span className={`inline-block text-[9px] font-extrabold px-2 py-0.5 rounded-full border ${grade.badgeBg}`}>
-                        {grade.label}
+                        {p.doorType || grade.label} {p.design} {p.finish}
                       </span>
                       <div className={`text-[11px] font-mono font-bold mt-0.5 ${theme.textSoft}`}>
                         {p.thickness} • {p.sizeId.replace('x', '×')} ({p.sqftPerSheet} sf)
@@ -273,10 +288,20 @@ export default function StockPage({ data, theme, showToast }) {
                     </td>
                     <td className="px-3 py-2.5 text-center whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
-                        <button type="button" onClick={() => handleAdjust(p, -5)} className="p-1 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200 cursor-pointer" title="Remove 5 sheets with reason">
+                        <button
+                          type="button"
+                          onClick={() => handleAdjust(p, -5)}
+                          className="p-1 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200 cursor-pointer"
+                          title="Remove 5 sheets with reason"
+                        >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
-                        <button type="button" onClick={() => handleAdjust(p, 5)} className="p-1 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 cursor-pointer" title="Add 5 sheets with reason">
+                        <button
+                          type="button"
+                          onClick={() => handleAdjust(p, 5)}
+                          className="p-1 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 cursor-pointer"
+                          title="Add 5 sheets with reason"
+                        >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -291,44 +316,177 @@ export default function StockPage({ data, theme, showToast }) {
 
       <details className={`${theme.cardBg} rounded-xl p-3 text-xs`}>
         <summary className="cursor-pointer font-bold">Stock adjustment history ({(data.stockAdjustments || []).length})</summary>
-        <div className="mt-2 max-h-64 overflow-auto"><table className="w-full min-w-[520px] text-left"><thead><tr><th>Date</th><th>Product</th><th>Change</th><th>Before → After</th><th>Reason</th></tr></thead><tbody>
-          {(data.stockAdjustments || []).map((item) => <tr key={item.id} className="border-t"><td className="py-2">{item.date}</td><td>{item.productName}</td><td>{item.delta > 0 ? '+' : ''}{item.delta}</td><td>{item.before} → {item.after}</td><td>{item.reason}</td></tr>)}
-        </tbody></table></div>
+        <div className="mt-2 max-h-64 overflow-auto">
+          <table className="w-full min-w-[520px] text-left">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Product</th>
+                <th>Change</th>
+                <th>Before → After</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data.stockAdjustments || []).map((item) => (
+                <tr key={item.id} className="border-t">
+                  <td className="py-2">{item.date}</td>
+                  <td>{item.productName}</td>
+                  <td>
+                    {item.delta > 0 ? '+' : ''}
+                    {item.delta}
+                  </td>
+                  <td>
+                    {item.before} → {item.after}
+                  </td>
+                  <td>{item.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </details>
 
       {/* Add Plywood SKU Modal */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleAddSku} className={`${theme.cardBg} w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
-            <h3 className={`text-sm font-black ${theme.textMain}`}>Add New Finished Plywood SKU</h3>
-            <input type="text" placeholder="Product Title" value={newSku.name} onChange={(e) => setNewSku({ ...newSku, name: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} required />
+          <form
+            onSubmit={handleAddSku}
+            className={`${theme.cardBg} w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}
+          >
+            <h3 className="font-black">New product · size in feet (e.g. 7x2.5)</h3>
+            <select
+              aria-label="Product family"
+              className={theme.inputBg + ' rounded-xl p-2'}
+              value={newSku.family || 'Plywood'}
+              onChange={(e) => setNewSku({ ...newSku, family: e.target.value, grade: e.target.value === 'Door' ? 'DOOR' : 'BWP-710' })}
+            >
+              <option>Plywood</option>
+              <option>Door</option>
+            </select>
+            {newSku.family === 'Door' && (
+              <div className="grid grid-cols-2 gap-2">
+                {['doorType', 'frame', 'filling', 'face', 'finish', 'design'].map((k) => (
+                  <input
+                    key={k}
+                    required={k === 'doorType'}
+                    list={k === 'doorType' ? 'door-types' : undefined}
+                    placeholder={k === 'doorType' ? 'Door type or custom' : k}
+                    className={theme.inputBg + ' rounded-xl p-2 min-w-0'}
+                    value={newSku[k] || ''}
+                    onChange={(e) => setNewSku({ ...newSku, [k]: e.target.value })}
+                  />
+                ))}
+                <datalist id="door-types">
+                  {['Flush', 'Decorative', 'Laminated', 'Panel', 'Solid Wood', 'Moulded', 'Membrane', 'Veneer', 'WPC', 'PVC', 'Glass'].map(
+                    (t) => (
+                      <option key={t}>{t}</option>
+                    )
+                  )}
+                </datalist>
+              </div>
+            )}
+            <input
+              type="text"
+              placeholder="Product Title"
+              value={newSku.name}
+              onChange={(e) => setNewSku({ ...newSku, name: e.target.value })}
+              className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
+              required
+            />
             <div className="grid grid-cols-3 gap-2">
-              <select value={newSku.grade} onChange={(e) => setNewSku({ ...newSku, grade: e.target.value })} className={`px-2 py-2 rounded-xl ${theme.inputBg}`}>
-                {PLYWOOD_GRADES.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
-              </select>
-              <select value={newSku.thickness} onChange={(e) => setNewSku({ ...newSku, thickness: e.target.value })} className={`px-2 py-2 rounded-xl ${theme.inputBg}`}>
-                {THICKNESS_LIST.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
               <select
-                value={newSku.sizeId}
-                onChange={(e) => setNewSku({ ...newSku, sizeId: e.target.value, sqftPerSheet: getSizeSqFt(e.target.value) })}
+                disabled={newSku.family === 'Door'}
+                value={newSku.grade}
+                onChange={(e) => setNewSku({ ...newSku, grade: e.target.value })}
                 className={`px-2 py-2 rounded-xl ${theme.inputBg}`}
               >
-                {SHEET_SIZES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                {PLYWOOD_GRADES.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.label}
+                  </option>
+                ))}
               </select>
+              <input
+                required
+                aria-label="Thickness"
+                list="thicknesses"
+                className={theme.inputBg + ' rounded-xl p-2 min-w-0'}
+                value={newSku.thickness}
+                onChange={(e) => setNewSku({ ...newSku, thickness: e.target.value })}
+              />
+              <datalist id="thicknesses">
+                {THICKNESS_LIST.map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </datalist>
+              <input
+                required
+                aria-label="Size in feet"
+                placeholder="7x3"
+                list="sizes"
+                className={theme.inputBg + ' rounded-xl p-2 min-w-0'}
+                value={newSku.sizeId}
+                onChange={(e) => setNewSku({ ...newSku, sizeId: e.target.value })}
+              />
+              <datalist id="sizes">
+                {SHEET_SIZES.map((v) => (
+                  <option key={v.id}>{v.id}</option>
+                ))}
+              </datalist>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <input type="number" placeholder="Opening Sheets" value={newSku.sheetStock} onChange={(e) => setNewSku({ ...newSku, sheetStock: e.target.value })} className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} required />
-              <input type="number" placeholder="Min Stock Alert" value={newSku.minStock} onChange={(e) => setNewSku({ ...newSku, minStock: e.target.value })} className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+              <input
+                type="number"
+                placeholder="Opening Sheets"
+                value={newSku.sheetStock}
+                onChange={(e) => setNewSku({ ...newSku, sheetStock: e.target.value })}
+                className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+                required
+              />
+              <input
+                type="number"
+                placeholder="Min Stock Alert"
+                value={newSku.minStock}
+                onChange={(e) => setNewSku({ ...newSku, minStock: e.target.value })}
+                className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+              />
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <input type="number" placeholder="Rate / Sq.Ft ₹" value={newSku.ratePerSqFt} onChange={(e) => setNewSku({ ...newSku, ratePerSqFt: e.target.value })} className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} required />
-              <input type="number" placeholder="Cost / Sq.Ft ₹" value={newSku.prodCostPerSqFt} onChange={(e) => setNewSku({ ...newSku, prodCostPerSqFt: e.target.value })} className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+              <input
+                type="number"
+                placeholder="Rate / Sq.Ft ₹"
+                value={newSku.ratePerSqFt}
+                onChange={(e) => setNewSku({ ...newSku, ratePerSqFt: e.target.value })}
+                className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+                required
+              />
+              <input
+                type="number"
+                placeholder="Cost / Sq.Ft ₹"
+                value={newSku.prodCostPerSqFt}
+                onChange={(e) => setNewSku({ ...newSku, prodCostPerSqFt: e.target.value })}
+                className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+              />
             </div>
-            <input type="text" placeholder="Godown Location" value={newSku.godown} onChange={(e) => setNewSku({ ...newSku, godown: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} />
+            <input
+              type="text"
+              placeholder="Godown Location"
+              value={newSku.godown}
+              onChange={(e) => setNewSku({ ...newSku, godown: e.target.value })}
+              className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
+            />
             <div className="flex gap-2">
-              <button type="button" onClick={() => setShowAddModal(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
-              <button type="submit" className="flex-1 py-2 rounded-xl bg-blue-600 text-white font-black cursor-pointer">Save SKU</button>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-blue-600 text-white font-black cursor-pointer">
+                Save SKU
+              </button>
             </div>
           </form>
         </div>

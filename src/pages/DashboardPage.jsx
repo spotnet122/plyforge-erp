@@ -18,17 +18,18 @@ import { fmtINR, todayISO } from '../utils/plywoodMath';
 export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNavigate, onStartBill }) {
   const today = todayISO();
   const isMunim = activeRole === 'MUNIM';
-  const showCommercial = ['OWNER', 'ACCOUNTS', 'SALES'].includes(activeRole);
+  const showCommercial = ['OWNER','OPERATOR'].includes(activeRole);
 
   const stats = useMemo(() => {
     const validBills = data.bills.filter((b) => b.status !== 'VOID');
     const gstBills = validBills.filter((b) => b.billType === 'GST');
     const nonGstBills = validBills.filter((b) => b.billType === 'NON_GST');
 
-    const gstSales = gstBills.reduce((a, b) => a + Number(b.grandTotal || 0), 0);
-    const nonGstSales = nonGstBills.reduce((a, b) => a + Number(b.grandTotal || 0), 0);
+    const gross=(list,key)=>list.reduce((a,b)=>a+Number(b[key]||0)-data.creditNotes.filter(c=>c.origBillNumber===b.billNumber).reduce((n,c)=>n+Number(c[key]||0),0),0)
+    const gstSales = gross(gstBills,'grandTotal');
+    const nonGstSales = gross(nonGstBills,'grandTotal');
     const totalSales = gstSales + nonGstSales;
-    const totalGstCollected = gstBills.reduce((a, b) => a + Number(b.totalTaxAmt || 0), 0);
+    const totalGstCollected = gross(gstBills,'totalTaxAmt');
 
     const totalSheets = data.finishedProducts.reduce((a, p) => a + Number(p.sheetStock || 0), 0);
     const totalSqFt = data.finishedProducts.reduce((a, p) => a + Number(p.sheetStock || 0) * Number(p.sqftPerSheet || 32), 0);
@@ -39,10 +40,11 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
 
     const totalReceivable = data.parties.reduce((a, p) => a + Number(p.balance || 0), 0);
     const totalSupplierPayable = (data.suppliers || []).reduce((a, s) => a + Number(s.payableBalance || 0), 0);
-    const pressedToday = data.productionBatches
+    const outside=data.contractJobs.filter(j=>['APPROVED','SETTLED'].includes(j.status)).map(j=>({date:j.approvedOn,aGradeSheets:j.outputs.reduce((n,o)=>n+o.goodQty,0),bGradeSheets:0}))
+    const pressedToday = [...data.productionBatches,...outside]
       .filter((b) => b.date === today)
       .reduce((a, b) => a + Number(b.aGradeSheets || 0) + Number(b.bGradeSheets || 0), 0);
-    const totalPressed = data.productionBatches.reduce((a, b) => a + Number(b.aGradeSheets || 0) + Number(b.bGradeSheets || 0), 0);
+    const totalPressed = [...data.productionBatches,...outside].reduce((a, b) => a + Number(b.aGradeSheets || 0) + Number(b.bGradeSheets || 0), 0);
 
     const activeEmps = data.employees.filter((e) => e.active !== false);
     const presentToday = activeEmps.filter((e) => {
@@ -113,11 +115,11 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
                   onClick={() => onStartBill('NON_GST')}
                   className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow whitespace-nowrap cursor-pointer"
                 >
-                  <FilePlus2 className="w-3.5 h-3.5 shrink-0" /> + Challan
+                  <FilePlus2 className="w-3.5 h-3.5 shrink-0" /> + Non-GST
                 </button>
               </>
             )}
-            {['OWNER', 'PRODUCTION', 'MUNIM', 'PURCHASE', 'STORE'].includes(activeRole) && (
+            {['OWNER','OPERATOR'].includes(activeRole) && (
               <button
                 type="button"
                 onClick={() => onNavigate('production')}
@@ -126,7 +128,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
                 <Factory className="w-3.5 h-3.5 shrink-0" /> Press Log
               </button>
             )}
-            {['OWNER', 'HR', 'PRODUCTION', 'MUNIM', 'ACCOUNTS'].includes(activeRole) && (
+            {['OWNER','OPERATOR'].includes(activeRole) && (
               <button
                 type="button"
                 onClick={() => onNavigate('workforce')}
@@ -147,7 +149,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
             className={`${theme.cardBg} rounded-2xl p-3.5 border-t-4 border-t-indigo-600 cursor-pointer hover:shadow-md transition min-w-0`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Total Billing</span>
+              <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Net billing</span>
               <span className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
                 <Receipt className="w-4 h-4" />
               </span>
@@ -155,7 +157,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
             <div className={`text-lg sm:text-xl font-black font-mono mt-1.5 truncate ${theme.textMain}`}>{fmtINR(stats.totalSales)}</div>
             <div className="flex items-center gap-1.5 mt-1.5 text-[10px] font-bold overflow-hidden">
               <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 whitespace-nowrap">GST {stats.gstCount}</span>
-              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 whitespace-nowrap">Challan {stats.nonGstCount}</span>
+              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 whitespace-nowrap">Non-GST {stats.nonGstCount}</span>
             </div>
           </div>
         ) : (
@@ -164,13 +166,13 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
             className={`${theme.cardBg} rounded-2xl p-3.5 border-t-4 border-t-indigo-600 cursor-pointer hover:shadow-md transition min-w-0`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Dispatched Bills</span>
+              <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Active bills</span>
               <span className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
                 <Truck className="w-4 h-4" />
               </span>
             </div>
             <div className={`text-lg sm:text-xl font-black font-mono mt-1.5 truncate ${theme.textMain}`}>{stats.gstCount + stats.nonGstCount} Loads</div>
-            <div className={`text-[10px] mt-1.5 font-semibold truncate ${theme.textSoft}`}>GST: {stats.gstCount} • Challan: {stats.nonGstCount}</div>
+            <div className={`text-[10px] mt-1.5 font-semibold truncate ${theme.textSoft}`}>GST: {stats.gstCount} • Non-GST: {stats.nonGstCount}</div>
           </div>
         )}
 
@@ -179,7 +181,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
           className={`${theme.cardBg} rounded-2xl p-3.5 border-t-4 border-t-blue-600 cursor-pointer hover:shadow-md transition min-w-0`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Ready Plywood</span>
+            <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Ready stock</span>
             <span className="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
               <Layers className="w-4 h-4" />
             </span>
@@ -236,7 +238,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
                 <TrendingUp className="w-4 h-4 text-orange-500 shrink-0" />
                 GST vs Non-GST &amp; Payables Summary
               </h3>
-              {['OWNER', 'ACCOUNTS'].includes(activeRole) && (
+              {['OWNER','OPERATOR'].includes(activeRole) && (
                 <button
                   type="button"
                   onClick={() => onNavigate('accounts')}
@@ -327,7 +329,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
           <div className="px-4 py-2.5 border-b border-stone-200/70 flex items-center justify-between">
-            <h4 className={`font-extrabold text-xs uppercase tracking-wider ${theme.textMain}`}>Recent Dispatches</h4>
+            <h4 className={`font-extrabold text-xs uppercase tracking-wider ${theme.textMain}`}>Recent bills</h4>
             {showCommercial && <button type="button" onClick={() => onNavigate('billing')} className="text-[11px] font-bold text-indigo-600 cursor-pointer">View All</button>}
           </div>
           <div className={`divide-y ${theme.divideCls}`}>

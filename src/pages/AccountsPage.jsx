@@ -17,6 +17,12 @@ import { apiClient } from '../services/apiClient';
 import { ERP_THEMES, THEME_ORDER } from '../utils/themes';
 import { exportRowsToCSV, fmtINR, todayISO } from '../utils/plywoodMath';
 
+function gstRegister(data){
+ const bills=data.bills.filter(b=>b.status!=='VOID'&&b.billType==='GST')
+ const byNumber=new Map(bills.map(b=>[b.billNumber,b]))
+ const notes=data.creditNotes.filter(c=>byNumber.has(c.origBillNumber)).map(c=>({...c,partyGstin:byNumber.get(c.origBillNumber).partyGstin,subTaxable:-c.subTaxable,cgst:-c.cgst,sgst:-c.sgst,igst:-c.igst,grandTotal:-c.grandTotal}))
+ return [...bills.map(b=>({...b,subTaxable:b.taxBase??b.subTaxable})),...notes]
+}
 export default function AccountsPage({ data, theme, activeRole = 'OWNER', showToast }) {
   const [subTab, setSubTab] = useState('accounts'); // 'accounts' | 'ca' | 'themes'
   const fileRef = useRef(null);
@@ -53,18 +59,18 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
 
   const pnl = useMemo(() => {
     const valid = data.bills.filter((b) => b.status !== 'VOID');
-    const revenue = valid.reduce((a, b) => a + Number(b.subTaxable || 0), 0);
-    const gstOut = valid.filter((b) => b.billType === 'GST').reduce((a, b) => a + Number(b.totalTaxAmt || 0), 0);
+    const revenue = valid.reduce((a,b)=>a+Number(b.taxBase??b.subTaxable??0)-data.creditNotes.filter(c=>c.origBillNumber===b.billNumber).reduce((n,c)=>n+Number(c.subTaxable),0),0);
+    const gstOut = gstRegister(data).reduce((a,b)=>a+Number(b.cgst||0)+Number(b.sgst||0)+Number(b.igst||0),0);
     const expTotal = data.expenses.filter((item) => item.status !== 'VOID').reduce((a, e) => a + Number(e.amount || 0), 0);
     const payrollPaid = data.salaryPayouts.reduce((a, p) => a + Number(p.netPaid || 0), 0);
     return { revenue, gstOut, expTotal, payrollPaid };
   }, [data]);
 
-  // CA Pack: GSTR-1 B2B vs B2C Summary + Sheet-Wise Stock Register (Opening + Produced - Dispatched = Closing)
+  // CA Pack: GSTR-1 B2B vs B2C Summary + Sheet-Wise Stock Register (Opening + Produced - Billed / out = Closing)
   const caReports = useMemo(() => {
-    const gstBills = data.bills.filter((b) => b.status !== 'VOID' && b.billType === 'GST');
-    const b2b = gstBills.filter((b) => Boolean(b.partyGstin && b.partyGstin.trim().length >= 10));
-    const b2c = gstBills.filter((b) => !(b.partyGstin && b.partyGstin.trim().length >= 10));
+    const gstBills = gstRegister(data);
+    const b2b = gstBills.filter((b) => Boolean(b.partyGstin && b.partyGstin.trim().length === 15));
+    const b2c = gstBills.filter((b) => !(b.partyGstin && b.partyGstin.trim().length === 15));
 
     const sumTax = (arr) => ({
       count: arr.length,
@@ -80,7 +86,12 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
       prodMap[pb.productId] = (prodMap[pb.productId] || 0) + Number(pb.aGradeSheets || 0);
     });
 
+    const add=(id,n)=>{if(id)prodMap[id]=(prodMap[id]||0)+Number(n||0)}
+    data.productionBatches.forEach(b=>add(b.bGradeProductId,b.bGradeSheets))
+    data.contractJobs.filter(j=>['SETTLED','APPROVED'].includes(j.status)).forEach(j=>j.outputs.forEach(o=>add(o.productId,o.goodQty)))
+    data.qualityDispositions.forEach(q=>add(q.productId,q.recoveredQty))
     const dispMap = {};
+    for(const c of data.challans||[])if(c.status==='OUT')dispMap[c.productId]=(dispMap[c.productId]||0)+c.qty
     data.bills
       .filter((b) => b.status !== 'VOID')
       .forEach((b) => {
@@ -91,6 +102,7 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
 
     const retMap = {};
     (data.creditNotes || []).forEach((cn) => {
+      if(!data.bills.some(b=>b.status!=="VOID"&&b.billNumber===cn.origBillNumber))return;
       (cn.items || []).forEach((it) => {
         retMap[it.productId] = (retMap[it.productId] || 0) + Number(it.qty || 0);
       });
@@ -101,7 +113,7 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
       const dispatched = dispMap[p.id] || 0;
       const returned = retMap[p.id] || 0;
       const closing = Number(p.sheetStock || 0);
-      const opening = Math.max(0, closing + dispatched - produced - returned);
+      const opening = closing + dispatched - produced - returned;
       return { id: p.id, name: `${p.name} (${p.thickness})`, size: p.sizeId.replace('x', '×'), opening, produced, dispatched, returned, closing };
     });
 
@@ -272,7 +284,7 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
           <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
             <div className="flex items-center justify-between gap-2">
               <h3 className={`text-xs sm:text-sm font-black flex items-center gap-1.5 ${theme.textMain}`}>
-                <ShieldCheck className="w-4 h-4 text-indigo-600" /> GSTR-1 Output Tax Summary (HSN {data.settings.hsnCode})
+                <ShieldCheck className="w-4 h-4 text-indigo-600" /> GST sales less credit notes · review before filing (HSN {data.settings.hsnCode})
               </h3>
               <button
                 type="button"
@@ -280,9 +292,8 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
                   exportRowsToCSV(
                     'gstr1-sales-register.csv',
                     ['Invoice No', 'Date', 'Party', 'Buyer GSTIN', 'Type', 'Taxable', 'CGST', 'SGST', 'IGST', 'Invoice Value'],
-                    data.bills
-                      .filter((b) => b.status !== 'VOID' && b.billType === 'GST')
-                      .map((b) => [b.billNumber, b.date, b.partyName, b.partyGstin || 'B2C', b.partyGstin ? 'B2B' : 'B2C', b.subTaxable, b.cgst, b.sgst, b.igst, b.grandTotal])
+                    gstRegister(data)
+                      .map((b) => [b.billNumber, b.date, b.partyName, b.partyGstin || 'B2C', b.partyGstin?.trim().length===15 ? 'B2B' : 'B2C', b.subTaxable, b.cgst, b.sgst, b.igst, b.grandTotal])
                   );
                   showToast('CA GSTR-1 CSV downloaded!');
                 }}
@@ -328,14 +339,14 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
           <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
             <div className="flex items-center justify-between gap-2">
               <h3 className={`text-xs sm:text-sm font-black flex items-center gap-1.5 ${theme.textMain}`}>
-                <Layers className="w-4 h-4 text-blue-600" /> Monthly Sheet Stock Movement (Opening + Produced − Dispatched = Closing)
+                <Layers className="w-4 h-4 text-blue-600" /> Monthly Sheet Stock Movement (Opening + Produced − Billed / out = Closing)
               </h3>
               <button
                 type="button"
                 onClick={() => {
                   exportRowsToCSV(
                     'monthly-plywood-stock-register.csv',
-                    ['SKU', 'Size', 'Opening Sheets', 'Produced', 'Dispatched', 'Returns', 'Closing Sheets'],
+                    ['SKU', 'Size', 'Opening Sheets', 'Produced', 'Billed / out', 'Returns', 'Closing Sheets'],
                     caReports.stockMovement.map((r) => [r.name, r.size, r.opening, r.produced, r.dispatched, r.returned, r.closing])
                   );
                   showToast('Stock movement sheet exported!');
@@ -350,9 +361,9 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
                 <thead className={theme.tableHead}>
                   <tr>
                     <th className="px-3 py-2">Plywood SKU</th>
-                    <th className="px-3 py-2 text-right">Opening</th>
+                    <th className="px-3 py-2 text-right">Opening + adj.</th>
                     <th className="px-3 py-2 text-right text-emerald-600">+ Produced</th>
-                    <th className="px-3 py-2 text-right text-rose-600">- Dispatched</th>
+                    <th className="px-3 py-2 text-right text-rose-600">- Billed / out</th>
                     <th className="px-3 py-2 text-right text-cyan-600">+ Returns</th>
                     <th className="px-3 py-2 text-right">Closing</th>
                   </tr>
@@ -415,9 +426,9 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
                 <button type="button" onClick={handleExportJSON} className="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-bold flex items-center gap-1 cursor-pointer">
                   <Download className="w-3.5 h-3.5" /> Download Backup
                 </button>
-                <button type="button" onClick={() => fileRef.current?.click()} className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center gap-1 cursor-pointer">
+                {activeRole==='OWNER'&&<button type="button" onClick={()=>fileRef.current?.click()} className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center gap-1 cursor-pointer">
                   <Upload className="w-3.5 h-3.5" /> Restore Backup
-                </button>
+                </button>}
                 <input ref={fileRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
                 {activeRole === 'OWNER' && (
                   <>
@@ -464,7 +475,7 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
                         onClick={async () => {
                           if (!window.confirm(`Restore factory state to backup v${b.version}?`)) return;
                           try {
-                            const res = await apiClient.restoreBackup(b.id);
+                            const res = await apiClient.restoreBackup(b.id,factoryStore.remoteVersion);
                             factoryStore.applyRemoteState(res.state, res.version);
                             showToast(`Restored factory to backup v${b.version}.`);
                           } catch (err) { showToast(err.message); }
@@ -500,7 +511,7 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <input type="text" placeholder="GST Prefix" value={settingsDraft.gstPrefix} onChange={(e) => setSettingsDraft({ ...settingsDraft, gstPrefix: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
-              <input type="text" placeholder="Challan Prefix" value={settingsDraft.nonGstPrefix} onChange={(e) => setSettingsDraft({ ...settingsDraft, nonGstPrefix: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
+              <input type="text" placeholder="Non-GST prefix" value={settingsDraft.nonGstPrefix} onChange={(e) => setSettingsDraft({ ...settingsDraft, nonGstPrefix: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
               <input type="text" placeholder="HSN" value={settingsDraft.hsnCode} onChange={(e) => setSettingsDraft({ ...settingsDraft, hsnCode: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
               <input type="text" placeholder="Phone" value={settingsDraft.phone} onChange={(e) => setSettingsDraft({ ...settingsDraft, phone: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
             </div>

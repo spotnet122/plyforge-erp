@@ -1,0 +1,106 @@
+import { round2 } from './plywoodMath.js';
+
+export const sum = (rows, fn) => round2((rows || []).reduce((n, r) => n + Number(fn(r) || 0), 0));
+export const credits = (state, bill) => sum(state.creditNotes, (n) => (n.origBillNumber === bill.billNumber ? n.grandTotal : 0));
+export const dueFor = (state, bill) =>
+  bill.status === 'VOID' ? 0 : Math.max(0, round2(bill.grandTotal - (bill.paidAmount || 0) - credits(state, bill)));
+export function applyReceipt(data, partyId, value, billId) {
+  const amount = Number(value);
+  const party = data.parties.find((p) => p.id === partyId);
+  if (!party || !Number.isFinite(amount) || amount <= 0 || amount !== round2(amount) || amount > round2(party.balance || 0))
+    throw Error('Payment exceeds the customer balance.');
+  const queue = data.bills
+    .filter((b) => b.partyId === partyId && (!billId || billId === b.id) && dueFor(data, b) > 0)
+    .reverse()
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  let left = amount;
+  const allocations = [];
+  const applied = new Map();
+  for (const bill of queue) {
+    if (!left) break;
+    const due = dueFor(data, bill),
+      part = Math.min(due, left);
+    left = round2(left - part);
+    allocations.push({ billId: bill.id, billNumber: bill.billNumber, amount: part });
+    applied.set(bill.id, { ...bill, paidAmount: round2(Number(bill.paidAmount || 0) + part), status: due === part ? 'PAID' : 'PARTIAL' });
+  }
+  if (billId && left) throw Error('Payment exceeds the invoice balance.');
+  return {
+    bills: data.bills.map((b) => applied.get(b.id) || b),
+    parties: data.parties.map((p) => (p === party ? { ...p, balance: round2(p.balance - amount) } : p)),
+    allocations,
+    openingApplied: left,
+  };
+}
+
+export function checkNumber(value, name, min = 0) {
+  const v = Number(value);
+  if (!Number.isFinite(v) || v < min || v !== round2(v) || v > 1e10) throw Error('Invalid ' + name + '. Use at most two decimals.');
+  return v;
+}
+export function returnLines(bill, notes, request) {
+  // Consume earlier credit quantities in invoice order, preserving each original price.
+  const prior = new Map();
+  for (const note of notes || [])
+    if (note.origBillNumber === bill.billNumber)
+      for (const item of note.items || []) prior.set(item.productId, (prior.get(item.productId) || 0) + Number(item.qty));
+  const remaining = new Map(Object.entries(request));
+  const lines = [];
+  bill.items.forEach((it, index) => {
+    const id = it.productId,
+      used = Math.min(it.qty, prior.get(id) || 0);
+    prior.set(id, (prior.get(id) || 0) - used);
+    const qty = Math.min(it.qty - used, Number(remaining.get(id) || 0));
+    if (!qty) return;
+    remaining.set(id, remaining.get(id) - qty);
+    const taxable = Number(it.taxable ?? round2(it.qty * (it.sqftPerSheet || 32) * it.ratePerSqFt * (1 - (it.discountPct || 0) / 100)));
+    lines.push({
+      ...it,
+      lineIndex: index,
+      qty,
+      totalSqFt: round2(qty * (it.sqftPerSheet || 32)),
+      taxable: round2(round2((taxable * (used + qty)) / it.qty) - round2((taxable * used) / it.qty)),
+    });
+  });
+  return lines;
+}
+
+export function returnStock(item, qty, unitCost) {
+  if (!qty) return item;
+  const stockQty = round2(Number(item.stockQty || 0) + qty);
+  return { ...item, stockQty, avgCost: round2((item.stockQty * item.avgCost + qty * Number(unitCost || 0)) / stockQty) };
+}
+export function priceJob(data, contractor, outputs, lines) {
+  const rates = [];
+  const ids = new Set();
+  const goods = new Set(outputs.map((o) => o.productId));
+  for (const l of lines) {
+    const r = data.workRates?.find((row) => row.id === l.id && row.contractorId === contractor.id);
+    if (!r || !goods.has(r.productId) || ids.has(r.productId + '|' + r.task.toLowerCase()))
+      throw Error('Choose one rate per work step for a received product.');
+    ids.add(r.productId + '|' + r.task.toLowerCase());
+    const p = data.finishedProducts.find((p) => p.id === r.productId);
+    const good = sum(outputs, (o) => (o.productId === p.id ? o.goodQty : 0));
+    const qty = ['sheet', 'door', 'piece'].includes(r.unit)
+      ? good
+      : r.unit === 'sqft'
+        ? round2(good * p.sqftPerSheet)
+        : r.unit === 'fixed'
+          ? 1
+          : checkNumber(l.quantity, 'measured units', 0.01);
+    rates.push({ ...r, qty, amount: round2(qty * r.rate) });
+  }
+  for (const id of goods)
+    if (!rates.some((r) => r.productId === id)) {
+      const qty = sum(outputs, (o) => (o.productId === id ? o.goodQty : 0));
+      rates.push({
+        productId: id,
+        unit: 'piece',
+        task: 'Standard',
+        rate: contractor.ratePerSheet,
+        qty,
+        amount: round2(qty * contractor.ratePerSheet),
+      });
+    }
+  return rates;
+}

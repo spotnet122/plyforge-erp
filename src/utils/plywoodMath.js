@@ -16,6 +16,7 @@ export const PLYWOOD_GRADES = [
   { id: 'BWR', label: 'BWR Water Resistant', badgeBg: 'bg-sky-100 text-sky-800 border-sky-300', dot: 'bg-sky-500' },
   { id: 'MR-COM', label: 'MR Commercial', badgeBg: 'bg-amber-100 text-amber-900 border-amber-300', dot: 'bg-amber-500' },
   { id: 'BLOCKBOARD', label: 'Pine Blockboard', badgeBg: 'bg-violet-100 text-violet-800 border-violet-300', dot: 'bg-violet-500' },
+  { id:'DOOR',label:'Doors',badgeBg:'bg-amber-100 text-amber-900',dot:'bg-amber-500' },
   { id: 'FLUSH-DOOR', label: 'Flush Door', badgeBg: 'bg-rose-100 text-rose-800 border-rose-300', dot: 'bg-rose-500' },
 ];
 
@@ -98,11 +99,7 @@ export function fmtINR(val) {
 }
 
 export function todayISO() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+ return new Date(Date.now()+19800000).toISOString().slice(0,10);
 }
 
 export function currentMonthISO() {
@@ -110,7 +107,10 @@ export function currentMonthISO() {
 }
 
 export function exportRowsToCSV(filename, headers, rows) {
-  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const esc = value => {
+ const v=typeof value==='string' && /^[\s]*[=+@-]/.test(value)?"'"+value:value
+ return `"${String(v ?? '').replace(/"/g, '""')}"`;
+  };
   const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);

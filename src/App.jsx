@@ -1,3 +1,6 @@
+import {connect} from './services/connect.js'
+import {dueFor} from './utils/finance.js'
+import {Briefing,Books,Challans} from './components/Operations.jsx'
 import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
@@ -39,16 +42,16 @@ const WorkforcePage = React.lazy(() => import('./pages/WorkforcePage'));
 const AccountsPage = React.lazy(() => import('./pages/AccountsPage'));
 
 const NAV_ITEMS = [
-  { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, dot: 'bg-amber-400', roles: ['OWNER', 'PURCHASE', 'STORE', 'PRODUCTION', 'QUALITY', 'SALES', 'ACCOUNTS', 'HR', 'ACCOUNTANT', 'MUNIM'] },
-  { id: 'production', label: 'Factory & Press', icon: Factory, dot: 'bg-emerald-400', roles: ['OWNER', 'PURCHASE', 'STORE', 'PRODUCTION', 'MUNIM'] },
-  { id: 'contractor', label: 'Contractor Jobs', icon: Factory, dot: 'bg-orange-400', roles: ['OWNER', 'PRODUCTION', 'QUALITY', 'ACCOUNTS', 'HR', 'CONTRACTOR', 'ACCOUNTANT', 'MUNIM'] },
-  { id: 'stock', label: 'Godown Stock', icon: Layers, dot: 'bg-blue-400', roles: ['OWNER', 'PURCHASE', 'STORE', 'PRODUCTION', 'SALES', 'ACCOUNTS', 'ACCOUNTANT', 'MUNIM'] },
-  { id: 'billing', label: 'GST / Challan', icon: Receipt, dot: 'bg-indigo-400', roles: ['OWNER', 'SALES', 'ACCOUNTS', 'ACCOUNTANT'] },
-  { id: 'dispatch', label: 'Dispatch & Delivery', icon: Truck, dot: 'bg-teal-400', roles: ['OWNER', 'STORE', 'SALES', 'ACCOUNTS', 'ACCOUNTANT', 'MUNIM'] },
-  { id: 'workforce', label: 'Payroll & Haziri', icon: Users, dot: 'bg-cyan-400', roles: ['OWNER', 'HR', 'ACCOUNTS', 'PRODUCTION', 'ACCOUNTANT', 'MUNIM'] },
-  { id: 'accounts', label: 'Accounts & Studio', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'ACCOUNTS', 'ACCOUNTANT'] },
-  { id: 'ceo', label: 'Factory CEO', icon: Sparkles, dot: 'bg-teal-400', roles: ['OWNER'] },
-  { id: 'insights', label: 'Analytics & Advisor', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER', 'ACCOUNTS', 'SALES', 'PRODUCTION', 'ACCOUNTANT'] },
+  { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, dot: 'bg-amber-400', roles: ['OWNER','OPERATOR'] },
+  { id: 'production', label: 'Purchase & Press', icon: Factory, dot: 'bg-emerald-400', roles: ['OWNER','OPERATOR'] },
+  { id: 'contractor', label: 'Contractor Jobs', icon: Factory, dot: 'bg-orange-400', roles: ['OWNER','OPERATOR'] },
+  { id: 'stock', label: 'Godown Stock', icon: Layers, dot: 'bg-blue-400', roles: ['OWNER','OPERATOR'] },
+  { id: 'billing', label: 'Sales & Billing', icon: Receipt, dot: 'bg-indigo-400', roles: ['OWNER','OPERATOR'] },
+  { id: 'dispatch', label: 'Dispatch & Challan', icon: Truck, dot: 'bg-teal-400', roles: ['OWNER','OPERATOR'] },
+  { id: 'workforce', label: 'Payroll & Haziri', icon: Users, dot: 'bg-cyan-400', roles: ['OWNER','OPERATOR'] },
+  { id: 'accounts', label: 'Accounts & Studio', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER','OPERATOR'] },
+  { id: 'ceo', label: 'Factory CEO', icon: Sparkles, dot: 'bg-teal-400', roles: ['OWNER','OPERATOR'] },
+  { id: 'insights', label: 'Analytics & Advisor', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER','OPERATOR'] },
 ];
 
 class ErpErrorBoundary extends React.Component {
@@ -78,6 +81,8 @@ class ErpErrorBoundary extends React.Component {
 }
 
 export default function App() {
+  const [sync,setSync]=useState(null)
+  const disconnect=React.useRef(null)
   const [data, setData] = useState(() => factoryStore.getState());
   const [error, setError] = useState('');
   const [authState, setAuthState] = useState({ loading: true, apiAvailable: false, initialized: false, user: null, offlineMode: false });
@@ -85,37 +90,8 @@ export default function App() {
   const loadRemoteForUser = async (user) => {
     const remote = await apiClient.getFactoryState();
     factoryStore.applyRemoteState(remote.state, remote.version);
-    let inFlight = false;
-    let pendingState = null;
-    const flushSync = async (nextState) => {
-      pendingState = nextState;
-      if (inFlight) return;
-      inFlight = true;
-      try {
-        while (pendingState) {
-          const stateToSave = pendingState;
-          pendingState = null;
-          const saved = await apiClient.saveFactoryState({
-            state: stateToSave,
-            expectedVersion: factoryStore.remoteVersion,
-          });
-          factoryStore.remoteVersion = saved.version;
-          if (!pendingState && saved.state) {
-            factoryStore.applyRemoteState(saved.state, saved.version);
-          }
-        }
-      } catch (err) {
-        pendingState = null;
-        if (err.status === 409) {
-          const latest = await apiClient.getFactoryState();
-          factoryStore.applyRemoteState(latest.state, latest.version);
-        }
-        setError(err.message);
-      } finally {
-        inFlight = false;
-      }
-    };
-    factoryStore.setRemoteSync((nextState) => flushSync(nextState));
+    disconnect.current?.();
+    disconnect.current=connect(user,setSync);
     setAuthState((prev) => ({ ...prev, loading: false, user }));
   };
 
@@ -141,7 +117,7 @@ export default function App() {
         if (!cancelled) setAuthState({ loading: false, apiAvailable: false, initialized: false, user: null, offlineMode: false });
       }
     })();
-    return () => { cancelled = true; };
+    return () => { cancelled = true;disconnect.current?.() };
   }, []);
 
   useEffect(() => {
@@ -173,7 +149,7 @@ export default function App() {
 
   if (!authState.user || authState.user.mustResetPassword) {
     return (
-      <AuthScreen
+      <> {error&&<div className="p-3 bg-amber-100 text-amber-950">{error}</div>} <AuthScreen
         initialized={authState.initialized}
         apiAvailable={authState.apiAvailable}
         mustResetUser={authState.user?.mustResetPassword ? authState.user : null}
@@ -186,7 +162,7 @@ export default function App() {
             setAuthState((prev) => ({ ...prev, loading: false, user: null }));
           }
         }}
-      />
+      /></>
     );
   }
 
@@ -243,23 +219,45 @@ export default function App() {
           {error} <button type="button" className="underline" onClick={() => setError('')}>Dismiss</button>
         </div>
       )}
-      <ErpErrorBoundary>
+      {sync&&<div className="fixed inset-0 z-[999] bg-slate-950/60 grid place-items-center p-4 print:hidden" role="alert">
+       <div className="max-w-lg max-h-[85vh] overflow-auto rounded-2xl bg-white text-slate-900 p-5 shadow-xl">
+       <b>{sync.message}</b>
+       {sync.failed&&<><p className="text-sm my-3">Local draft only. Check the latest records before entering again. Retrying uses the original receipt ID.</p>
+       <pre className="whitespace-pre-wrap break-all text-xs max-h-56 overflow-auto">{JSON.stringify(sync.pending.map(({command:c})=>c.name==='importBackupJSON'?c.name:[c.name,c.args]),null,2)}</pre>
+       <button className="p-3 font-bold text-teal-800" onClick={sync.retry}>Retry</button>
+       <button className="p-3 font-bold" onClick={sync.discard}>Export draft &amp; reload</button>
+       <button className="p-3" onClick={()=>location.reload()}>Reconnect</button></>}
+       </div></div>}
+      <div inert={sync?true:undefined} className={sync?'print:hidden':''}><ErpErrorBoundary>
         <FactoryApp
           data={data}
           authUser={authState.user}
           onLogout={async () => {
-            try { await apiClient.logout(); } catch {}
-            factoryStore.setRemoteSync(null);
+            try { await apiClient.logout(); } catch {setError('Sign out was not confirmed. Reconnect and retry.');return;}
+            disconnect.current?.();
             setAuthState((prev) => ({ ...prev, user: null }));
           }}
         />
-      </ErpErrorBoundary>
+      </ErpErrorBoundary></div>
     </>
   );
 }
 
 function FactoryApp({ data, authUser, onLogout }) {
-  const [activeNav, setActiveNav] = useState(authUser?.role === 'CONTRACTOR' ? 'contractor' : 'dashboard');
+  const [activeNav, setActiveNav] = useState('dashboard');
+  const [newer,setNewer]=useState(false)
+  useEffect(()=>{
+   let live=true
+   async function check(){
+    if(document.hidden)return
+    try{const r=await apiClient.revision()
+    if(live)setNewer(r.version>factoryStore.remoteVersion)
+    }catch(e){if(live&&e.status===401)location.reload()}
+   }
+   const id=setInterval(check,45000)
+   window.addEventListener('focus',check)
+   return ()=>{live=false;clearInterval(id);window.removeEventListener('focus',check)}
+  },[])
   const [showUserAdmin, setShowUserAdmin] = useState(false);
   const [initialBillMode, setInitialBillMode] = useState('GST');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -393,11 +391,11 @@ function FactoryApp({ data, authUser, onLogout }) {
           <div className="flex items-center gap-2 shrink-0">
             <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${theme.subtleBg}`}>
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span className="font-extrabold">{authUser.name}</span>
-              <span className="px-1.5 py-0.5 rounded bg-emerald-600/15 text-emerald-700 text-[10px] font-black">{authUser.role}</span>
-              {authUser.role === 'OWNER' && (
-                <button type="button" onClick={() => setShowUserAdmin(true)} className="ml-1 inline-flex items-center gap-1 text-indigo-700 hover:underline cursor-pointer" title="Manage Staff & Activity Log">
-                  <UserCog className="w-3.5 h-3.5" /> Staff
+              <span className="hidden sm:block max-w-32 truncate font-extrabold">{authUser.name}</span>
+              <span className="hidden sm:block px-1.5 py-0.5 rounded bg-emerald-600/15 text-emerald-700 text-[10px] font-black">{authUser.role}</span>
+              {(
+                <button type="button" onClick={() => setShowUserAdmin(true)} className="ml-1 inline-flex items-center gap-1 text-indigo-700 hover:underline cursor-pointer" title="Access and activity">
+                  <UserCog className="w-3.5 h-3.5" /> {activeRole==="OWNER"?"Access":"Log"}
                 </button>
               )}
               <button type="button" onClick={onLogout} className="ml-1 inline-flex items-center gap-1 text-rose-700 hover:underline cursor-pointer" title="Sign Out">
@@ -405,7 +403,7 @@ function FactoryApp({ data, authUser, onLogout }) {
               </button>
             </div>
 
-            <div className={`flex items-center gap-1 px-2 py-1 rounded-full border ${theme.subtleBg}`} title="Switch Theme">
+            <div className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-full border ${theme.subtleBg}`} title="Switch Theme">
               <Palette className="w-3.5 h-3.5 text-amber-600 hidden sm:block shrink-0" />
               {THEME_ORDER.map((tId) => {
                 const t = ERP_THEMES[tId];
@@ -433,8 +431,9 @@ function FactoryApp({ data, authUser, onLogout }) {
         <main className="no-print flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 w-full">
           <div className="max-w-7xl w-full mx-auto min-w-0">
           <React.Suspense fallback={<p className="p-4 text-sm text-stone-600">Loading...</p>}>
+          {newer&&<div className="mb-3 text-xs rounded-xl bg-amber-100 text-amber-950 p-3">New shared entries available. Preserve any form in progress before refreshing. <button className="font-bold underline" onClick={()=>location.reload()}>Refresh records</button></div>}
           {activeNav === 'dashboard' && (
-            <DashboardPage data={data} theme={theme} activeRole={activeRole} onNavigate={handleNavigate} onStartBill={handleStartBill} />
+            <><Briefing data={data} theme={theme} go={handleNavigate} compact/><DashboardPage data={data} theme={theme} activeRole={activeRole} onNavigate={handleNavigate} onStartBill={handleStartBill} /></>
           )}
           {activeNav === 'production' && (
             <ProductionPage data={data} theme={theme} showToast={showToast} />
@@ -449,16 +448,17 @@ function FactoryApp({ data, authUser, onLogout }) {
             <BillingPage data={data} theme={theme} initialBillType={initialBillMode} onPreviewBill={setPreviewBill} onPreviewPassbook={setPreviewPassbookParty} showToast={showToast} />
           )}
           {activeNav === 'dispatch' && (
-            <DispatchPage data={data} theme={theme} showToast={showToast} />
+            <><Challans data={data} theme={theme} showToast={showToast}/><DispatchPage data={data} theme={theme} showToast={showToast} /></>
           )}
           {activeNav === 'workforce' && (
             <WorkforcePage data={data} theme={theme} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />
           )}
           {activeNav === 'accounts' && (
-            <AccountsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
+            <><Books data={data} theme={theme} showToast={showToast}/><AccountsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} /></>
           )}
-          {activeNav === 'ceo' && activeRole === 'OWNER' && (
+          {activeNav === 'ceo' && (
             <>
+              <Briefing data={data} theme={theme} go={handleNavigate} />
               <FactoryCEOPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} onNavigate={handleNavigate} onSaveAction={(action) => factoryStore.saveCEOAction(action)} />
               <FactoryOperationsPanel data={data} theme={theme} showToast={showToast} onSave={(type, row) => factoryStore.saveCEOOperations(type, row)} />
               <FactoryRecordSearch theme={theme} connected={Boolean(authUser)} />
@@ -472,11 +472,11 @@ function FactoryApp({ data, authUser, onLogout }) {
         </main>
       </div>
 
-      <PrintBillModal bill={previewBill} settings={data.settings} onClose={() => setPreviewBill(null)} />
+      <PrintBillModal bill={previewBill ? {...previewBill,adjustedDue:dueFor(data,previewBill)}:null} settings={data.settings} onClose={() => setPreviewBill(null)} />
       <PrintPayslipModal payout={previewPayslip} settings={data.settings} employees={data.employees} onClose={() => setPreviewPayslip(null)} />
       <PrintPassbookModal party={previewPassbookParty} data={data} onClose={() => setPreviewPassbookParty(null)} />
       {showUserAdmin && (
-        <UserAdminModal
+        <UserAdminModal owner={activeRole==='OWNER'}
           contractors={data.contractors || []}
           onClose={() => setShowUserAdmin(false)}
           showToast={showToast}
