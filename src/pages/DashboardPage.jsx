@@ -1,375 +1,95 @@
-import React, { useMemo } from 'react';
-import {
-  Layers,
-  Factory,
-  Receipt,
-  Users,
-  AlertTriangle,
-  ArrowUpRight,
-  Wallet,
-  TrendingUp,
-  FilePlus2,
-  ClipboardCheck,
-  Sparkles,
-  Truck,
-} from 'lucide-react';
+import React from 'react';
+import { ArrowUpRight, ClipboardCheck, Factory, FilePlus2 } from 'lucide-react';
 import { fmtINR, todayISO } from '../utils/plywoodMath';
+
+const num = value => Number.isFinite(Number(value)) ? Number(value) : 0;
+const day = value => String(value || '').slice(0, 10);
+const has = (role, allowed) => allowed.split(' ').includes(role);
+const recent = rows => [...rows].sort((a,b) => String(b.when || '').localeCompare(String(a.when || ''))).slice(0,5);
 
 export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNavigate, onStartBill }) {
   const today = todayISO();
-  const isMunim = activeRole === 'MUNIM';
-  const showCommercial = ['OWNER', 'ACCOUNTS', 'SALES'].includes(activeRole);
+  const owner = activeRole === 'OWNER';
+  const production = has(activeRole,'OWNER PURCHASE STORE PRODUCTION MUNIM');
+  const jobs = has(activeRole,'OWNER PRODUCTION QUALITY ACCOUNTS HR ACCOUNTANT MUNIM');
+  const inventory = has(activeRole,'OWNER PURCHASE STORE PRODUCTION SALES ACCOUNTS ACCOUNTANT MUNIM');
+  const dispatch = has(activeRole,'OWNER STORE SALES ACCOUNTS ACCOUNTANT MUNIM');
+  const billing = has(activeRole,'OWNER SALES ACCOUNTS ACCOUNTANT');
+  const accounts = has(activeRole,'OWNER ACCOUNTS ACCOUNTANT');
+  const haziri = has(activeRole,'OWNER HR ACCOUNTS PRODUCTION ACCOUNTANT MUNIM');
+  const canSeeLots = has(activeRole,'OWNER PURCHASE STORE ACCOUNTS ACCOUNTANT');
+  const lots = data.purchaseBills || [], work = data.contractJobs || [];
+  const invoices = (data.bills || []).filter(b=>b.status !== 'VOID' && ['GST','NON_GST'].includes(b.billType));
+  const shipments = new Map();
+  for (const row of data.shipments || []) if (row.id) shipments.set(row.id,row);
+  for (const bill of invoices) for (const row of bill.shipments || []) if (row.id) {
+    shipments.set(row.id,{...row,partyName:bill.partyName});
+  }
+  const shipmentRows = [...shipments.values()].filter(row=>row.status !== 'CANCELLED');
+  const dispatchRows = recent(shipmentRows.map(row=>({...row,when:row.date || row.dispatchedOn})));
+  const linkedJobs = new Set(work.filter(job=>job.pressRuns?.length).map(job=>job.id));
+  const pressIds = new Set(work.flatMap(job=>(job.pressRuns || []).map(run=>run.id)).filter(Boolean));
+  const linkedRuns = work.flatMap(job=>(job.pressRuns || []).map(run=>({
+    ...run, when:run.start || run.date, owner:job.contractorName || job.number,
+    title:run.machine || 'Press', detail:[run.sizeId,run.thickness,run.cycles != null ? run.cycles+' cycles':null].filter(Boolean).join(' · '),
+  })));
+  const manualBatches = (data.productionBatches || []).filter(row=>!linkedJobs.has(row.contractJobId || row.jobId) && !pressIds.has(row.pressRunId));
+  const batchRows = manualBatches.map(row=>({...row,when:row.date,title:row.machine || row.batchNo,owner:row.productName,detail:['Manual batch',row.shift].filter(Boolean).join(' · ')}));
+  const pressRows = recent([...linkedRuns,...batchRows]);
+  const ready = lots.filter(l=>num(l.drying?.remainingQty)>0);
+  const issued = work.filter(j=>j.status==='ISSUED');
+  const qc = work.filter(j=>j.status==='RECEIVED');
+  const raw = data.rawMaterials || [], products = data.finishedProducts || [];
+  const low = inventory ? raw.filter(r=>r.minQty != null && r.minQty !== '' && num(r.stockQty)<=num(r.minQty)) : [];
+  const setup = owner && !raw.length && !products.length && !work.length;
+  const money = value=>fmtINR(num(value));
+  const card = theme.cardBg+' min-w-0 rounded-2xl border border-stone-400/20 p-4';
+  const action = 'inline-flex min-h-10 items-center gap-2 rounded-xl border border-stone-400/30 px-3 py-2 text-xs font-bold hover:border-teal-500 focus-visible:outline-2 focus-visible:outline-teal-600';
+  const open = (id,label)=> <button type="button" onClick={()=>onNavigate(id)} className={action}>{label}<ArrowUpRight size={13}/></button>;
+  const metrics = [
+    canSeeLots && ['Dry lots ready',ready.length,'Usable lots with remaining stock'],
+    jobs && ['With contractor',issued.length,'Same workplace · open issues'],
+    jobs && ['Awaiting QC',qc.length,'Received, not yet approved'],
+    (production || jobs) && ['Press runs today',linkedRuns.filter(r=>day(r.when)===today).length,'Recorded on contractor jobs'],
+    dispatch && ['In transit',shipmentRows.filter(r=>r.status==='DISPATCHED').length,'Dispatched, not confirmed delivered'],
+    dispatch && ['Delivered today',shipmentRows.filter(r=>r.status==='DELIVERED' && day(r.deliveredOn)===today).length,'Delivery proof confirmed'],
+  ].filter(Boolean);
+  const alerts = [
+    jobs && qc.length>0 && {label:qc.length+' jobs need QC approval',to:'contractor',button:'Open jobs'},
+    jobs && issued.some(j=>j.date && day(j.date)<today) && {label:'Earlier contractor issues are still open',to:'contractor',button:'Review issues'},
+    inventory && low.length>0 && {label:low.length+' raw materials at or below minimum',to:production?'production':'stock',button:'Review stock'},
+    dispatch && shipmentRows.some(r=>r.status==='DISPATCHED' && day(r.date) && day(r.date)<today) && {label:'Earlier dispatches still need delivery confirmation',to:'dispatch',button:'Open dispatch'},
+  ].filter(Boolean);
 
-  const stats = useMemo(() => {
-    const validBills = data.bills.filter((b) => b.status !== 'VOID');
-    const gstBills = validBills.filter((b) => b.billType === 'GST');
-    const nonGstBills = validBills.filter((b) => b.billType === 'NON_GST');
-
-    const gstSales = gstBills.reduce((a, b) => a + Number(b.grandTotal || 0), 0);
-    const nonGstSales = nonGstBills.reduce((a, b) => a + Number(b.grandTotal || 0), 0);
-    const totalSales = gstSales + nonGstSales;
-    const totalGstCollected = gstBills.reduce((a, b) => a + Number(b.totalTaxAmt || 0), 0);
-
-    const totalSheets = data.finishedProducts.reduce((a, p) => a + Number(p.sheetStock || 0), 0);
-    const totalSqFt = data.finishedProducts.reduce((a, p) => a + Number(p.sheetStock || 0) * Number(p.sqftPerSheet || 32), 0);
-    const stockValuation = data.finishedProducts.reduce(
-      (a, p) => a + Number(p.sheetStock || 0) * Number(p.sqftPerSheet || 32) * Number(p.prodCostPerSqFt || 0),
-      0
-    );
-
-    const totalReceivable = data.parties.reduce((a, p) => a + Number(p.balance || 0), 0);
-    const totalSupplierPayable = (data.suppliers || []).reduce((a, s) => a + Number(s.payableBalance || 0), 0);
-    const pressedToday = data.productionBatches
-      .filter((b) => b.date === today)
-      .reduce((a, b) => a + Number(b.aGradeSheets || 0) + Number(b.bGradeSheets || 0), 0);
-    const totalPressed = data.productionBatches.reduce((a, b) => a + Number(b.aGradeSheets || 0) + Number(b.bGradeSheets || 0), 0);
-
-    const activeEmps = data.employees.filter((e) => e.active !== false);
-    const presentToday = activeEmps.filter((e) => {
-      const rec = data.attendance?.[`${e.id}__${today}`];
-      return rec?.status === 'P' || rec?.status === 'HD';
-    }).length;
-    const totalAdvances = activeEmps.reduce((a, e) => a + Number(e.advanceBalance || 0), 0);
-
-    const totalExpenses = data.expenses.filter((item) => item.status !== 'VOID').reduce((a, e) => a + Number(e.amount || 0), 0);
-    const lowRaw = data.rawMaterials.filter((r) => Number(r.stockQty) <= Number(r.minQty));
-    const lowFinished = data.finishedProducts.filter((p) => Number(p.sheetStock) <= Number(p.minStock));
-
-    return {
-      totalSales,
-      gstSales,
-      nonGstSales,
-      gstCount: gstBills.length,
-      nonGstCount: nonGstBills.length,
-      totalGstCollected,
-      totalSheets,
-      totalSqFt,
-      stockValuation,
-      totalReceivable,
-      totalSupplierPayable,
-      pressedToday,
-      totalPressed,
-      activeEmpCount: activeEmps.length,
-      presentToday,
-      totalAdvances,
-      totalExpenses,
-      lowRaw,
-      lowFinished,
-    };
-  }, [data, today]);
-
-  const gstPct = stats.totalSales > 0 ? Math.round((stats.gstSales / stats.totalSales) * 100) : 50;
-
-  return (
-    <div className="space-y-4 animate-enter">
-      {/* Compact Hero Bar + Inline 1-Line Action Pills */}
-      <div className="rounded-2xl bg-gradient-to-r from-[#2c190d] via-[#5c2b12] to-[#b45309] p-4 sm:p-5 text-white shadow-lg relative overflow-hidden">
-        <div className="relative z-10 flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-nowrap">
-              <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-amber-400 text-zinc-950 px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0">
-                <Sparkles className="w-3 h-3" /> Factory Live
-              </span>
-              <span className="text-[10px] text-amber-200/90 font-semibold truncate">
-                {activeRole} Workspace
-              </span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-black tracking-tight truncate mt-1">{data.settings.factoryName}</h2>
-          </div>
-
-          {/* Crisp Non-Wrapping Action Grid */}
-          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
-            {showCommercial && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onStartBill('GST')}
-                  className="px-3 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow whitespace-nowrap cursor-pointer"
-                >
-                  <FilePlus2 className="w-3.5 h-3.5 shrink-0" /> + GST Bill
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onStartBill('NON_GST')}
-                  className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow whitespace-nowrap cursor-pointer"
-                >
-                  <FilePlus2 className="w-3.5 h-3.5 shrink-0" /> + Challan
-                </button>
-              </>
-            )}
-            {['OWNER', 'PRODUCTION', 'MUNIM', 'PURCHASE', 'STORE'].includes(activeRole) && (
-              <button
-                type="button"
-                onClick={() => onNavigate('production')}
-                className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow whitespace-nowrap cursor-pointer"
-              >
-                <Factory className="w-3.5 h-3.5 shrink-0" /> Press Log
-              </button>
-            )}
-            {['OWNER', 'HR', 'PRODUCTION', 'MUNIM', 'ACCOUNTS'].includes(activeRole) && (
-              <button
-                type="button"
-                onClick={() => onNavigate('workforce')}
-                className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <ClipboardCheck className="w-3.5 h-3.5 shrink-0" /> Mark Haziri
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Tight 4-Card KPI Grid */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-        {showCommercial ? (
-          <div
-            onClick={() => onNavigate('billing')}
-            className={`${theme.cardBg} rounded-2xl p-3.5 border-t-4 border-t-indigo-600 cursor-pointer hover:shadow-md transition min-w-0`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Total Billing</span>
-              <span className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
-                <Receipt className="w-4 h-4" />
-              </span>
-            </div>
-            <div className={`text-lg sm:text-xl font-black font-mono mt-1.5 truncate ${theme.textMain}`}>{fmtINR(stats.totalSales)}</div>
-            <div className="flex items-center gap-1.5 mt-1.5 text-[10px] font-bold overflow-hidden">
-              <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 whitespace-nowrap">GST {stats.gstCount}</span>
-              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 whitespace-nowrap">Challan {stats.nonGstCount}</span>
-            </div>
-          </div>
-        ) : (
-          <div
-            onClick={() => onNavigate('stock')}
-            className={`${theme.cardBg} rounded-2xl p-3.5 border-t-4 border-t-indigo-600 cursor-pointer hover:shadow-md transition min-w-0`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Dispatched Bills</span>
-              <span className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
-                <Truck className="w-4 h-4" />
-              </span>
-            </div>
-            <div className={`text-lg sm:text-xl font-black font-mono mt-1.5 truncate ${theme.textMain}`}>{stats.gstCount + stats.nonGstCount} Loads</div>
-            <div className={`text-[10px] mt-1.5 font-semibold truncate ${theme.textSoft}`}>GST: {stats.gstCount} • Challan: {stats.nonGstCount}</div>
-          </div>
-        )}
-
-        <div
-          onClick={() => onNavigate('stock')}
-          className={`${theme.cardBg} rounded-2xl p-3.5 border-t-4 border-t-blue-600 cursor-pointer hover:shadow-md transition min-w-0`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Ready Plywood</span>
-            <span className="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
-              <Layers className="w-4 h-4" />
-            </span>
-          </div>
-          <div className={`text-lg sm:text-xl font-black font-mono mt-1.5 truncate ${theme.textMain}`}>{stats.totalSheets.toLocaleString('en-IN')} Sh</div>
-          <div className={`text-[10px] mt-1.5 font-semibold truncate ${theme.textSoft}`}>
-            <strong className="font-mono">{stats.totalSqFt.toLocaleString('en-IN')}</strong> Sq.Ft {showCommercial && `• ${fmtINR(stats.stockValuation)}`}
-          </div>
-        </div>
-
-        <div
-          onClick={() => onNavigate('production')}
-          className={`${theme.cardBg} rounded-2xl p-3.5 border-t-4 border-t-emerald-600 cursor-pointer hover:shadow-md transition min-w-0`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Press Output</span>
-            <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-              <Factory className="w-4 h-4" />
-            </span>
-          </div>
-          <div className={`text-lg sm:text-xl font-black font-mono mt-1.5 truncate ${theme.textMain}`}>
-            +{stats.pressedToday} <span className={`text-xs font-bold ${theme.textMuted}`}>/ {stats.totalPressed}</span>
-          </div>
-          <div className="text-[10px] mt-1.5 font-semibold text-emerald-600 truncate">
-            {data.productionBatches.length} Batches • {data.rawMaterials.length} Raw Items
-          </div>
-        </div>
-
-        <div
-          onClick={() => onNavigate('workforce')}
-          className={`${theme.cardBg} rounded-2xl p-3.5 border-t-4 border-t-rose-500 cursor-pointer hover:shadow-md transition min-w-0`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Haziri &amp; Kharchi</span>
-            <span className="w-7 h-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
-              <Users className="w-4 h-4" />
-            </span>
-          </div>
-          <div className={`text-lg sm:text-xl font-black font-mono mt-1.5 truncate ${theme.textMain}`}>
-            {stats.presentToday}/{stats.activeEmpCount} <span className={`text-xs font-bold ${theme.textMuted}`}>In</span>
-          </div>
-          <div className={`text-[10px] mt-1.5 font-semibold truncate ${theme.textSoft}`}>
-            Adv: <strong className="text-rose-600 font-mono">{fmtINR(stats.totalAdvances)}</strong>
-          </div>
-        </div>
-      </div>
-
-      {/* Dual Split & Alerts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {showCommercial && (
-          <div className={`lg:col-span-7 ${theme.cardBg} rounded-2xl p-4 space-y-3`}>
-            <div className="flex items-center justify-between gap-2">
-              <h3 className={`font-extrabold text-xs sm:text-sm flex items-center gap-1.5 ${theme.textMain}`}>
-                <TrendingUp className="w-4 h-4 text-orange-500 shrink-0" />
-                GST vs Non-GST &amp; Payables Summary
-              </h3>
-              {['OWNER', 'ACCOUNTS'].includes(activeRole) && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('accounts')}
-                  className="text-[11px] font-bold text-orange-600 hover:underline flex items-center gap-0.5 whitespace-nowrap cursor-pointer"
-                >
-                  Reports <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-[11px] font-bold gap-2">
-                <span className="text-indigo-600 truncate">GST ({gstPct}%): {fmtINR(stats.gstSales)}</span>
-                <span className="text-amber-600 truncate text-right">Non-GST ({100 - gstPct}%): {fmtINR(stats.nonGstSales)}</span>
-              </div>
-              <div className="h-3 w-full rounded-full overflow-hidden flex bg-amber-100">
-                <div className="bg-gradient-to-r from-indigo-600 to-violet-500 h-full" style={{ width: `${gstPct}%` }} />
-                <div className="bg-gradient-to-r from-amber-400 to-orange-500 h-full" style={{ width: `${100 - gstPct}%` }} />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <div className={`${theme.subtleBg} rounded-xl p-2.5 min-w-0`}>
-                <span className={`text-[9px] font-bold uppercase block truncate ${theme.textMuted}`}>GST Tax Output</span>
-                <div className="text-xs sm:text-sm font-black font-mono text-indigo-600 truncate mt-0.5">{fmtINR(stats.totalGstCollected)}</div>
-              </div>
-              <div className={`${theme.subtleBg} rounded-xl p-2.5 min-w-0`}>
-                <span className={`text-[9px] font-bold uppercase block truncate ${theme.textMuted}`}>Dealer Udhaar</span>
-                <div className="text-xs sm:text-sm font-black font-mono text-rose-600 truncate mt-0.5">{fmtINR(stats.totalReceivable)}</div>
-              </div>
-              <div className={`${theme.subtleBg} rounded-xl p-2.5 min-w-0`}>
-                <span className={`text-[9px] font-bold uppercase block truncate ${theme.textMuted}`}>Supplier Due</span>
-                <div className="text-xs sm:text-sm font-black font-mono text-orange-600 truncate mt-0.5">{fmtINR(stats.totalSupplierPayable)}</div>
-              </div>
-              <div className={`${theme.subtleBg} rounded-xl p-2.5 min-w-0`}>
-                <span className={`text-[9px] font-bold uppercase block truncate ${theme.textMuted}`}>Expenses</span>
-                <div className="text-xs sm:text-sm font-black font-mono text-amber-600 truncate mt-0.5">{fmtINR(stats.totalExpenses)}</div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div className={`${!showCommercial ? 'lg:col-span-12' : 'lg:col-span-5'} ${theme.cardBg} rounded-2xl p-4 space-y-2.5`}>
-          <div className="flex items-center justify-between gap-2">
-            <h3 className={`font-extrabold text-xs sm:text-sm flex items-center gap-1.5 ${theme.textMain}`}>
-              <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
-              Reorder Alerts
-            </h3>
-            {showCommercial && (
-              <button
-                type="button"
-                onClick={() => onNavigate('billing')}
-                className="text-[11px] font-bold text-blue-600 hover:underline flex items-center gap-1 whitespace-nowrap cursor-pointer"
-              >
-                <Wallet className="w-3 h-3" /> Party Khata
-              </button>
-            )}
-          </div>
-
-          {stats.lowRaw.length === 0 && stats.lowFinished.length === 0 ? (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
-              All Raw Materials &amp; Finished Plywood SKUs are above minimum stock levels.
-            </div>
-          ) : (
-            <div className="space-y-1.5 max-h-36 overflow-y-auto">
-              {stats.lowFinished.map((p) => (
-                <div key={p.id} className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-rose-950 truncate">{p.name} ({p.thickness})</span>
-                  <span className="font-mono font-black text-rose-700 bg-white px-2 py-0.5 rounded border border-rose-200 shrink-0 whitespace-nowrap">
-                    {p.sheetStock} Sh
-                  </span>
-                </div>
-              ))}
-              {stats.lowRaw.map((r) => (
-                <div key={r.id} className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-amber-950 truncate">{r.name}</span>
-                  <span className="font-mono font-black text-amber-800 bg-white px-2 py-0.5 rounded border border-amber-200 shrink-0 whitespace-nowrap">
-                    {r.stockQty} {r.unit}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Bottom Compact Lists */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
-          <div className="px-4 py-2.5 border-b border-stone-200/70 flex items-center justify-between">
-            <h4 className={`font-extrabold text-xs uppercase tracking-wider ${theme.textMain}`}>Recent Dispatches</h4>
-            {showCommercial && <button type="button" onClick={() => onNavigate('billing')} className="text-[11px] font-bold text-indigo-600 cursor-pointer">View All</button>}
-          </div>
-          <div className={`divide-y ${theme.divideCls}`}>
-            {data.bills.slice(0, 4).map((b) => (
-              <div key={b.id} className={`px-4 py-2 flex items-center justify-between gap-2 text-xs ${theme.tableRowHover}`}>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-black shrink-0 ${b.billType === 'GST' ? 'bg-indigo-100 text-indigo-800' : 'bg-amber-100 text-amber-900'}`}>
-                      {b.billType === 'GST' ? 'GST' : 'CH'}
-                    </span>
-                    <span className={`font-mono font-bold shrink-0 ${theme.textMain}`}>{b.billNumber}</span>
-                    <span className={`truncate font-semibold ${theme.textSoft}`}>{b.partyName}</span>
-                  </div>
-                </div>
-                <div className="text-right shrink-0 whitespace-nowrap">
-                  <span className={`font-mono font-black ${theme.textMain}`}>{!showCommercial ? `${(b.items || []).reduce((s, it) => s + Number(it.qty || 0), 0)} Sh` : fmtINR(b.grandTotal)}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
-          <div className="px-4 py-2.5 border-b border-stone-200/70 flex items-center justify-between">
-            <h4 className={`font-extrabold text-xs uppercase tracking-wider ${theme.textMain}`}>Recent Press Runs</h4>
-            <button type="button" onClick={() => onNavigate('production')} className="text-[11px] font-bold text-emerald-600 cursor-pointer">Production</button>
-          </div>
-          <div className={`divide-y ${theme.divideCls}`}>
-            {data.productionBatches.slice(0, 4).map((pb) => (
-              <div key={pb.id} className={`px-4 py-2 flex items-center justify-between gap-2 text-xs ${theme.tableRowHover}`}>
-                <div className="min-w-0 flex-1">
-                  <div className={`font-bold truncate ${theme.textMain}`}>{pb.productName}</div>
-                  <div className={`text-[10px] truncate ${theme.textMuted}`}>{pb.batchNo} • {pb.shift}</div>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-mono font-black text-[10px] shrink-0 whitespace-nowrap">
-                  +{pb.aGradeSheets} A {pb.bGradeSheets > 0 ? `/ ${pb.bGradeSheets} B` : ''}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+  return <div className={'space-y-4 '+theme.textMain}>
+    <section className={card} aria-label="Factory today">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><p className={'text-xs font-semibold '+theme.textMuted}>{today}</p><h2 className="text-xl font-black">Factory today</h2></div>{owner&&open('ceo','Plan vs actual in Factory CEO')}</div>
+      {setup ? <p className={'text-sm '+theme.textSoft}>Start by adding suppliers and materials, finished SKUs and onsite contractors. Your first receipt will start the lot trail.</p> :
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">{metrics.map(([label,value,detail])=><div key={label} className={'min-w-0 rounded-xl p-3 '+theme.subtleBg}><p className={'text-xs font-semibold '+theme.textMuted}>{label}</p><strong className="text-2xl tabular-nums">{value}</strong><p className={'text-[11px] '+theme.textSoft}>{detail}</p></div>)}</div>}
+    </section>
+    {(billing || production || haziri) && <nav aria-label="Quick actions" className="flex flex-wrap gap-2">
+      {billing&&<><button type="button" className={action} onClick={()=>onStartBill('GST')}><FilePlus2 size={15}/>GST Bill</button><button type="button" className={action} onClick={()=>onStartBill('NON_GST')}><FilePlus2 size={15}/>Challan</button></>}
+      {production&&<button type="button" className={action} onClick={()=>onNavigate('production')}><Factory size={15}/>Press Log</button>}
+      {haziri&&<button type="button" className={action} onClick={()=>onNavigate('workforce')}><ClipboardCheck size={15}/>Mark Haziri</button>}
+    </nav>}
+    <section className={card}>
+      <h3 className="font-black">Needs attention</h3>
+      {!alerts.length ? <p className={'mt-2 text-sm '+theme.textSoft}>{setup?'No operational records yet.':'No alerts from the records visible to this role.'}</p> :
+        <ul className="mt-2 divide-y divide-stone-300/30">{alerts.map(a=><li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" key={a.label}><span>{a.label}</span>{open(a.to,a.button)}</li>)}</ul>}
+    </section>
+    {billing && <section className={card}>
+      <div className="mb-2 flex items-center justify-between gap-2"><h3 className="font-black">Money at a glance</h3>{accounts&&open('accounts','Accounts')}</div>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 text-sm">
+        <div><dt className={theme.textMuted}>Invoiced today</dt><dd className="font-bold">{money(invoices.filter(b=>day(b.date)===today).reduce((s,b)=>s+num(b.grandTotal),0))}</dd></div>
+        <div><dt className={theme.textMuted}>Customer ledger due</dt><dd className="font-bold">{money((data.parties || []).reduce((s,p)=>s+num(p.balance),0))}</dd></div>
+        {accounts&&<div><dt className={theme.textMuted}>Supplier ledger due</dt><dd className="font-bold">{money((data.suppliers || []).reduce((s,p)=>s+num(p.payableBalance),0))}</dd></div>}
+      </dl><p className={'mt-2 text-xs '+theme.textSoft}>Invoice totals are not cash received. Verify balances in the ledger.</p>
+    </section>}
+    <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+      {dispatch&&<section className={card}><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-black">Recent dispatches</h3>{open('dispatch','Dispatch register')}</div>
+      {!dispatchRows.length?<p className={'mt-3 text-sm '+theme.textSoft}>No recorded shipments yet.</p>:<ul className="mt-2 divide-y divide-stone-300/30">{dispatchRows.map(r=><li className="flex items-start justify-between gap-2 py-2 text-sm" key={r.id}><div className="min-w-0"><p className="break-words font-semibold">{r.number || 'Shipment'}{r.partyName?' · '+r.partyName:''}</p><p className={'text-xs '+theme.textMuted}>{[day(r.when),r.vehicleNo].filter(Boolean).join(' · ')}</p></div><span className="shrink-0 text-xs">{r.status}</span></li>)}</ul>}</section>}
+      {(production || jobs)&&<section className={card}><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-black">Recent press activity</h3>{jobs ? open('contractor','Contractor jobs') : open('production','Press register')}</div>
+      {!pressRows.length?<p className={'mt-3 text-sm '+theme.textSoft}>No recorded press activity yet.</p>:<ul className="mt-2 divide-y divide-stone-300/30">{pressRows.map(r=><li className="py-2 text-sm" key={r.id || r.batchNo}><strong className="break-words">{r.title}{r.owner?' · '+r.owner:''}</strong><p className={'text-xs '+theme.textMuted}>{[day(r.when),r.detail].filter(Boolean).join(' · ')}</p></li>)}</ul>}</section>}
     </div>
-  );
+  </div>;
 }
