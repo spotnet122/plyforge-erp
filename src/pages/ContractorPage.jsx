@@ -96,7 +96,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
 
         <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
           <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Same-site material handover</h3>
-          {canInspectJob && <form className="grid gap-2 sm:grid-cols-2" onSubmit={(e) => {
+          {activeRole === 'OWNER' && <form className="grid gap-2 sm:grid-cols-2" onSubmit={(e) => {
             e.preventDefault();
             run(() => {
               factoryStore.recordLotDrying(drying);
@@ -123,10 +123,10 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
               <option value="">Select raw material</option>
               {data.rawMaterials.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.stockQty} {item.unit}</option>)}
             </select>
-            <select aria-label="Drying lot" className={field} value={issue.lotId || ''} onChange={(e) => setIssue({ ...issue, lotId: e.target.value })}>
+            {activeRole === 'OWNER' && <select aria-label="Drying lot" className={field} value={issue.lotId || ''} onChange={(e) => setIssue({ ...issue, lotId: e.target.value })}>
               <option value="">Unallocated stock (legacy)</option>
               {receipts.filter((lot) => lot.rawId === issue.rawId && lot.drying?.remainingQty > 0).map((lot) => <option key={lot.id} value={lot.id}>{lotLabel(lot)} · {lot.drying.remainingQty} {lot.unit} dry</option>)}
-            </select>
+            </select>}
             <input className={field} type="number" min="0.01" step="0.01" placeholder="Issue quantity" value={issue.qty} onChange={(e) => setIssue({ ...issue, qty: e.target.value })} />
           </div>
           <button type="button" className={button} onClick={() => run(() => {
