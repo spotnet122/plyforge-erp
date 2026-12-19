@@ -11,7 +11,7 @@ import {
   Palette,
   Sparkles,
   CheckCircle2,
-  ShieldCheck,
+  Settings2,
   Truck,
   BarChart3,
   LogOut,
@@ -49,6 +49,7 @@ const NAV_ITEMS = [
   { id: 'accounts', label: 'Accounts & Studio', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'ACCOUNTS', 'ACCOUNTANT'] },
   { id: 'ceo', label: 'Factory CEO', icon: Sparkles, dot: 'bg-teal-400', roles: ['OWNER'] },
   { id: 'insights', label: 'Analytics & Advisor', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER', 'ACCOUNTS', 'SALES', 'PRODUCTION', 'ACCOUNTANT'] },
+  { id: 'settings', label: 'Settings', icon: Settings2, dot: 'bg-stone-400', roles: ['OWNER','PURCHASE','STORE','PRODUCTION','QUALITY','SALES','ACCOUNTS','HR','CONTRACTOR','ACCOUNTANT','MUNIM'] },
 ];
 
 class ErpErrorBoundary extends React.Component {
@@ -246,6 +247,7 @@ export default function App() {
       <ErpErrorBoundary>
         <FactoryApp
           data={data}
+          key={authState.user.id}
           authUser={authState.user}
           onLogout={async () => {
             try { await apiClient.logout(); } catch {}
@@ -274,7 +276,15 @@ function FactoryApp({ data, authUser, onLogout }) {
     window.__plyToastTimer = window.setTimeout(() => setToast(''), 3200);
   };
 
-  const activeThemeKey = data.settings?.activeTheme || 'teak';
+  const themeStorageKey = `plyforge-workspace-theme:${authUser.id}`;
+  const [personalTheme, setPersonalTheme] = useState(() => {
+    try { return window.localStorage.getItem(themeStorageKey); } catch { return null; }
+  });
+  const activeThemeKey = (THEME_ORDER.includes(personalTheme) && personalTheme) || data.settings?.activeTheme || 'teak';
+  const selectTheme = (themeId) => {
+    setPersonalTheme(themeId);
+    try { window.localStorage.setItem(themeStorageKey, themeId); } catch { /* Session preference still applies. */ }
+  };
   const theme = ERP_THEMES[activeThemeKey] || ERP_THEMES.teak;
   const activeRole = authUser?.role || data.settings?.activeRole || 'OWNER';
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(activeRole));
@@ -317,11 +327,11 @@ function FactoryApp({ data, authUser, onLogout }) {
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         } ${theme.sidebarBg} border-r ${theme.sidebarBorder}`}
       >
-        <div className="p-3.5 space-y-3.5 overflow-hidden">
+        <div className="min-h-0 flex-1 p-3.5 space-y-3.5 overflow-y-auto">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${theme.sidebarBrandBox}`}>
-                SSM
+                <svg aria-hidden="true" viewBox="0 0 32 32" width="26" height="26" fill="none"><path d="M4 11.5 16 5l12 6.5L16 18 4 11.5Z" fill="currentColor"/><path d="m5 17 11 6 11-6m-22 5 11 6 11-6" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
               </div>
               <div className="min-w-0">
                 <div className="font-black text-sm tracking-tight truncate">{data.settings.factoryName || 'SSM Infratech'}</div>
@@ -342,6 +352,7 @@ function FactoryApp({ data, authUser, onLogout }) {
                   key={item.id}
                   type="button"
                   onClick={() => handleNavigate(item.id)}
+                  aria-current={isActive ? 'page' : undefined}
                   className={`w-full px-3 py-2 rounded-xl text-xs flex items-center justify-between transition cursor-pointer ${
                     isActive ? theme.sidebarActive : theme.sidebarHover
                   }`}
@@ -374,7 +385,7 @@ function FactoryApp({ data, authUser, onLogout }) {
 
       {/* Right Fixed Header + Independent Scrollable Content */}
       <div className="flex-1 min-w-0 h-dvh flex flex-col overflow-hidden">
-        <header className={`no-print flex-none z-30 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 ${theme.topbarBg}`}>
+        <header className={`no-print ${activeNav === 'dashboard' ? 'lg:hidden' : ''} flex-none z-30 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 ${theme.topbarBg}`}>
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -385,54 +396,39 @@ function FactoryApp({ data, authUser, onLogout }) {
               <Menu className="w-4 h-4" />
             </button>
             <h1 className="font-black text-sm sm:text-base truncate">
-              {NAV_ITEMS.find((n) => n.id === activeNav)?.label}
+              {activeNav === 'dashboard' ? (data.settings.factoryName || 'SSM Infratech') : NAV_ITEMS.find((n) => n.id === activeNav)?.label}
             </h1>
           </div>
 
-          {/* Logged-in User / Staff Admin / Theme Dots */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${theme.subtleBg}`}>
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span className="font-extrabold">{authUser.name}</span>
-              <span className="px-1.5 py-0.5 rounded bg-emerald-600/15 text-emerald-700 text-[10px] font-black">{authUser.role}</span>
-              {authUser.role === 'OWNER' && (
-                <button type="button" onClick={() => setShowUserAdmin(true)} className="ml-1 inline-flex items-center gap-1 text-indigo-700 hover:underline cursor-pointer" title="Manage Staff & Activity Log">
-                  <UserCog className="w-3.5 h-3.5" /> Staff
-                </button>
-              )}
-              <button type="button" onClick={onLogout} className="ml-1 inline-flex items-center gap-1 text-rose-700 hover:underline cursor-pointer" title="Sign Out">
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className={`flex items-center gap-1 px-2 py-1 rounded-full border ${theme.subtleBg}`} title="Switch Theme">
-              <Palette className="w-3.5 h-3.5 text-amber-600 hidden sm:block shrink-0" />
-              {THEME_ORDER.map((tId) => {
-                const t = ERP_THEMES[tId];
-                const isSel = activeThemeKey === tId;
-                return (
-                  <button
-                    key={tId}
-                    type="button"
-                    onClick={() => {
-                      factoryStore.updateSettings({ activeTheme: tId });
-                      showToast(`Theme: ${t.name}`);
-                    }}
-                    title={t.name}
-                    className={`w-4 h-4 rounded-full border-2 transition cursor-pointer shrink-0 ${
-                      isSel ? 'scale-115 border-amber-500 ring-2 ring-amber-400/50' : 'border-white/70 opacity-80 hover:opacity-100'
-                    }`}
-                    style={{ background: `linear-gradient(135deg, ${t.swatch[0]} 50%, ${t.swatch[1]} 50%)` }}
-                  />
-                );
-              })}
-            </div>
-          </div>
         </header>
 
         <main className="no-print flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 w-full">
           <div className="max-w-7xl w-full mx-auto min-w-0">
           <React.Suspense fallback={<p className="p-4 text-sm text-stone-600">Loading...</p>}>
+          {activeNav === 'settings' && (
+            <section className="grid gap-4 sm:grid-cols-2 max-w-4xl">
+              <div className={theme.cardBg + ' rounded-2xl p-5 space-y-3'}>
+                <h2 className="text-sm font-black flex items-center gap-2"><Palette size={17}/> Appearance</h2>
+                <p className={'text-xs ' + theme.textMuted}>Your workspace theme on this browser.</p>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Workspace theme">
+                  {THEME_ORDER.map(id => {
+                    const option = ERP_THEMES[id];
+                    return <button type="button" key={id} aria-pressed={activeThemeKey === id} onClick={() => selectTheme(id)} className={'flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold border ' + (activeThemeKey === id ? 'border-teal-500' : 'border-stone-400/30')}>
+                      <span aria-hidden="true" className="w-4 h-4 rounded-full" style={{ background: `linear-gradient(135deg, ${option.swatch[0]} 50%, ${option.swatch[1]} 50%)` }}/>{option.name}
+                    </button>;
+                  })}
+                </div>
+              </div>
+              <div className={theme.cardBg + ' rounded-2xl p-5 space-y-3'}>
+                <h2 className="text-sm font-black">Account</h2>
+                <p className="text-xs">{authUser.name} · {authUser.role}</p>
+                <div className="flex flex-wrap gap-2">
+                  {authUser.role === 'OWNER' && <button type="button" onClick={() => setShowUserAdmin(true)} className="flex items-center gap-2 rounded-xl border border-stone-400/30 px-3 py-2 text-xs font-bold"><UserCog size={15}/> Staff &amp; activity</button>}
+                  <button type="button" onClick={onLogout} className="flex items-center gap-2 rounded-xl border border-stone-400/30 px-3 py-2 text-xs font-bold"><LogOut size={15}/> Sign out</button>
+                </div>
+              </div>
+            </section>
+          )}
           {activeNav === 'dashboard' && (
             <DashboardPage data={data} theme={theme} activeRole={activeRole} onNavigate={handleNavigate} onStartBill={handleStartBill} />
           )}
@@ -475,7 +471,7 @@ function FactoryApp({ data, authUser, onLogout }) {
       <PrintBillModal bill={previewBill} settings={data.settings} onClose={() => setPreviewBill(null)} />
       <PrintPayslipModal payout={previewPayslip} settings={data.settings} employees={data.employees} onClose={() => setPreviewPayslip(null)} />
       <PrintPassbookModal party={previewPassbookParty} data={data} onClose={() => setPreviewPassbookParty(null)} />
-      {showUserAdmin && (
+      {authUser.role === 'OWNER' && showUserAdmin && (
         <UserAdminModal
           contractors={data.contractors || []}
           onClose={() => setShowUserAdmin(false)}
