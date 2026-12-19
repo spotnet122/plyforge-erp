@@ -1,11 +1,18 @@
 import { contractorSettlement } from '../utils/handover.js';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Hammer, Wallet, AlertTriangle, CheckCircle2, Lock } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
 import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
 
-export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER', showToast }) {
+export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER', showToast, initialJobId }) {
   const isContractorUser = activeRole === 'CONTRACTOR';
+  useEffect(() => {
+    if (!initialJobId) return;
+    const card = document.getElementById('job-record-' + initialJobId);
+    if (!card) return;
+    card.scrollIntoView({block:'start'});
+    card.focus({preventScroll:true});
+  }, [initialJobId]);
   const canApprovePayout = activeRole === 'OWNER' || activeRole === 'ACCOUNTS';
   const canInspectJob = ['OWNER', 'QUALITY', 'PRODUCTION', 'MUNIM'].includes(activeRole);
   const t = {
@@ -310,7 +317,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
           const totalIssued = job.materials.reduce((s, m) => s + Number(m.qty || 0), 0);
           const totalWaste = (job.rawReturns || []).reduce((s, r) => s + Number(r.wasteQty || 0), 0);
           const wastePct = totalIssued > 0 ? round2((totalWaste / totalIssued) * 100) : 0;
-          return <div key={job.id} className={`rounded-xl border border-stone-200/70 p-3.5 text-xs ${t.subtleBg}`}>
+          return <div key={job.id} id={'job-record-'+job.id} tabIndex={-1} className={`rounded-xl border border-stone-200/70 p-3.5 text-xs ${t.subtleBg}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <strong className={`text-sm ${t.textMain}`}>{job.number} · {job.contractorName}</strong>

@@ -264,6 +264,8 @@ function FactoryApp({ data, authUser, onLogout }) {
   const [activeNav, setActiveNav] = useState(authUser?.role === 'CONTRACTOR' ? 'contractor' : 'dashboard');
   const [showUserAdmin, setShowUserAdmin] = useState(false);
   const [initialBillMode, setInitialBillMode] = useState('GST');
+  const [entryDetail, setEntryDetail] = useState('');
+  const [fromOverview, setFromOverview] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [previewBill, setPreviewBill] = useState(null);
@@ -295,8 +297,10 @@ function FactoryApp({ data, authUser, onLogout }) {
     }
   }, [activeRole, activeNav, visibleNav]);
 
-  const handleNavigate = (navId) => {
+  const handleNavigate = (navId, detail = '', fromHome = false) => {
     if (visibleNav.some((n) => n.id === navId)) {
+      setEntryDetail(detail);
+      setFromOverview(fromHome && navId !== 'dashboard');
       setActiveNav(navId);
       setMobileMenuOpen(false);
     }
@@ -304,6 +308,8 @@ function FactoryApp({ data, authUser, onLogout }) {
 
   const handleStartBill = (mode) => {
     setInitialBillMode(mode);
+    setEntryDetail('new');
+    setFromOverview(true);
     setActiveNav('billing');
     setMobileMenuOpen(false);
   };
@@ -404,6 +410,7 @@ function FactoryApp({ data, authUser, onLogout }) {
 
         <main className="no-print flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 w-full">
           <div className="max-w-7xl w-full mx-auto min-w-0">
+          {fromOverview && activeNav !== 'dashboard' && <button type="button" className="mb-3 inline-flex min-h-9 items-center rounded-lg border border-stone-400/30 px-3 text-xs font-extrabold" onClick={() => handleNavigate('dashboard')}>‹ Back to Overview</button>}
           <React.Suspense fallback={<p className="p-4 text-sm text-stone-600">Loading...</p>}>
           {activeNav === 'settings' && (
             <section className="grid gap-4 sm:grid-cols-2">
@@ -435,22 +442,22 @@ function FactoryApp({ data, authUser, onLogout }) {
             </section>
           )}
           {activeNav === 'dashboard' && (
-            <DashboardPage data={data} theme={theme} activeRole={activeRole} onNavigate={handleNavigate} onStartBill={handleStartBill} />
+            <DashboardPage data={data} theme={theme} activeRole={activeRole} onNavigate={(id,detail) => handleNavigate(id,detail,true)} onStartBill={handleStartBill} />
           )}
           {activeNav === 'production' && (
-            <ProductionPage data={data} theme={theme} showToast={showToast} />
+            <ProductionPage data={data} theme={theme} showToast={showToast} initialSection={entryDetail} />
           )}
           {activeNav === 'contractor' && (
-            <ContractorPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
+            <ContractorPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} initialJobId={entryDetail} />
           )}
           {activeNav === 'stock' && (
             <StockPage data={data} theme={theme} showToast={showToast} />
           )}
           {activeNav === 'billing' && (
-            <BillingPage data={data} theme={theme} initialBillType={initialBillMode} onPreviewBill={setPreviewBill} onPreviewPassbook={setPreviewPassbookParty} showToast={showToast} />
+            <BillingPage data={data} theme={theme} initialBillType={initialBillMode} initialSection={entryDetail} onPreviewBill={setPreviewBill} onPreviewPassbook={setPreviewPassbookParty} showToast={showToast} />
           )}
           {activeNav === 'dispatch' && (
-            <DispatchPage data={data} theme={theme} showToast={showToast} />
+            <DispatchPage data={data} theme={theme} showToast={showToast} initialBillId={entryDetail} />
           )}
           {activeNav === 'workforce' && (
             <WorkforcePage data={data} theme={theme} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />
@@ -486,3 +493,4 @@ function FactoryApp({ data, authUser, onLogout }) {
     </div>
   );
 }
+
