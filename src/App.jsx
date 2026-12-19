@@ -406,7 +406,7 @@ function FactoryApp({ data, authUser, onLogout }) {
           <div className="max-w-7xl w-full mx-auto min-w-0">
           <React.Suspense fallback={<p className="p-4 text-sm text-stone-600">Loading...</p>}>
           {activeNav === 'settings' && (
-            <section className="grid gap-4 sm:grid-cols-2 max-w-4xl">
+            <section className="grid gap-4 sm:grid-cols-2">
               <div className={theme.cardBg + ' rounded-2xl p-5 space-y-3'}>
                 <h2 className="text-sm font-black flex items-center gap-2"><Palette size={17}/> Appearance</h2>
                 <p className={'text-xs ' + theme.textMuted}>Your workspace theme on this browser.</p>
@@ -427,6 +427,11 @@ function FactoryApp({ data, authUser, onLogout }) {
                   <button type="button" onClick={onLogout} className="flex items-center gap-2 rounded-xl border border-stone-400/30 px-3 py-2 text-xs font-bold"><LogOut size={15}/> Sign out</button>
                 </div>
               </div>
+              {authUser.role === 'OWNER' && (
+                <div className="min-w-0 sm:col-span-2">
+                  <AccountsPage settingsOnly data={data} theme={theme} activeRole={authUser.role} showToast={showToast} />
+                </div>
+              )}
             </section>
           )}
           {activeNav === 'dashboard' && (
@@ -451,7 +456,7 @@ function FactoryApp({ data, authUser, onLogout }) {
             <WorkforcePage data={data} theme={theme} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />
           )}
           {activeNav === 'accounts' && (
-            <AccountsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
+            <AccountsPage data={data} theme={theme} showToast={showToast} />
           )}
           {activeNav === 'ceo' && activeRole === 'OWNER' && (
             <>
