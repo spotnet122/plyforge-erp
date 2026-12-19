@@ -17,8 +17,8 @@ import PriceComparison from '../components/PriceComparison';
 import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
 import { orderStatus, purchaseComparables, receiptRates } from '../utils/purchasing';
 
-export default function ProductionPage({ data, theme, showToast, initialSection }) {
-  const [subTab, setSubTab] = useState(['press', 'raw', 'suppliers'].includes(initialSection) ? initialSection : 'press');
+export default function ProductionPage({ data, theme, showToast }) {
+  const [subTab, setSubTab] = useState('press'); // 'press' | 'raw' | 'suppliers'
   const [batchError, setBatchError] = useState('');
   const [supplierError, setSupplierError] = useState('');
   const [inwardModal, setInwardModal] = useState(null);
@@ -43,9 +43,9 @@ export default function ProductionPage({ data, theme, showToast, initialSection 
   const [showAddRaw, setShowAddRaw] = useState(false);
   const [newRaw, setNewRaw] = useState({ name: '', category: 'Timber', unit: 'CFT', stockQty: '', minQty: '500', avgCost: '', supplier: data.suppliers?.[0]?.name || '' });
 
-  const coreOptions = data.rawMaterials.filter((r) => String(r.category || '').toLowerCase().includes('core') || r.category === 'Timber');
-  const faceOptions = data.rawMaterials.filter((r) => String(r.category || '').toLowerCase().includes('face') || String(r.category || '').toLowerCase().includes('core'));
-  const glueOptions = data.rawMaterials.filter((r) => String(r.category || '').toLowerCase().includes('glue'));
+  const coreOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('core') || r.category === 'Timber');
+  const faceOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('face') || r.category.toLowerCase().includes('core'));
+  const glueOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('glue'));
 
   useEffect(() => {
     if (!poForm.supplierId && (data.suppliers || []).length > 0) {
@@ -78,7 +78,7 @@ export default function ProductionPage({ data, theme, showToast, initialSection 
     shift: 'Day Shift',
     machine: 'Hot Press #1 (12-Daylight)',
     productId: data.finishedProducts[0]?.id || '',
-    bGradeProductId: data.finishedProducts.find((p) => String(p.name || '').toLowerCase().includes('b-grade'))?.id || '',
+    bGradeProductId: data.finishedProducts.find((p) => p.name.toLowerCase().includes('b-grade'))?.id || '',
     coreId: coreOptions[0]?.id || data.rawMaterials[0]?.id || '',
     coreUsed: '1100',
     faceId: faceOptions[0]?.id || data.rawMaterials[0]?.id || '',
@@ -91,7 +91,7 @@ export default function ProductionPage({ data, theme, showToast, initialSection 
     aGradeSheets: '100',
     bGradeSheets: '8',
     scrapSheets: '2',
-    supervisor: data.employees.find((e) => String(e.role || '').toLowerCase().includes('supervisor'))?.name || 'Plant Supervisor',
+    supervisor: data.employees.find((e) => e.role.toLowerCase().includes('supervisor'))?.name || 'Plant Supervisor',
   });
 
   // Apply Saved BOM Formula automatically for selected product & target sheet count

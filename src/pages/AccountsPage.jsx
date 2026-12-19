@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Palette,
   Settings,
   Download,
   Upload,
@@ -13,10 +14,29 @@ import {
 } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
 import { apiClient } from '../services/apiClient';
+import { ERP_THEMES, THEME_ORDER } from '../utils/themes';
 import { exportRowsToCSV, fmtINR, todayISO } from '../utils/plywoodMath';
 
-function AccountingPanel({ data, theme, showToast }) {
-  const [subTab, setSubTab] = useState('accounts'); // 'accounts' | 'ca'
+export default function AccountsPage({ data, theme, activeRole = 'OWNER', showToast }) {
+  const [subTab, setSubTab] = useState('accounts'); // 'accounts' | 'ca' | 'themes'
+  const fileRef = useRef(null);
+  const [cloudBackups, setCloudBackups] = useState([]);
+  const [backupBusy, setBackupBusy] = useState(false);
+
+  const loadCloudBackups = async () => {
+    if (activeRole !== 'OWNER') return;
+    try {
+      const res = await apiClient.listBackups();
+      setCloudBackups(res.backups || []);
+    } catch {
+      setCloudBackups([]);
+    }
+  };
+
+  useEffect(() => {
+    if (subTab === 'themes' && activeRole === 'OWNER') loadCloudBackups();
+  }, [subTab, activeRole]);
+
   const [expForm, setExpForm] = useState({
     date: todayISO(),
     category: 'Electricity / DG Diesel',
@@ -24,6 +44,12 @@ function AccountingPanel({ data, theme, showToast }) {
     amount: '',
     mode: 'Cash',
   });
+
+  const [settingsDraft, setSettingsDraft] = useState(data.settings);
+
+  useEffect(() => {
+    setSettingsDraft(data.settings);
+  }, [data.settings]);
 
   const pnl = useMemo(() => {
     const valid = data.bills.filter((b) => b.status !== 'VOID');
@@ -99,6 +125,38 @@ function AccountingPanel({ data, theme, showToast }) {
     }
   };
 
+  const handleSaveSettings = (e) => {
+    e.preventDefault();
+    factoryStore.updateSettings(settingsDraft);
+    showToast('Factory Profile & Invoice Footer saved.');
+  };
+
+  const handleExportJSON = () => {
+    const blob = new Blob([factoryStore.exportBackupJSON()], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `plyforge-factory-backup-${todayISO()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Factory backup downloaded.');
+  };
+
+  const handleImportJSON = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        factoryStore.importBackupJSON(reader.result);
+        showToast('Factory records restored from backup.');
+      } catch (err) {
+        showToast(err.message);
+      }
+    };
+    reader.readAsText(file);
+  };
+
   return (
     <div className="space-y-4 animate-enter">
       {/* Compact Header */}
@@ -107,7 +165,7 @@ function AccountingPanel({ data, theme, showToast }) {
           <span className="p-2 rounded-xl bg-amber-100 text-amber-800 shrink-0"><Coins className="w-4 h-4" /></span>
           <div className="min-w-0">
             <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Expenses, CA Reports &amp; Studio</h2>
-            <p className={`text-[11px] truncate ${theme.textMuted}`}>Cashbook, GSTR-1 Breakup, Stock Register</p>
+            <p className={`text-[11px] truncate ${theme.textMuted}`}>Cashbook, GSTR-1 Breakup, Stock Register &amp; Themes</p>
           </div>
         </div>
 
@@ -115,6 +173,7 @@ function AccountingPanel({ data, theme, showToast }) {
           {[
             { id: 'accounts', label: 'Expenses' },
             { id: 'ca', label: 'CA GSTR-1 & Stock' },
+            { id: 'themes', label: 'Themes & Profile' },
           ].map((t) => (
             <button
               key={t.id}
@@ -316,70 +375,40 @@ function AccountingPanel({ data, theme, showToast }) {
         </div>
       )}
 
-    </div>
-  );
-}
-
-function FactorySettingsPanel({ data, theme, activeRole, showToast }) {
-  const fileRef = useRef(null);
-  const [cloudBackups, setCloudBackups] = useState([]);
-  const [backupBusy, setBackupBusy] = useState(false);
-
-  const loadCloudBackups = async () => {
-    if (activeRole !== 'OWNER') return;
-    try {
-      const res = await apiClient.listBackups();
-      setCloudBackups(res.backups || []);
-    } catch {
-      setCloudBackups([]);
-    }
-  };
-
-  useEffect(() => {
-    if (activeRole === 'OWNER') loadCloudBackups();
-  }, [activeRole]);
-
-  const [settingsDraft, setSettingsDraft] = useState(data.settings);
-
-  useEffect(() => {
-    setSettingsDraft(data.settings);
-  }, [data.settings]);
-
-  const handleSaveSettings = (e) => {
-    e.preventDefault();
-    factoryStore.updateSettings(settingsDraft);
-    showToast('Factory Profile & Invoice Footer saved.');
-  };
-
-  const handleExportJSON = () => {
-    const blob = new Blob([factoryStore.exportBackupJSON()], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `plyforge-factory-backup-${todayISO()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Factory backup downloaded.');
-  };
-
-  const handleImportJSON = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        factoryStore.importBackupJSON(reader.result);
-        showToast('Factory records restored from backup.');
-      } catch (err) {
-        showToast(err.message);
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  return (
+      {/* TAB 3: THEME STUDIO & PROFILE SETTINGS */}
+      {subTab === 'themes' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <div className="lg:col-span-5 space-y-4">
+            <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
+              <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
+                <Palette className="w-4 h-4 text-orange-500" /> Theme Studio
+              </h3>
+              <div className="grid grid-cols-2 gap-2.5">
+                {THEME_ORDER.map((key) => {
+                  const t = ERP_THEMES[key];
+                  const active = data.settings.activeTheme === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => factoryStore.updateSettings({ activeTheme: t.id })}
+                      className={`p-2.5 rounded-xl text-left border-2 transition cursor-pointer ${
+                        active ? 'border-amber-500 ring-2 ring-amber-500/30' : 'border-stone-200/70'
+                      } ${theme.subtleBg}`}
+                    >
+                      <div className="flex items-center gap-1 mb-1.5">
+                        {t.swatch.map((hex, i) => (
+                          <span key={i} className="w-3.5 h-3.5 rounded-full border border-white/50" style={{ backgroundColor: hex }} />
+                        ))}
+                      </div>
+                      <div className={`font-black text-[11px] truncate ${theme.textMain}`}>{t.name}</div>
+                      <div className={`text-[9px] truncate ${theme.textMuted}`}>{t.tagline}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className={`${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs`}>
               <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Data Backup &amp; Restore</h3>
               <div className="flex flex-wrap gap-2">
@@ -489,14 +518,7 @@ function FactorySettingsPanel({ data, theme, activeRole, showToast }) {
             </button>
           </form>
         </div>
+      )}
+    </div>
   );
-}
-
-export default function AccountsPage({ data, theme, activeRole, showToast, settingsOnly = false }) {
-  if (settingsOnly) {
-    return activeRole === 'OWNER'
-      ? <FactorySettingsPanel data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
-      : null;
-  }
-  return <AccountingPanel data={data} theme={theme} showToast={showToast} />;
 }

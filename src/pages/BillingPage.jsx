@@ -24,8 +24,8 @@ import PriceComparison from '../components/PriceComparison';
 import { whatsappLink } from '../utils/sharing';
 import { calcItemTotals, calcBillTotals, fmtINR, todayISO } from '../utils/plywoodMath';
 
-export default function BillingPage({ data, theme, initialBillType = 'GST', initialSection, onPreviewBill, onPreviewPassbook, showToast }) {
-  const [subTab, setSubTab] = useState(['new','register','quotes','khata'].includes(initialSection) ? initialSection : 'new');
+export default function BillingPage({ data, theme, initialBillType = 'GST', onPreviewBill, onPreviewPassbook, showToast }) {
+  const [subTab, setSubTab] = useState('new'); // 'new' | 'register' | 'quotes' | 'khata'
   const [billType, setBillType] = useState(initialBillType); // 'GST' | 'NON_GST' | 'QUOTE'
   const [registerFilter, setRegisterFilter] = useState('ALL');
   const [billSearch, setBillSearch] = useState('');

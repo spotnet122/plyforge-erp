@@ -5,7 +5,7 @@ import { dispatchLines } from '../utils/dispatch';
 import { todayISO } from '../utils/plywoodMath';
 import { whatsappLink } from '../utils/sharing';
 
-export default function DispatchPage({ data, theme = {}, showToast, initialBillId }) {
+export default function DispatchPage({ data, theme = {}, showToast }) {
   const t = {
     cardBg: theme.cardBg || 'bg-white border border-stone-200 shadow-sm',
     inputBg: theme.inputBg || 'border border-stone-300 bg-white text-stone-900',
@@ -18,7 +18,7 @@ export default function DispatchPage({ data, theme = {}, showToast, initialBillI
   const input = `rounded-xl px-3 py-2 text-xs ${t.inputBg}`;
   const action = 'rounded-xl bg-teal-600 hover:bg-teal-700 px-3.5 py-2 text-xs font-extrabold text-white cursor-pointer transition';
 
-  const [billId, setBillId] = useState(() => data.bills.some(b => b.id === initialBillId && b.status !== 'VOID') ? initialBillId : '');
+  const [billId, setBillId] = useState('');
   const [form, setForm] = useState({ date: todayISO(), vehicleNo: '', transporter: '', lrNumber: '', note: '' });
   const [quantities, setQuantities] = useState({});
   const [deliveries, setDeliveries] = useState({});
