@@ -1,0 +1,42 @@
+import React,{useState} from 'react';
+import {capacityPlan,dailyActual,factoryExceptions} from '../utils/factoryCEO.js';
+import {analyzeFactory} from '../utils/factoryInsights.js';
+import {todayISO,fmtINR} from '../utils/plywoodMath.js';
+
+const fields=[['workers','Workers'],['hours','Hours per worker'],['unitsPerWorkerHour','Units per worker-hour'],['presses','Presses'],['pressHours','Run hours per press'],['cycleMinutes','Minutes / cycle'],['unitsPerCycle','Units / cycle'],['plannedLossPct','Expected reject %']];
+export default function FactoryCEOPage({data,theme:t,onSaveAction}) {
+ const [day,setDay]=useState(todayISO),[sku,setSku]=useState(''),[inputs,setInputs]=useState({}),[materials,setMaterials]=useState([{id:'',available:'',perUnit:''}]),[days,setDays]=useState({}),[draft,setDraft]=useState(null);
+ const plan=capacityPlan({...inputs,material:materials.map(x=>x.id?x:{})});
+ const actual=dailyActual(data,day,sku);const alerts=factoryExceptions(data,day,days);
+ const insights=analyzeFactory(data,day,{fromDate:day,toDate:day});
+ const panel=(t?.cardBg||'bg-white')+' rounded-2xl border p-4 space-y-3';
+ const field='rounded border px-2 py-1.5 w-full '+(t?.inputBg||'');
+ const tasks=data.ceoActions||[];
+ const raw=data.rawMaterials||[],products=data.finishedProducts||[];
+ const recipe=data.bomRecipes?.[sku];
+ const metrics=[['QC accepted',actual.accepted],['Rejected',actual.reject],['Awaiting QC',actual.pending],['Logged press runs',actual.loggedRuns],['Recorded cycles',actual.cycles]];
+ return <main className="space-y-4">
+ <header className="rounded-2xl bg-slate-900 text-white p-5"><p className="text-xs uppercase tracking-widest text-emerald-300">PlyForge • Operations</p><h2 className="text-2xl font-black">Factory CEO</h2><p className="text-sm text-slate-200">Daily production, costs and decisions. Recommendations do not place orders, post stock or send messages.</p></header>
+ <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">Business day<input type="date" value={day} onChange={e=>e.target.value&&setDay(e.target.value)} className={field}/></label><label className="text-xs font-bold">Output SKU<select value={sku} onChange={e=>{setSku(e.target.value);setInputs({});setMaterials([{id:'',available:'',perUnit:''}]);}} className={field}><option value="">All products (actuals only)</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} · {p.thickness} · {p.sizeId}</option>)}</select></label></div>
+ <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">{metrics.map(([k,v])=><div key={k} className={panel}><div className="text-xs">{k}</div><strong className="text-xl">{v}</strong></div>)}</div>
+ <section className={panel}><h3 className="font-black">Shift capacity and bottleneck</h3><p className="text-xs">Use actual dry usable quantity and productive hours. Do not include outsourced travel: contractor work is on the same floor.</p>
+ {!sku?<p>Select a SKU to calculate the plan.</p>:<><div className="grid grid-cols-2 lg:grid-cols-4 gap-2">{fields.map(([k,label])=><label key={k} className="text-xs font-semibold">{label}<input aria-label={label} type="number" min="0" step="any" className={field} value={inputs[k]??''} onChange={e=>setInputs({...inputs,[k]:e.target.value})}/></label>)}</div>
+ {recipe&&<p className="text-xs">Saved recipe per unit: core {recipe.corePerSheet}, face {recipe.facePerSheet}, glue {recipe.glueKgPerSheet} kg. Confirm matching materials and enter their actual dry stock below.</p>}
+ {materials.map((m,i)=><div key={i} className="grid sm:grid-cols-4 gap-2">
+ <label className="text-xs">Material<select className={field} value={m.id} onChange={e=>setMaterials(materials.map((a,j)=>j===i?{...a,id:e.target.value,available:''}:a))}><option value="">Select material</option>{raw.filter(x=>x.id===m.id||!materials.some(y=>y.id===x.id)).map(x=><option key={x.id} value={x.id}>{x.name} ({x.unit})</option>)}</select></label>
+ {['available','perUnit'].map(k=><label key={k} className="text-xs">{k==='available'?'Usable quantity allocated':'Quantity per finished unit'}<input type="number" min="0" step="any" className={field} value={m[k]} onChange={e=>setMaterials(materials.map((a,j)=>i===j?{...a,[k]:e.target.value}:a))}/></label>)}
+ <button type="button" disabled={materials.length===1} className="text-xs text-rose-600 disabled:opacity-30" onClick={()=>setMaterials(materials.filter((_,j)=>j!==i))}>Remove material</button></div>)}
+ <button type="button" className="text-xs font-bold text-teal-600" onClick={()=>setMaterials([...materials,{id:'',available:'',perUnit:''}])}>+ Add material requirement</button>
+ <div className="text-sm">{Object.entries(plan.limits).map(([k,v])=><span key={k} className="mr-4">{k}: <b>{v??'unknown'}</b></span>)}</div>
+ {plan.gross===null?<p className="text-amber-700 text-sm">Missing inputs: {plan.missing.join(', ')}. No target estimated.</p>:<p className="text-sm"><strong>{plan.gross} gross units</strong> · Bottleneck: {plan.bottlenecks.join(' + ')} · Expected accepted: {plan.accepted??'enter reject %'}{plan.accepted!==null?' · Actual minus plan: '+(actual.accepted-plan.accepted):''}</p>}</>}
+ </section>
+ <section className={panel}><h3 className="font-black">Decisions that need attention</h3><p className="text-xs">Confirm stock, lead times and party records before acting. Follow-ups are editable drafts only.</p>
+ <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">{[['leadDays','Supplier lead days'],['bufferDays','Safety buffer days'],['quoteDays','Quote review days'],['creditDays','Fallback credit review days']].map(([k,label])=><label key={k} className="text-xs">{label}<input type="number" min="0" step="1" className={field} value={days[k]??''} onChange={e=>setDays({...days,[k]:e.target.value})}/></label>)}</div>
+ {!alerts.length&&<p className="text-sm">No exceptions from the available records and inputs.</p>}
+ {alerts.map(a=><article key={a.id} className="border rounded-lg p-3"><div className="text-xs font-bold text-teal-600">{a.group} · {a.owner} · Review by {a.deadline}</div><strong>{a.title}</strong><p className="text-xs">{a.reason}</p><p className="text-sm">{a.action}</p>{onSaveAction&&!tasks.some(x=>x.id===a.id)&&<button type="button" className="mr-3 text-xs font-bold text-teal-600" onClick={()=>onSaveAction({id:a.id,title:a.title,owner:a.owner,dueDate:a.deadline,status:'OPEN',note:a.action,sourceRef:a.id})}>Add to action list</button>}{a.draft&&<button type="button" className="text-xs font-bold text-teal-600" onClick={()=>setDraft({id:a.id,value:a.draft})}>Review follow-up draft</button>}
+ {draft?.id===a.id&&<div><textarea aria-label="Follow-up draft" className={field} value={draft.value} onChange={e=>setDraft({...draft,value:e.target.value})}/><button type="button" className="text-xs font-semibold" onClick={()=>setDraft(null)}>Close draft</button></div>}</article>)}</section>
+ {tasks.length>0&&<section className={panel}><h3 className="font-black">Action list</h3>{tasks.map(x=><div className="border-b py-2" key={x.id}><strong>{x.title}</strong><p className="text-xs">{x.owner} · {x.dueDate} · {x.status}</p>{onSaveAction&&x.status!=='DONE'&&<button type="button" className="text-xs text-teal-600 font-bold" onClick={()=>onSaveAction({...x,status:'DONE'})}>Mark done</button>}</div>)}</section>}
+ <section className={panel}><h3 className="font-black">Margin is not cash</h3><p className="text-sm">Cash in {fmtINR(insights.metrics.cashIn)} · Cash out {fmtINR(insights.metrics.cashOut)} · Customer dues {fmtINR(insights.metrics.receivables)} · Supplier dues {fmtINR(insights.metrics.supplierDues)}</p><p className="text-xs">Margins use current recorded SKU cost, not an audited historical lot cost. Missing cost is not treated as profit.</p>
+ <div className="overflow-auto"><table className="w-full text-sm"><thead><tr><th align="left">Product</th><th align="right">Sales before tax</th><th align="right">Estimated margin</th></tr></thead><tbody>{insights.products.filter(p=>!sku||p.productId===sku).map(p=><tr key={p.productId} className="border-t"><td>{p.name} · {p.size}</td><td align="right">{fmtINR(p.revenue)}</td><td align="right">{p.estimatedMargin===null?'Cost missing':fmtINR(p.estimatedMargin)}</td></tr>)}</tbody></table></div></section>
+ </main>;
+}
