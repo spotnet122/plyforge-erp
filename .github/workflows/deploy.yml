@@ -1,8 +1,7 @@
-name: Deploy PlyForge ERP to GitHub Pages
+name: Publish PlyForge demo to GitHub Pages
 
+# Production runs on Cloudflare Workers. Publish the static demo only on demand.
 on:
-  push:
-    branches: ["main"]
   workflow_dispatch:
 
 permissions:
