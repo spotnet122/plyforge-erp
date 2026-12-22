@@ -1,4 +1,9 @@
-import { decodeState } from './registerPages.js';
+import {
+  loadBackupState,
+  loadFactorySnapshot,
+  parseBackupMeta,
+  saveChunkedBackup,
+} from './factorySnapshot.js';
 import { executeCommand, saveCommand } from './transactions.js';
 import { recordFilters, searchFactoryRecords } from './factoryRecordSearch.js';
 import { createEmptyFactoryData } from '../src/data/emptyFactoryData.js';
@@ -124,21 +129,7 @@ async function createSessionForUser(env, userId, isHttps) {
 }
 
 async function ensureFactoryState(env) {
-  const row = await env.DB.prepare('SELECT id, data_json, version, updated_at FROM factory_state WHERE id = ?').bind('main').first();
-  if (row)
-    return {
-      raw: row.data_json,
-      pageIds: JSON.parse(row.data_json)._pfPages,
-      data: { ...createEmptyFactoryData(), ...(await decodeState(env.DB, row.data_json)) },
-      version: Number(row.version),
-      updatedAt: row.updated_at,
-    };
-  const initial = createEmptyFactoryData();
-  const now = new Date().toISOString();
-  await env.DB.prepare('INSERT INTO factory_state (id, data_json, version, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)')
-    .bind('main', JSON.stringify(initial), 1, 'system', now)
-    .run();
-  return { raw: JSON.stringify(initial), data: initial, version: 1, updatedAt: now };
+  return loadFactorySnapshot(env.DB);
 }
 
 async function sendResetEmailIfConfigured(env, email, name, resetCode) {
@@ -180,7 +171,7 @@ export default {
 
     try {
       if (url.pathname === '/api/health' && request.method === 'GET') {
-        return json({ ok: true, mode: 'cloudflare-d1' });
+        return json({ ok: true, mode: 'cloudflare-d1', storage: 'd1-rows' });
       }
 
       // Public landing inquiry endpoint (no auth required, returns only reference number)
@@ -541,7 +532,12 @@ export default {
           inquiries: mergeInquiries(snapshot.data.inquiries || [], dbInquiries || []),
         };
         const filtered = filterFactoryStateForUser(merged, user);
-        return json({ state: filtered, version: snapshot.version, updatedAt: snapshot.updatedAt });
+        return json({
+          state: filtered,
+          version: snapshot.version,
+          updatedAt: snapshot.updatedAt,
+          storageMode: snapshot.isLegacy ? 'legacy' : 'rows',
+        });
       }
 
       if (url.pathname === '/api/factory/state' && request.method === 'PUT') {
@@ -571,9 +567,23 @@ export default {
       if (url.pathname === '/api/backups' && request.method === 'GET') {
         if (!canManageUsers(user.role)) return json({ error: 'Forbidden.' }, 403);
         const { results } = await env.DB.prepare(
-          'SELECT id, version, created_by, reason, created_at, LENGTH(data_json) AS size_bytes FROM factory_backups ORDER BY created_at DESC LIMIT 20'
+          `SELECT id, version, created_by, reason, created_at, LENGTH(data_json) AS raw_len,
+                  CASE WHEN data_json LIKE '{"__storage":"chunks"%' THEN data_json ELSE '' END AS meta_json
+           FROM factory_backups ORDER BY created_at DESC, version DESC, id DESC LIMIT 20`
         ).all();
-        return json({ backups: results });
+        const backups = (results || []).map((r) => {
+          const meta = parseBackupMeta(r);
+          return {
+            id: r.id,
+            version: r.version,
+            created_by: r.created_by,
+            reason: r.reason,
+            created_at: r.created_at,
+            size_bytes: meta.sizeBytes,
+            chunks: meta.chunks,
+          };
+        });
+        return json({ backups });
       }
 
       if (url.pathname === '/api/backups' && request.method === 'POST') {
@@ -581,13 +591,17 @@ export default {
         const current = await ensureFactoryState(env);
         const now = new Date().toISOString();
         const id = crypto.randomUUID();
-        await env.DB.prepare(
-          'INSERT INTO factory_backups (id, version, created_by, reason, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-        )
-          .bind(id, current.version, user.name, 'Manual Cloud Backup', current.raw, now)
-          .run();
+        const saved = await saveChunkedBackup(env.DB, {
+          id,
+          version: current.version,
+          createdBy: user.name,
+          reason: 'Manual Cloud Backup',
+          stateData: current.data,
+          createdAt: now,
+          prune: false,
+        });
         await recordAudit(env, user, 'CLOUD_BACKUP', `Saved cloud backup v${current.version}`, request);
-        return json({ id, version: current.version, created_at: now }, 201);
+        return json({ id, version: current.version, created_at: now, size_bytes: saved.sizeBytes, chunks: saved.chunks }, 201);
       }
 
       if (url.pathname === '/api/backups/restore' && request.method === 'POST') {
@@ -600,7 +614,7 @@ export default {
         const current = await ensureFactoryState(env);
         if (body.expectedVersion !== current.version) return json({ error: 'Records changed. Refresh before restoring.' }, 409);
         const nextVersion = current.version + 1;
-        const restored = await decodeState(env.DB, backup.data_json);
+        const restored = await loadBackupState(env.DB, backup);
         const updated = await saveCommand(env.DB, current, restored, user, {
           name: 'CLOUD_RESTORE',
           id: crypto.randomUUID(),
