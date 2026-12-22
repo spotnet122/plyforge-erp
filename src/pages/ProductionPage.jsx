@@ -1,3 +1,4 @@
+import EntryDialog from '../components/EntryDialog.jsx';
 import { Mode } from '../components/Operations.jsx';
 function purchaseTotal(form, item) {
   const base = Math.round((Number(form.qty || 0) * Number(form.rate || item.avgCost || 0) + Number(form.freight || 0)) * 100) / 100;
@@ -44,6 +45,7 @@ export default function ProductionPage({ data, theme, showToast }) {
   const [showAddSup, setShowAddSup] = useState(false);
   const [newSup, setNewSup] = useState({ name: '', phone: '', city: '', category: 'Timber Logs', payableBalance: '0' });
 
+  const [entryError, setEntryError] = useState('');
   const [showAddRaw, setShowAddRaw] = useState(false);
   const [newRaw, setNewRaw] = useState({
     name: '',
@@ -281,14 +283,14 @@ export default function ProductionPage({ data, theme, showToast }) {
 
   const handleCreateRaw = (e) => {
     e.preventDefault();
-    if (!newRaw.name.trim()) return;
+    if (!newRaw.name.trim()) return setEntryError('Enter the material name.');
     try {
       factoryStore.addRawMaterial(newRaw);
       showToast(`Raw item "${newRaw.name}" added.`);
       setShowAddRaw(false);
       setNewRaw({ name: '', category: 'Fanthi', unit: 'CFT', stockQty: '', minQty: '0', avgCost: '', supplier: data.suppliers?.[0]?.name || '' });
     } catch (err) {
-      showToast(err.message, true);
+      setEntryError(err.message);
     }
   };
 
@@ -670,7 +672,10 @@ export default function ProductionPage({ data, theme, showToast }) {
             <span className={`text-xs font-semibold truncate ${theme.textSoft}`}>Timber Logs, Veneers, Chemicals &amp; Fuel</span>
             <button
               type="button"
-              onClick={() => setShowAddRaw(true)}
+              onClick={() => {
+                setEntryError('');
+                setShowAddRaw(true);
+              }}
               className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-extrabold flex items-center gap-1 shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" /> Add Raw Item
@@ -706,6 +711,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                     <button
                       type="button"
                       onClick={() => {
+                        setInwardError('');
                         setInwardModal(rm);
                         setInwardForm({
                           qty: '',
@@ -875,6 +881,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                   </div>
                 </div>
                 <div className="text-right shrink-0 space-y-1">
+                  <div className={'text-[11px] ' + theme.textMuted}>Current balance</div>
                   <div className={`text-base font-black font-mono ${s.payableBalance > 0 ? 'text-orange-600' : 'text-emerald-600'}`}>
                     {fmtINR(s.payableBalance)}
                   </div>
@@ -903,6 +910,9 @@ export default function ProductionPage({ data, theme, showToast }) {
               </h3>
               <span className="text-[11px] font-mono font-bold text-teal-700">{(data.purchaseBills || []).length} Bills</span>
             </div>
+            <p className={'px-4 pb-3 text-xs ' + theme.textMuted}>
+              Credit at receipt is the amount left unpaid that day. The supplier balance above includes later payments and returns.
+            </p>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[600px] text-left text-xs">
                 <thead className={theme.tableHead}>
@@ -910,7 +920,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                     <th className="px-3 py-2.5">GRN / Date</th>
                     <th className="px-3 py-2.5">Supplier &amp; Raw Item</th>
                     <th className="px-3 py-2.5 text-right">Qty &amp; Rate</th>
-                    <th className="px-3 py-2.5 text-right">Total / Credit Due</th>
+                    <th className="px-3 py-2.5 text-right">Total / Credit at receipt</th>
                   </tr>
                 </thead>
                 <tbody className={`divide-y ${theme.divideCls}`}>
@@ -943,7 +953,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                       <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
                         <div className={`font-black ${theme.textMain}`}>{fmtINR(po.totalAmt)}</div>
                         <div className={`text-[10px] font-bold ${po.creditAmt > 0 ? 'text-orange-600' : 'text-emerald-600'}`}>
-                          {po.creditAmt > 0 ? `Due: ${fmtINR(po.creditAmt)}` : 'PAID'}
+                          {po.creditAmt > 0 ? `Credit at receipt: ${fmtINR(po.creditAmt)}` : 'Paid at receipt'}
                         </div>
                       </td>
                     </tr>
@@ -957,246 +967,233 @@ export default function ProductionPage({ data, theme, showToast }) {
 
       {/* Receive GRN Modal */}
       {inwardModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <form
-            onSubmit={handleConfirmInward}
-            className={`${theme.cardBg} w-full max-h-[90vh] overflow-y-auto max-w-xl rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}
-          >
-            <h3 className={`text-sm font-black ${theme.textMain}`}>Receive Purchase Bill (GRN) {inwardForm.purchaseOrderId ? '· Against PO' : ''}</h3>
-            <p className="font-bold text-teal-600">
-              {inwardModal.name} • {inwardModal.unit}
-            </p>
-            <label className="block">
-              Supplier
-              <select
-                aria-label="Supplier"
-                className={`w-full px-2 py-2 ${theme.inputBg}`}
-                value={inwardForm.supplierId || ''}
-                disabled={Boolean(inwardForm.purchaseOrderId)}
-                onChange={(e) => setInwardForm({ ...inwardForm, supplierId: e.target.value })}
-              >
-                <option value="">Default material supplier</option>
-                {(data.suppliers || []).map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                aria-label="Purchase document type"
-                className={`px-2 py-2 ${theme.inputBg}`}
-                value={inwardForm.documentType || 'INTERNAL_VOUCHER'}
-                onChange={(e) => setInwardForm({ ...inwardForm, documentType: e.target.value })}
-              >
-                <option value="INTERNAL_VOUCHER">GST · No — Non-GST bill</option>
-                <option value="GST_INVOICE">GST · Yes — Tax invoice</option>
-              </select>
-              {[
-                ['documentNumber', 'Document number'],
-                ['lotReference', 'Supplier lot reference'],
-                ['grade', 'Grade / quality'],
-                ['thickness', 'Thickness / specification'],
-              ].map(([field, label]) => (
-                <input
-                  key={field}
-                  aria-label={label}
-                  placeholder={label}
-                  maxLength={120}
-                  required={field === 'documentNumber' && inwardForm.documentType === 'GST_INVOICE'}
-                  className={`px-2 py-2 ${theme.inputBg}`}
-                  value={inwardForm[field] || ''}
-                  onChange={(e) => setInwardForm({ ...inwardForm, [field]: e.target.value })}
-                />
+        <EntryDialog
+          id="grn-title"
+          theme={theme}
+          title={'Receive Purchase Bill (GRN)' + (inwardForm.purchaseOrderId ? ' · Against PO' : '')}
+          closeLabel="Close purchase receipt"
+          onClose={() => setInwardModal(null)}
+          onSubmit={handleConfirmInward}
+          onChange={() => setInwardError('')}
+          error={inwardError}
+          submitLabel="Save GRN Bill"
+        >
+          <p className="font-bold text-teal-600">
+            {inwardModal.name} • {inwardModal.unit}
+          </p>
+          <label className="block">
+            Supplier
+            <select
+              aria-label="Supplier"
+              className={`w-full px-2 py-2 ${theme.inputBg}`}
+              value={inwardForm.supplierId || ''}
+              disabled={Boolean(inwardForm.purchaseOrderId)}
+              onChange={(e) => setInwardForm({ ...inwardForm, supplierId: e.target.value })}
+            >
+              <option value="">Default material supplier</option>
+              {(data.suppliers || []).map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.name}
+                </option>
               ))}
-            </div>
-            {inwardForm.documentType === 'GST_INVOICE' && (
-              <label>
-                GST %{' '}
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  required
-                  step=".01"
-                  value={inwardForm.gstRate ?? 18}
-                  className={theme.inputBg + ' w-20 rounded p-2'}
-                  onChange={(e) => setInwardForm({ ...inwardForm, gstRate: e.target.value })}
-                />
-              </label>
-            )}
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <select
+              aria-label="Purchase document type"
+              className={`px-2 py-2 ${theme.inputBg}`}
+              value={inwardForm.documentType || 'INTERNAL_VOUCHER'}
+              onChange={(e) => setInwardForm({ ...inwardForm, documentType: e.target.value })}
+            >
+              <option value="INTERNAL_VOUCHER">GST · No — Non-GST bill</option>
+              <option value="GST_INVOICE">GST · Yes — Tax invoice</option>
+            </select>
+            {[
+              ['documentNumber', 'Document number'],
+              ['lotReference', 'Supplier lot reference'],
+              ['grade', 'Grade / quality'],
+              ['thickness', 'Thickness / specification'],
+            ].map(([field, label]) => (
+              <input
+                key={field}
+                aria-label={label}
+                placeholder={label}
+                maxLength={120}
+                required={field === 'documentNumber' && inwardForm.documentType === 'GST_INVOICE'}
+                className={`px-2 py-2 ${theme.inputBg}`}
+                value={inwardForm[field] || ''}
+                onChange={(e) => setInwardForm({ ...inwardForm, [field]: e.target.value })}
+              />
+            ))}
+          </div>
+          {inwardForm.documentType === 'GST_INVOICE' && (
             <label>
-              Payment{' '}
-              <select
-                value={inwardForm.paymentStatus || 'Credit'}
-                onChange={(e) => setInwardForm({ ...inwardForm, paymentStatus: e.target.value, paidNow: '' })}
-                className={theme.inputBg + ' p-2'}
-              >
-                <option>Credit</option>
-                <option>Partial</option>
-                <option>Paid</option>
-              </select>
+              GST %{' '}
+              <input
+                type="number"
+                min="0"
+                max="100"
+                required
+                step=".01"
+                value={inwardForm.gstRate ?? 18}
+                className={theme.inputBg + ' w-20 rounded p-2'}
+                onChange={(e) => setInwardForm({ ...inwardForm, gstRate: e.target.value })}
+              />
             </label>
-            <label>
-              Paid via{' '}
-              <select
-                disabled={!inwardForm.paymentStatus || inwardForm.paymentStatus === 'Credit'}
-                className={theme.inputBg + ' p-2 rounded'}
-                value={inwardForm.paymentMode || 'Cash'}
-                onChange={(e) => setInwardForm({ ...inwardForm, paymentMode: e.target.value })}
-              >
-                <option>Cash</option>
-                <option>Bank</option>
-                <option>UPI</option>
-                <option>Cheque</option>
-              </select>
-            </label>
-            <p className="font-bold">Total incl. freight &amp; supplier GST · {fmtINR(purchaseTotal(inwardForm, inwardModal))}</p>
-            {inwardError && (
-              <p role="alert" className="rounded-lg bg-rose-100 p-2 text-[11px] font-semibold text-rose-800">
-                {inwardError}
-              </p>
-            )}
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Accepted Qty ({inwardModal.unit})</label>
-                <input
-                  aria-label="Qty"
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={inwardForm.qty}
-                  onChange={(e) => setInwardForm({ ...inwardForm, qty: e.target.value })}
-                  className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
-                  required
-                />
-              </div>
-              <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate / {inwardModal.unit} (₹)</label>
-                <input
-                  aria-label="Rate"
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={inwardForm.rate}
-                  onChange={(e) => setInwardForm({ ...inwardForm, rate: e.target.value })}
-                  className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
-                />
-                {(() => {
-                  const spec = { rawId: inwardModal.id, unit: inwardModal.unit, grade: inwardForm.grade, thickness: inwardForm.thickness };
-                  const supplierIntel = analyzeSupplierComparison(data.purchaseBills, spec, inwardForm);
-                  const comparable = purchaseComparables(data.purchaseBills, spec);
-                  const current = supplierIntel.current;
-                  const supplier = (data.suppliers || []).find((row) => row.id === inwardForm.supplierId);
-                  const same = comparable.filter((b) => supplier && b.supplierId === supplier.id);
-                  const rows = supplierIntel.others;
-                  return (
-                    <div className="space-y-1">
-                      <p>Same supplier vs others · same material, grade, thickness and unit</p>
-                      <PriceComparison
-                        kind="Purchase"
-                        unit={inwardModal.unit}
-                        value={inwardForm.rate}
-                        effectiveValue={current.landed ?? undefined}
-                        supplierIntel={supplierIntel}
-                        entries={same.map((b) => ({ ...b, reference: b.grnNumber, party: b.supplierName, effectiveRate: receiptRates(b).landed }))}
-                      />
-                      <details>
-                        <summary>All other suppliers ({rows.length})</summary>
-                        {rows.map((o) => (
-                          <p key={o.supplierId}>
-                            {o.supplierName} · {o.lastDate}: ₹{o.lastQuoted.toFixed(2)} quoted · ₹{o.lastLanded?.toFixed(2)} landed
-                            {o.rejectPct != null ? ' · ' + o.rejectPct.toFixed(1) + '% avg reject' : ''}
-                            {o.deltaVsCurrent != null ? ' · current differs by ₹' + o.deltaVsCurrent.toFixed(2) : ''}
-                          </p>
-                        ))}
-                      </details>
-                      <p>Pre-tax recorded rates. Landed includes freight per accepted unit; drying losses require measured usable quantity.</p>
-                    </div>
-                  );
-                })()}
-              </div>
+          )}
+          <label>
+            Payment{' '}
+            <select
+              value={inwardForm.paymentStatus || 'Credit'}
+              onChange={(e) => setInwardForm({ ...inwardForm, paymentStatus: e.target.value, paidNow: '' })}
+              className={theme.inputBg + ' p-2'}
+            >
+              <option>Credit</option>
+              <option>Partial</option>
+              <option>Paid</option>
+            </select>
+          </label>
+          <label>
+            Paid via{' '}
+            <select
+              disabled={!inwardForm.paymentStatus || inwardForm.paymentStatus === 'Credit'}
+              className={theme.inputBg + ' p-2 rounded'}
+              value={inwardForm.paymentMode || 'Cash'}
+              onChange={(e) => setInwardForm({ ...inwardForm, paymentMode: e.target.value })}
+            >
+              <option>Cash</option>
+              <option>Bank</option>
+              <option>UPI</option>
+              <option>Cheque</option>
+            </select>
+          </label>
+          <p className="font-bold">Total incl. freight &amp; supplier GST · {fmtINR(purchaseTotal(inwardForm, inwardModal))}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Accepted Qty ({inwardModal.unit})</label>
+              <input
+                aria-label="Qty"
+                type="number"
+                min="0"
+                step="any"
+                value={inwardForm.qty}
+                onChange={(e) => setInwardForm({ ...inwardForm, qty: e.target.value })}
+                className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+                required
+              />
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className={`block text-[10px] font-bold mb-1 text-rose-600`}>Rejected Qty (Not added to stock)</label>
-                <input
-                  aria-label="Rejected Qty (Not added to stock)"
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={inwardForm.rejectedQty}
-                  onChange={(e) => setInwardForm({ ...inwardForm, rejectedQty: e.target.value })}
-                  className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
-                />
-              </div>
-              <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Reject Reason</label>
-                <input
-                  aria-label="Reject Reason"
-                  type="text"
-                  placeholder="Moisture / cracks / grade"
-                  value={inwardForm.rejectReason}
-                  onChange={(e) => setInwardForm({ ...inwardForm, rejectReason: e.target.value })}
-                  className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
-                />
-              </div>
+            <div>
+              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate / {inwardModal.unit} (₹)</label>
+              <input
+                aria-label="Rate"
+                type="number"
+                min="0"
+                step="any"
+                value={inwardForm.rate}
+                onChange={(e) => setInwardForm({ ...inwardForm, rate: e.target.value })}
+                className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+              />
+              {(() => {
+                const spec = { rawId: inwardModal.id, unit: inwardModal.unit, grade: inwardForm.grade, thickness: inwardForm.thickness };
+                const supplierIntel = analyzeSupplierComparison(data.purchaseBills, spec, inwardForm);
+                const comparable = purchaseComparables(data.purchaseBills, spec);
+                const current = supplierIntel.current;
+                const supplier = (data.suppliers || []).find((row) => row.id === inwardForm.supplierId);
+                const same = comparable.filter((b) => supplier && b.supplierId === supplier.id);
+                const rows = supplierIntel.others;
+                return (
+                  <div className="space-y-1">
+                    <p>Same supplier vs others · same material, grade, thickness and unit</p>
+                    <PriceComparison
+                      kind="Purchase"
+                      unit={inwardModal.unit}
+                      value={inwardForm.rate}
+                      effectiveValue={current.landed ?? undefined}
+                      supplierIntel={supplierIntel}
+                      entries={same.map((b) => ({ ...b, reference: b.grnNumber, party: b.supplierName, effectiveRate: receiptRates(b).landed }))}
+                    />
+                    <details>
+                      <summary>All other suppliers ({rows.length})</summary>
+                      {rows.map((o) => (
+                        <p key={o.supplierId}>
+                          {o.supplierName} · {o.lastDate}: ₹{o.lastQuoted.toFixed(2)} quoted · ₹{o.lastLanded?.toFixed(2)} landed
+                          {o.rejectPct != null ? ' · ' + o.rejectPct.toFixed(1) + '% avg reject' : ''}
+                          {o.deltaVsCurrent != null ? ' · current differs by ₹' + o.deltaVsCurrent.toFixed(2) : ''}
+                        </p>
+                      ))}
+                    </details>
+                    <p>Pre-tax recorded rates. Landed includes freight per accepted unit; drying losses require measured usable quantity.</p>
+                  </div>
+                );
+              })()}
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Freight ₹</label>
-                <input
-                  aria-label="Freight ₹"
-                  type="number"
-                  min="0"
-                  value={inwardForm.freight}
-                  onChange={(e) => setInwardForm({ ...inwardForm, freight: e.target.value })}
-                  className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`}
-                />
-              </div>
-              <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Paid Now ₹</label>
-                <input
-                  aria-label="Paid Now ₹"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  disabled={inwardForm.paymentStatus !== 'Partial'}
-                  placeholder="Partial payment only"
-                  value={
-                    inwardForm.paymentStatus === 'Paid'
-                      ? purchaseTotal(inwardForm, inwardModal)
-                      : inwardForm.paymentStatus === 'Partial'
-                        ? inwardForm.paidNow
-                        : 0
-                  }
-                  onChange={(e) => setInwardForm({ ...inwardForm, paidNow: e.target.value })}
-                  className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`}
-                />
-              </div>
-              <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Vehicle No.</label>
-                <input
-                  aria-label="Vehicle No."
-                  type="text"
-                  placeholder="UP-32-XX"
-                  value={inwardForm.vehicleNo}
-                  onChange={(e) => setInwardForm({ ...inwardForm, vehicleNo: e.target.value })}
-                  className={`w-full px-2.5 py-2 rounded-xl font-mono uppercase ${theme.inputBg}`}
-                />
-              </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className={`block text-[10px] font-bold mb-1 text-rose-600`}>Rejected Qty (Not added to stock)</label>
+              <input
+                aria-label="Rejected Qty (Not added to stock)"
+                type="number"
+                min="0"
+                step="any"
+                value={inwardForm.rejectedQty}
+                onChange={(e) => setInwardForm({ ...inwardForm, rejectedQty: e.target.value })}
+                className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+              />
             </div>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => setInwardModal(null)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>
-                Cancel
-              </button>
-              <button type="submit" className="flex-1 py-2 rounded-xl bg-teal-600 text-white font-black cursor-pointer">
-                Save GRN Bill
-              </button>
+            <div>
+              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Reject Reason</label>
+              <input
+                aria-label="Reject Reason"
+                type="text"
+                placeholder="Moisture / cracks / grade"
+                value={inwardForm.rejectReason}
+                onChange={(e) => setInwardForm({ ...inwardForm, rejectReason: e.target.value })}
+                className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
+              />
             </div>
-          </form>
-        </div>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Freight ₹</label>
+              <input
+                aria-label="Freight ₹"
+                type="number"
+                min="0"
+                value={inwardForm.freight}
+                onChange={(e) => setInwardForm({ ...inwardForm, freight: e.target.value })}
+                className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`}
+              />
+            </div>
+            <div>
+              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Paid Now ₹</label>
+              <input
+                aria-label="Paid Now ₹"
+                type="number"
+                min="0"
+                step="0.01"
+                disabled={inwardForm.paymentStatus !== 'Partial'}
+                placeholder="Partial payment only"
+                value={
+                  inwardForm.paymentStatus === 'Paid' ? purchaseTotal(inwardForm, inwardModal) : inwardForm.paymentStatus === 'Partial' ? inwardForm.paidNow : 0
+                }
+                onChange={(e) => setInwardForm({ ...inwardForm, paidNow: e.target.value })}
+                className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`}
+              />
+            </div>
+            <div>
+              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Vehicle No.</label>
+              <input
+                aria-label="Vehicle No."
+                type="text"
+                placeholder="UP-32-XX"
+                value={inwardForm.vehicleNo}
+                onChange={(e) => setInwardForm({ ...inwardForm, vehicleNo: e.target.value })}
+                className={`w-full px-2.5 py-2 rounded-xl font-mono uppercase ${theme.inputBg}`}
+              />
+            </div>
+          </div>
+        </EntryDialog>
       )}
 
       {paySupModal && (
@@ -1229,11 +1226,18 @@ export default function ProductionPage({ data, theme, showToast }) {
       )}
 
       {showAddRaw && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleCreateRaw} className={`${theme.cardBg} w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
-            <h3 className={`text-sm font-black ${theme.textMain}`}>Add Raw Material</h3>
+        <EntryDialog
+          id="raw-title"
+          theme={theme}
+          title="Add Raw Material"
+          closeLabel="Close add raw material"
+          onClose={() => setShowAddRaw(false)}
+          onSubmit={handleCreateRaw}
+          error={entryError}
+        >
+          <label>
+            Material name
             <input
-              aria-label="Any item · Fanthi, Core, Face, etc."
               type="text"
               placeholder="Any item · Fanthi, Core, Face, etc."
               value={newRaw.name}
@@ -1241,22 +1245,26 @@ export default function ProductionPage({ data, theme, showToast }) {
               className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
               required
             />
-            <div className="grid grid-cols-2 gap-2">
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label>
+              Category
               <input
-                aria-label="Any category"
                 list="raw-kinds"
                 className={theme.inputBg + ' rounded-xl px-2 min-w-0'}
                 placeholder="Any category"
                 value={newRaw.category}
                 onChange={(e) => setNewRaw({ ...newRaw, category: e.target.value })}
               />
-              <datalist id="raw-kinds">
-                {['Fanthi · फंठी', 'Core Veneer', 'Face Veneer', 'Glue / Chemical', 'Timber', 'Fuel & Utility', 'Packaging', 'Other'].map((x) => (
-                  <option key={x} value={x} />
-                ))}
-              </datalist>
+            </label>
+            <datalist id="raw-kinds">
+              {['Fanthi · फंठी', 'Core Veneer', 'Face Veneer', 'Glue / Chemical', 'Timber', 'Fuel & Utility', 'Packaging', 'Other'].map((x) => (
+                <option key={x} value={x} />
+              ))}
+            </datalist>
+            <label>
+              Unit
               <input
-                aria-label="Unit (CFT, Sheets, Kg)"
                 type="text"
                 placeholder="Unit (CFT, Sheets, Kg)"
                 value={newRaw.unit}
@@ -1264,53 +1272,59 @@ export default function ProductionPage({ data, theme, showToast }) {
                 className={`px-3 py-2 rounded-xl ${theme.inputBg}`}
                 required
               />
-            </div>
-            <div className="grid grid-cols-3 gap-2">
+            </label>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <label>
+              Opening quantity
               <input
-                aria-label="Opening quantity"
                 type="number"
+                min="0"
+                step="any"
                 placeholder="Stock"
                 value={newRaw.stockQty}
                 onChange={(e) => setNewRaw({ ...newRaw, stockQty: e.target.value })}
                 className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
                 required
               />
+            </label>
+            <label>
+              Low stock level
               <input
-                aria-label="Min Alert"
                 type="number"
+                min="0"
+                step="any"
                 placeholder="Min Alert"
                 value={newRaw.minQty}
                 onChange={(e) => setNewRaw({ ...newRaw, minQty: e.target.value })}
                 className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
               />
+            </label>
+            <label>
+              Rate per unit ₹
               <input
-                aria-label="Rate ₹"
                 type="number"
+                min="0"
+                step="any"
                 placeholder="Rate ₹"
                 value={newRaw.avgCost}
                 onChange={(e) => setNewRaw({ ...newRaw, avgCost: e.target.value })}
                 className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
                 required
               />
-            </div>
+            </label>
+          </div>
+          <label>
+            Supplier name
             <input
-              aria-label="Supplier Name"
               type="text"
               placeholder="Supplier Name"
               value={newRaw.supplier}
               onChange={(e) => setNewRaw({ ...newRaw, supplier: e.target.value })}
               className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
             />
-            <div className="flex gap-2">
-              <button type="button" onClick={() => setShowAddRaw(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>
-                Cancel
-              </button>
-              <button type="submit" className="flex-1 py-2 rounded-xl bg-teal-600 text-white font-black cursor-pointer">
-                Save
-              </button>
-            </div>
-          </form>
-        </div>
+          </label>
+        </EntryDialog>
       )}
 
       {showAddSup && (
@@ -1331,8 +1345,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                 aria-label="Supplier mobile number"
                 type="tel"
                 required
-                inputMode="numeric"
-                pattern="[0-9]{10}"
+                inputMode="tel"
                 placeholder="10-digit mobile *"
                 value={newSup.phone}
                 onChange={(e) => setNewSup({ ...newSup, phone: e.target.value })}

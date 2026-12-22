@@ -20,7 +20,7 @@ export function connect(user, notify) {
       }
     }
   } catch {
-    throw Error('Browser storage unavailable. Allow storage before entering data.');
+    throw Error('This device cannot keep drafts. Allow this site to save files, then reopen the app.');
   }
   pending.sort((a, b) => a.expectedVersion - b.expectedVersion);
   let exported = false;
@@ -38,7 +38,7 @@ export function connect(user, notify) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 3000);
     exported = true;
-    status('Open the downloaded file and check all entries before clearing this device.', true);
+    status('Check the downloaded copy before clearing your drafts.', true);
   }
   function discard() {
     if (!exported || !confirm('I verified the downloaded records. Clear these local drafts and reload?')) return;
@@ -48,11 +48,11 @@ export function connect(user, notify) {
   }
   async function flush() {
     if (saving || !active) return;
-    if (damaged.length) return status('Damaged drafts are isolated. Export them for review before clearing.', true);
+    if (damaged.length) return status('Some drafts could not be opened. Download them before clearing them.', true);
     saving = true;
     try {
       while (pending.length) {
-        status('Saving to D1…');
+        status('Saving changes…');
         const first = pending[0];
         let saved = await apiClient.saveFactoryState(first, AbortSignal.timeout?.(35000));
         if (!active) return;
@@ -62,7 +62,7 @@ export function connect(user, notify) {
           saved = await apiClient.getFactoryState();
         }
         if (!active) return;
-        if (!saved?.state || !saved.version) throw Error('Missing database confirmation.');
+        if (!saved?.state || !saved.version) throw Error('We could not confirm the save. Try again.');
         confirmed = saved.state;
         confirmedVersion = saved.version;
         if (pending.length === 1) factoryStore.applyRemoteState(saved.state, saved.version);
@@ -73,7 +73,7 @@ export function connect(user, notify) {
       }
       notify(null);
     } catch (e) {
-      status(e.message || 'Pending change', true);
+      status(e.message || 'We could not confirm the save. Try again.', true);
     } finally {
       saving = false;
     }
@@ -83,13 +83,13 @@ export function connect(user, notify) {
     try {
       localStorage.setItem(prefix + command.id, JSON.stringify(row));
     } catch {
-      throw Error('Draft could not be saved. Keep this form open and free browser storage before retrying.');
+      throw Error('This device could not keep a draft. Keep the form open, free up space and try again.');
     }
     pending.push(row);
   };
   factoryStore.setRemoteSync(flush);
-  if (damaged.length) status('Unreadable local draft. Export and inspect before clearing.', true);
-  else if (pending.length) status('Unsynced work from an earlier session. Retry to check its receipt.', true);
+  if (damaged.length) status('Some drafts could not be opened. Download them before clearing them.', true);
+  else if (pending.length) status('You have unfinished entries. Tap Retry to check and save them.', true);
   return () => {
     active = false;
     factoryStore.setRemoteSync(null);

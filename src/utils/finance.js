@@ -22,7 +22,11 @@ export function applyReceipt(data, partyId, value, billId) {
       part = Math.min(due, left);
     left = round2(left - part);
     allocations.push({ billId: bill.id, billNumber: bill.billNumber, amount: part });
-    applied.set(bill.id, { ...bill, paidAmount: round2(Number(bill.paidAmount || 0) + part), status: due === part ? 'PAID' : 'PARTIAL' });
+    applied.set(bill.id, {
+      ...bill,
+      paidAmount: round2(Number(bill.paidAmount || 0) + part),
+      status: due === part ? 'PAID' : 'PARTIAL',
+    });
   }
   if (billId && left) throw Error('Payment exceeds the invoice balance.');
   return {
@@ -35,7 +39,8 @@ export function applyReceipt(data, partyId, value, billId) {
 
 export function checkNumber(value, name, min = 0) {
   const v = Number(value);
-  if (!Number.isFinite(v) || v < min || v !== round2(v) || v > 1e10) throw Error('Invalid ' + name + '. Use at most two decimals.');
+  if (!Number.isFinite(v) || v < min || v !== round2(v) || v > 1e10)
+    throw Error('Invalid ' + name + '. Use at most two decimals.');
   return v;
 }
 export function returnLines(bill, notes, request) {
@@ -53,7 +58,9 @@ export function returnLines(bill, notes, request) {
     const qty = Math.min(it.qty - used, Number(remaining.get(id) || 0));
     if (!qty) return;
     remaining.set(id, remaining.get(id) - qty);
-    const taxable = Number(it.taxable ?? round2(it.qty * (it.sqftPerSheet || 32) * it.ratePerSqFt * (1 - (it.discountPct || 0) / 100)));
+    const taxable = Number(
+      it.taxable ?? round2(it.qty * (it.sqftPerSheet || 32) * it.ratePerSqFt * (1 - (it.discountPct || 0) / 100))
+    );
     lines.push({
       ...it,
       lineIndex: index,
@@ -103,4 +110,30 @@ export function priceJob(data, contractor, outputs, lines) {
       });
     }
   return rates;
+}
+
+// Older invoices stored the goods subtotal and the two charges separately.
+export function invoiceBeforeTax(bill) {
+  return round2(
+    Number(
+      bill.taxBase ??
+        Number(bill.subTaxable ?? sum(bill.items || [], (i) => Number(i.taxable || 0))) +
+          Number(bill.loadingCharges || 0) +
+          Number(bill.freightCharges || 0)
+    )
+  );
+}
+
+// Both dashboards follow the selected invoices, including linked returns.
+// The monthly GST register counts each document in its own month.
+export function salesBreakdown(bills, creditNotes = []) {
+  const active = bills.filter((b) => b.status !== 'VOID');
+  const numbers = new Set(active.map((b) => b.billNumber));
+  const notes = creditNotes.filter((c) => numbers.has(c.origBillNumber));
+  const total = round2(sum(active, invoiceBeforeTax) - sum(notes, (c) => Number(c.subTaxable || 0)));
+  const charges = round2(
+    sum(active, (b) => Number(b.loadingCharges || 0) + Number(b.freightCharges || 0)) -
+      sum(notes, (c) => Number(c.returnedCharges || 0))
+  );
+  return { total, charges, goods: round2(total - charges) };
 }

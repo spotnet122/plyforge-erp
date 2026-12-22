@@ -42,6 +42,11 @@ export function capacityPlan({
   return { limits, missing, gross, bottlenecks, accepted };
 }
 export function dailyActual(data, day, productId) {
+  const { accepted, reject, loggedRuns, cycles, pending } = productionOutput(data, day, productId);
+  return { accepted, reject, loggedRuns, cycles, pending };
+}
+
+export function productionOutput(data, day, productId) {
   const match = (id) => !productId || id === productId;
   const jobs = data.contractJobs || [];
   const linkedJobs = new Set(jobs.filter((j) => Array.isArray(j.pressRuns) && j.pressRuns.length).map((j) => j.id));
@@ -53,18 +58,19 @@ export function dailyActual(data, day, productId) {
     cycles = 0,
     pending = 0;
   for (const batch of data.productionBatches || []) {
-    if (batch.date !== day || linkedJobs.has(batch.jobId || batch.contractJobId) || pressRunIds.has(batch.pressRunId)) continue;
+    if ((day && batch.date !== day) || linkedJobs.has(batch.jobId || batch.contractJobId) || pressRunIds.has(batch.pressRunId)) continue;
     if (match(batch.productId)) {
       accepted += n(batch.aGradeSheets);
       reject += n(batch.scrapSheets);
     }
     if (batch.bGradeProductId && match(batch.bGradeProductId)) accepted += n(batch.bGradeSheets);
   }
+  const press = accepted;
   for (const j of jobs) {
-    const runs = (j.pressRuns || []).filter((r) => (r.date || String(r.start || '').slice(0, 10)) === day && match(r.productId));
+    const runs = (j.pressRuns || []).filter((r) => (!day || (r.date || String(r.start || '').slice(0, 10)) === day) && match(r.productId));
     loggedRuns += runs.length;
     cycles += runs.reduce((a, r) => a + n(r.cycles), 0);
-    if ((j.approvedOn || j.receivedOn || j.date) !== day) continue;
+    if (day && (j.approvedOn || j.receivedOn || j.date) !== day) continue;
     for (const o of j.outputs || [])
       if (match(o.productId)) {
         if (goodJob(j)) {
@@ -73,7 +79,7 @@ export function dailyActual(data, day, productId) {
         } else pending += n(o.goodQty);
       }
   }
-  return { accepted, reject, loggedRuns, cycles, pending };
+  return { accepted, press, contractor: accepted - press, reject, loggedRuns, cycles, pending };
 }
 export function factoryExceptions(data, day, { leadDays, bufferDays, quoteDays, creditDays } = {}) {
   const out = [];

@@ -1,3 +1,5 @@
+import { invoiceBeforeTax, salesBreakdown } from '../utils/finance.js';
+import { backupName, backupSize } from '../utils/recordMessages.js';
 import { stockRegister } from '../utils/registers.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Palette, Settings, Download, Upload, RotateCcw, Trash2, Plus, Coins, FileSpreadsheet, ShieldCheck, Layers } from 'lucide-react';
@@ -20,7 +22,7 @@ function gstRegister(data) {
       igst: -c.igst,
       grandTotal: -c.grandTotal,
     }));
-  return [...bills.map((b) => ({ ...b, subTaxable: b.taxBase ?? b.subTaxable })), ...notes];
+  return [...bills.map((b) => ({ ...b, subTaxable: invoiceBeforeTax(b) })), ...notes];
 }
 export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme, activeRole = 'OWNER', showToast }) {
   const [subTab, setSubTab] = useState('accounts'); // 'accounts' | 'ca' | 'themes'
@@ -59,18 +61,11 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
   }, [data.settings]);
 
   const pnl = useMemo(() => {
-    const valid = data.bills.filter((b) => b.status !== 'VOID');
-    const revenue = valid.reduce(
-      (a, b) =>
-        a +
-        Number(b.taxBase ?? b.subTaxable ?? 0) -
-        data.creditNotes.filter((c) => c.origBillNumber === b.billNumber).reduce((n, c) => n + Number(c.subTaxable), 0),
-      0
-    );
+    const sales = salesBreakdown(data.bills, data.creditNotes);
     const gstOut = gstRegister(data).reduce((a, b) => a + Number(b.cgst || 0) + Number(b.sgst || 0) + Number(b.igst || 0), 0);
     const expTotal = data.expenses.filter((item) => item.status !== 'VOID').reduce((a, e) => a + Number(e.amount || 0), 0);
     const payrollPaid = data.salaryPayouts.reduce((a, p) => a + Number(p.netPaid || 0), 0);
-    return { revenue, gstOut, expTotal, payrollPaid };
+    return { sales, gstOut, expTotal, payrollPaid };
   }, [data]);
 
   const [month, setMonth] = useState(todayISO().slice(0, 7));
@@ -81,7 +76,8 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
     const b2c = gstBills.filter((b) => !(b.partyGstin && b.partyGstin.trim().length === 15));
 
     const sumTax = (arr) => ({
-      count: arr.length,
+      invoices: arr.filter((row) => !row.origBillNumber).length,
+      creditNotes: arr.filter((row) => row.origBillNumber).length,
       taxable: arr.reduce((a, b) => a + Number(b.subTaxable || 0), 0),
       cgst: arr.reduce((a, b) => a + Number(b.cgst || 0), 0),
       sgst: arr.reduce((a, b) => a + Number(b.sgst || 0), 0),
@@ -128,7 +124,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
       a.download = `plyforge-factory-backup-${todayISO()}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      showToast('Export requested. Check the downloaded JSON before changing records.');
+      showToast('Backup download started. Check the file in Downloads.');
     } catch (err) {
       showToast(err.message, true);
     }
@@ -146,6 +142,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
         showToast(err.message, true);
       }
     };
+    reader.onerror = () => showToast('Could not open this file. Choose another backup.', true);
     reader.readAsText(file);
   };
 
@@ -188,8 +185,11 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
         <div className="space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-emerald-500 min-w-0`}>
-              <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Goods Sales (Ex-Tax)</span>
-              <div className="text-lg font-black font-mono text-emerald-600 truncate mt-0.5">{fmtINR(pnl.revenue)}</div>
+              <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Sales before tax</span>
+              <div className="text-lg font-black font-mono text-emerald-600 truncate mt-0.5">{fmtINR(pnl.sales.total)}</div>
+              <p className={`mt-1 text-[11px] ${theme.textMuted}`}>
+                Goods {fmtINR(pnl.sales.goods)} · Loading &amp; freight {fmtINR(pnl.sales.charges)}
+              </p>
             </div>
             <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-indigo-600 min-w-0`}>
               <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>GST Output Tax</span>
@@ -366,7 +366,8 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
                 <thead className={theme.tableHead}>
                   <tr>
                     <th className="px-3 py-2">Supply Category</th>
-                    <th className="px-3 py-2 text-right">Bills</th>
+                    <th className="px-3 py-2 text-right">Invoices</th>
+                    <th className="px-3 py-2 text-right">Credit notes</th>
                     <th className="px-3 py-2 text-right">Taxable ₹</th>
                     <th className="px-3 py-2 text-right">CGST</th>
                     <th className="px-3 py-2 text-right">SGST</th>
@@ -381,7 +382,8 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
                   ].map((item) => (
                     <tr key={item.label}>
                       <td className={`px-3 py-2.5 font-bold ${theme.textMain}`}>{item.label}</td>
-                      <td className="px-3 py-2.5 text-right font-mono">{item.row.count}</td>
+                      <td className="px-3 py-2.5 text-right font-mono">{item.row.invoices}</td>
+                      <td className="px-3 py-2.5 text-right font-mono">{item.row.creditNotes}</td>
                       <td className="px-3 py-2.5 text-right font-mono">{fmtINR(item.row.taxable)}</td>
                       <td className="px-3 py-2.5 text-right font-mono text-indigo-600">{fmtINR(item.row.cgst)}</td>
                       <td className="px-3 py-2.5 text-right font-mono text-indigo-600">{fmtINR(item.row.sgst)}</td>
@@ -516,7 +518,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
                     <Upload className="w-3.5 h-3.5" /> Restore Backup
                   </button>
                 )}
-                <input aria-label="Restore JSON file" ref={fileRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
+                <input aria-label="Choose a backup file" ref={fileRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
                 {activeRole === 'OWNER' && (
                   <>
                     <button
@@ -527,7 +529,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
                         try {
                           await apiClient.createBackup();
                           await loadCloudBackups();
-                          showToast('Cloud backup snapshot saved.');
+                          showToast('Online backup saved.');
                         } catch (err) {
                           showToast(err.message, true);
                         } finally {
@@ -536,7 +538,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
                       }}
                       className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-bold flex items-center gap-1 cursor-pointer"
                     >
-                      Save Cloud Backup
+                      Save Online Backup
                     </button>
                     <button
                       type="button"
@@ -554,24 +556,26 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
               </div>
               {activeRole === 'OWNER' && cloudBackups.length > 0 && (
                 <div className="pt-2 border-t border-stone-200/70 space-y-1.5 max-h-40 overflow-y-auto">
-                  <p className="text-xs">
-                    Cloud checkpoints · {cloudBackups.length} loaded · {cloudBackups.reduce((n, b) => n + Number(b.size_bytes || 0), 0).toLocaleString('en-IN')}{' '}
-                    bytes. Latest 20 automatic snapshots retained. Manual snapshots retained separately.
-                  </p>
+                  <p className="text-xs">Showing {cloudBackups.length} backups. Your last 20 automatic backups and all manual backups are kept.</p>
                   {cloudBackups.map((b) => (
                     <div key={b.id} className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 ${theme.subtleBg}`}>
                       <span className="text-xs break-words">
-                        <strong>v{b.version}</strong> · {b.reason} · {new Date(b.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST ·{' '}
-                        {b.size_bytes} bytes
+                        <strong>{backupName(b.reason)}</strong> · #{b.version} · {new Date(b.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}{' '}
+                        IST · {backupSize(b.size_bytes)}
                       </span>
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!window.confirm(`Restore factory state to backup v${b.version}?`)) return;
+                          if (
+                            !window.confirm(
+                              `Replace current records with backup #${b.version} from ${new Date(b.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST?`
+                            )
+                          )
+                            return;
                           try {
                             const res = await apiClient.restoreBackup(b.id, factoryStore.remoteVersion);
                             factoryStore.applyRemoteState(res.state, res.version);
-                            showToast(`Restored factory to backup v${b.version}.`);
+                            showToast(`Records restored from backup #${b.version}.`);
                           } catch (err) {
                             showToast(err.message, true);
                           }
@@ -584,7 +588,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
                   ))}
                   {more && (
                     <button type="button" className="font-bold p-2" onClick={() => loadCloudBackups(true)}>
-                      Older checkpoints
+                      Older backups
                     </button>
                   )}
                 </div>

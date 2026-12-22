@@ -58,6 +58,24 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
   const [draftRate, setDraftRate] = useState(String(data.finishedProducts[0]?.ratePerSqFt ?? 0));
   const [draftDisc, setDraftDisc] = useState('0');
   const [items, setItems] = useState([]);
+  const [lineError, setLineError] = useState('');
+  const quoteNumbers = useMemo(() => new Map((data.quotations || []).map((q) => [q.id, q.billNumber])), [data.quotations]);
+
+  const resetDocument = () => {
+    setItems([]);
+    setVehicleNo('');
+    setLrNumber('');
+    setEwayBill('');
+    setPaidAmount('');
+    setPaymentMode('Credit');
+    setLoadingCharges('0');
+    setFreightCharges('0');
+    setDraftSheets('');
+    setDraftDisc('0');
+    setDraftRate(String(selectedSku?.ratePerSqFt ?? 0));
+    setLineError('');
+  };
+  useEffect(() => setLineError(''), [selectedProdId, draftSheets, draftRate, draftDisc, billType, items]);
 
   // Modals
   const [showAddParty, setShowAddParty] = useState(false);
@@ -106,7 +124,17 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
   }, [selectedSku, draftSheets, draftRate, draftDisc]);
 
   const handleAddLineItem = () => {
-    if (!selectedSku || !draftPreview || draftPreview.qty <= 0) return;
+    if (!selectedSku || !draftPreview) return setLineError('Choose a product first. If the list is empty, add a product in Godown Stock.');
+    if (!Number.isSafeInteger(draftPreview.qty) || draftPreview.qty < 1) return setLineError('Enter the number of pieces as a whole number.');
+    if (!draftRate.trim() || !Number.isFinite(Number(draftRate)) || Number(draftRate) < 0) return setLineError('Enter a valid rate.');
+    if (Number(draftDisc) < 0 || Number(draftDisc) > 100) return setLineError('Enter a discount from 0 to 100%.');
+    const added = items.filter((i) => i.productId === selectedSku.id).reduce((sum, item) => sum + item.qty, 0);
+    const stock = Number(selectedSku.sheetStock || 0);
+    // A quote is a price proposal. Physical stock is checked when it becomes a bill.
+    if (billType !== 'QUOTE' && added + draftPreview.qty > stock) {
+      return setLineError(`Only ${stock} in stock. ${added} already on this bill. You can add ${Math.max(0, stock - added)} more.`);
+    }
+    setLineError('');
     setItems((prev) => [
       ...prev,
       {
@@ -175,7 +203,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
     try {
       if (billType === 'QUOTE') {
         const q = factoryStore.createQuotation(basePayload);
-        setItems([]);
+        resetDocument();
         showToast(`Quotation ${q.billNumber} saved!`);
         onPreviewBill(q);
         return;
@@ -187,15 +215,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
         paidAmount: paymentMode === 'Credit' ? 0 : paidAmount === '' ? billTotals.grandTotal : Number(paidAmount),
         paymentMode,
       });
-      setItems([]);
-      setVehicleNo('');
-      setLrNumber('');
-      setEwayBill('');
-      setPaidAmount('');
-      setPaymentMode('Credit');
-      setLoadingCharges('0');
-      setFreightCharges('0');
-      setDraftSheets('');
+      resetDocument();
       showToast(`${billType === 'GST' ? 'GST Invoice' : 'Non-GST Bill'} ${created.billNumber} saved!`);
       onPreviewBill(created);
     } catch (err) {
@@ -552,6 +572,11 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                   </div>
                 </div>
 
+                {lineError && (
+                  <p role="alert" className="rounded-lg bg-rose-100 p-2 text-xs font-semibold text-rose-800">
+                    {lineError}
+                  </p>
+                )}
                 <PriceComparison
                   kind="Sale"
                   unit="Sq.Ft"
@@ -1058,7 +1083,9 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                     </strong>
                     <p className="text-stone-600">
                       {order.status} · {order.items.reduce((sum, item) => sum + Number(item.qty || 0), 0)} sheets · Promised {order.deliveryDate}
-                      {order.quoteId ? ` · Quote ${order.billNumber}` : ''}
+                      {order.quoteId && (
+                        <> · Quote {order.quoteNumber || quoteNumbers.get(order.quoteId) || (order.status === 'OPEN' && order.billNumber) || 'unavailable'}</>
+                      )}
                     </p>
                   </div>
                   {order.status !== 'CANCELLED' && (
@@ -1337,8 +1364,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                 aria-label="Customer mobile number"
                 type="tel"
                 required
-                inputMode="numeric"
-                pattern="[0-9]{10}"
+                inputMode="tel"
                 placeholder="10-digit mobile *"
                 value={newParty.phone}
                 onChange={(e) => setNewParty({ ...newParty, phone: e.target.value })}

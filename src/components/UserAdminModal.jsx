@@ -1,3 +1,4 @@
+import { activityDetail, entryName } from '../utils/recordMessages.js';
 import React, { useEffect, useState } from 'react';
 import { apiClient } from '../services/apiClient';
 
@@ -106,10 +107,10 @@ export default function UserAdminModal({ onClose, owner }) {
         {logs.map((row) => (
           <div key={row.id} className="border-t pt-2 text-xs break-words">
             <b>
-              {row.user_name} · {row.action}
+              {row.user_name} · {entryName(row.action)}
             </b>{' '}
             · {new Date(row.created_at).toLocaleString('en-IN')}
-            <p>{row.summary}</p>
+            <p>{activityDetail(row, users)}</p>
           </div>
         ))}
       </section>

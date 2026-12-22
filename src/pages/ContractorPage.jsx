@@ -25,6 +25,11 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
   const button = 'rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 py-2 text-xs font-extrabold text-white cursor-pointer transition';
 
   const [error, setError] = useState('');
+  const errorRef = React.useRef(null);
+  React.useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
+  const [issueError, setIssueError] = useState('');
   const [contractor, setContractor] = useState({ name: '', phone: '', ratePerSheet: '' });
   const [issue, setIssue] = useState({ contractorId: '', rawId: '', qty: '', date: todayISO(), note: '' });
   const [materials, setMaterials] = useState([]);
@@ -46,13 +51,14 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
   const contractorAdjTotal = (contractorId) =>
     round2((data.contractorAdvances || []).filter((a) => a.contractorId === contractorId).reduce((s, a) => s + Number(a.amount || 0), 0));
 
-  const run = (action, message) => {
+  const run = (action, message, report = setError) => {
     try {
       action();
       setError('');
+      setIssueError('');
       showToast(message);
     } catch (cause) {
-      setError(cause.message);
+      report(cause.message);
     }
   };
 
@@ -72,7 +78,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
         </div>
       </header>
       {error && (
-        <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
+        <p role="alert" tabIndex={-1} ref={errorRef} className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
           {error}
         </p>
       )}
@@ -103,7 +109,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                 aria-label="Contractor mobile number"
                 required
                 className={field}
-                inputMode="numeric"
+                type="tel"
                 placeholder="10-digit mobile"
                 value={contractor.phone}
                 onChange={(e) => setContractor({ ...contractor, phone: e.target.value })}
@@ -281,14 +287,23 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
               value={issue.note}
               onChange={(e) => setIssue({ ...issue, note: e.target.value })}
             />
+            {issueError && (
+              <p role="alert" className="rounded-lg bg-rose-100 p-2 text-xs font-semibold text-rose-800">
+                {issueError}
+              </p>
+            )}
             <button
               type="button"
               className={button}
               onClick={() =>
-                run(() => {
-                  factoryStore.issueContractJob({ ...issue, materials });
-                  setMaterials([]);
-                }, 'Materials issued and stock updated.')
+                run(
+                  () => {
+                    factoryStore.issueContractJob({ ...issue, materials });
+                    setMaterials([]);
+                  },
+                  'Materials issued and stock updated.',
+                  setIssueError
+                )
               }
             >
               Create Job and Issue Materials

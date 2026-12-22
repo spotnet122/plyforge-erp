@@ -14,8 +14,29 @@ const ratePrecision = (n) => Math.round(n * 1e8) / 1e8;
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isRecordList = (value) => Array.isArray(value) && value.every(isRecord);
 
+// Only new master entries are normalized. Older documents keep their original contact details.
+function mobileDigits(value) {
+  return String(value ?? '')
+    .replace(/[^0-9]/g, '')
+    .replace(/^91(?=\d{10}$)/, '');
+}
+
+function contactMobile(input, records, role) {
+  const mobile = mobileDigits(input);
+  if (!/^\+?[\d ()-]+$/.test(String(input ?? '').trim()) || !/^[6-9]\d{9}$/.test(mobile) || /^(\d)\1{9}$/.test(mobile)) {
+    throw Error('Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9. Do not repeat the same digit ten times.');
+  }
+  if (records.some((record) => mobileDigits(record.phone) === mobile)) throw Error(role + ' phone already registered.');
+  return mobile;
+}
+
 function parseFactoryData(raw) {
-  const parsed = JSON.parse(raw);
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('Could not open this backup. Choose a backup file downloaded from this app.');
+  }
   if (!isRecord(parsed) || !isRecord(parsed.settings)) {
     throw new Error('The file is missing PlyForge factory settings.');
   }
@@ -45,7 +66,7 @@ function parseFactoryData(raw) {
   };
   for (const [key, example] of Object.entries(SEED_FACTORY_DATA)) {
     if (Array.isArray(example) && !isRecordList(data[key])) {
-      throw new Error(`Invalid PlyForge records in "${key}".`);
+      throw new Error(`Some entries in this backup are unreadable. Choose another backup.`);
     }
   }
   for (const key of [
@@ -63,7 +84,7 @@ function parseFactoryData(raw) {
   }
   for (const key of ['attendance', 'bomRecipes']) {
     if (!isRecord(data[key]) || !Object.values(data[key]).every(isRecord)) {
-      throw new Error(`Invalid PlyForge records in "${key}".`);
+      throw new Error(`Some entries in this backup are unreadable. Choose another backup.`);
     }
   }
   for (const records of [data.bills, data.quotations, data.creditNotes]) {
@@ -106,7 +127,7 @@ export class FactoryStore {
     try {
       this.lastStored = this.getStorage().getItem(STORAGE_KEY);
     } catch {
-      this.recovery = 'PlyForge could not read this browser’s storage. Allow site storage, then retry.';
+      this.recovery = 'This device cannot open saved drafts. Allow the site to save files and try again.';
       return;
     }
     if (this.lastStored !== null) {
@@ -160,9 +181,7 @@ export class FactoryStore {
         this.lastStored = raw;
       } catch (error) {
         if (error instanceof FactoryStorageError) throw error;
-        throw new FactoryStorageError(
-          'PlyForge could not save this change. Check available browser storage and site permissions, then retry.'
-        );
+        throw new FactoryStorageError('Could not save this entry. Free up space on this device and try again.');
       }
     }
     if (this.remoteSync && this.command) {
@@ -498,16 +517,12 @@ export class FactoryStore {
     });
   }
   addSupplier(sup) {
-    if (!sup.name?.trim() || this.data.suppliers.some((p) => p.phone === sup.phone?.trim()))
-      throw Error('Enter a name and a unique supplier mobile number.');
-
-    if (!/^\d{10}$/.test(String(sup.phone || '').replace(/\D/g, ''))) {
-      throw new Error('Supplier mobile number must contain 10 digits.');
-    }
+    if (!sup.name?.trim()) throw Error('Enter the supplier name.');
+    const phone = contactMobile(sup.phone, this.data.suppliers, 'Supplier');
     const created = {
       id: this._id(),
       name: sup.name.trim(),
-      phone: (sup.phone || '').trim(),
+      phone,
       city: (sup.city || '').trim(),
       category: sup.category || 'Timber Logs',
       payableBalance: Math.max(0, Number(sup.payableBalance || 0)),
@@ -654,9 +669,8 @@ export class FactoryStore {
   }
 
   addContractor({ name, phone, ratePerSheet }) {
-    const mobile = String(phone || '').replace(/\D/g, '');
-    if (this.data.contractors.some((c) => c.phone === mobile)) throw Error('Contractor phone already registered.');
-    if (!name?.trim() || mobile.length !== 10) throw new Error('Enter the contractor name and a 10-digit mobile number.');
+    if (!name?.trim()) throw Error('Enter the contractor name.');
+    const mobile = contactMobile(phone, this.data.contractors, 'Contractor');
     const rate = Number(ratePerSheet);
     if (!Number.isFinite(rate) || rate < 0) throw new Error('Enter a valid rate per accepted sheet.');
     const contractor = { id: this._id(), name: name.trim(), phone: mobile, ratePerSheet: rate, balance: 0 };
@@ -1266,16 +1280,12 @@ export class FactoryStore {
 
   // ── Parties, Payments, Quotations, Dual Bills & Credit Note Returns ──
   addParty(party) {
-    if (!party.name?.trim() || this.data.parties.some((p) => p.phone === party.phone?.trim()))
-      throw Error('Enter a name and a unique customer mobile number.');
-
-    if (!/^\d{10}$/.test(String(party.phone || '').replace(/\D/g, ''))) {
-      throw new Error('Customer mobile number must contain 10 digits.');
-    }
+    if (!party.name?.trim()) throw Error('Enter the customer name.');
+    const phone = contactMobile(party.phone, this.data.parties, 'Customer');
     const created = {
       id: this._id(),
       name: party.name.trim(),
-      phone: (party.phone || '').trim(),
+      phone,
       city: (party.city || '').trim(),
       gstin: (party.gstin || '').trim().toUpperCase(),
       creditLimit: Math.max(0, Number(party.creditLimit || 200000)),
@@ -1486,6 +1496,7 @@ export class FactoryStore {
       ...quote,
       id: this._id(),
       quoteId: quote.id,
+      quoteNumber: quote.billNumber,
       orderNumber: number,
       date: todayISO(),
       deliveryDate,

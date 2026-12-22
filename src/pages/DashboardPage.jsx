@@ -1,4 +1,4 @@
-import {dailyActual} from '../utils/factoryCEO.js'
+import { productionOutput } from '../utils/factoryCEO.js';
 import React, { useMemo } from 'react';
 import {
   Layers,
@@ -41,11 +41,8 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
 
     const totalReceivable = data.parties.reduce((a, p) => a + Number(p.balance || 0), 0);
     const totalSupplierPayable = (data.suppliers || []).reduce((a, s) => a + Number(s.payableBalance || 0), 0);
-    const outside=data.contractJobs.filter(j=>['APPROVED','SETTLED'].includes(j.status)).map(j=>({date:j.approvedOn,aGradeSheets:j.outputs.reduce((n,o)=>n+o.goodQty,0),bGradeSheets:0}))
-const pressedToday=dailyActual(data,today).accepted
-
-
-    const totalPressed = [...data.productionBatches,...outside].reduce((a, b) => a + Number(b.aGradeSheets || 0) + Number(b.bGradeSheets || 0), 0);
+    const todayOutput = productionOutput(data, today);
+    const allOutput = productionOutput(data);
 
     const activeEmps = data.employees.filter((e) => e.active !== false);
     const presentToday = activeEmps.filter((e) => {
@@ -70,8 +67,8 @@ const pressedToday=dailyActual(data,today).accepted
       stockValuation,
       totalReceivable,
       totalSupplierPayable,
-      pressedToday,
-      totalPressed,
+      todayOutput,
+      allOutput,
       activeEmpCount: activeEmps.length,
       presentToday,
       totalAdvances,
@@ -198,16 +195,17 @@ const pressedToday=dailyActual(data,today).accepted
           className={`${theme.cardBg} rounded-2xl p-3.5 border-t-4 border-t-emerald-600 cursor-pointer hover:shadow-md transition min-w-0`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Press Output</span>
+            <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Accepted today</span>
             <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
               <Factory className="w-4 h-4" />
             </span>
           </div>
           <div className={`text-lg sm:text-xl font-black font-mono mt-1.5 truncate ${theme.textMain}`}>
-            +{stats.pressedToday} <span className={`text-xs font-bold ${theme.textMuted}`}>/ {stats.totalPressed}</span>
+            {stats.todayOutput.accepted} <span className={`text-xs font-bold ${theme.textMuted}`}>pieces</span>
           </div>
-          <div className="text-[10px] mt-1.5 font-semibold text-emerald-600 truncate">
-            {data.productionBatches.length} Batches • {data.rawMaterials.length} Raw Items
+          <div className="text-[10px] mt-1.5 font-semibold text-emerald-600">
+            Press {stats.todayOutput.press} · Contractors {stats.todayOutput.contractor}
+            <span className={`block ${theme.textMuted}`}>All time {stats.allOutput.accepted} pieces</span>
           </div>
         </div>
 

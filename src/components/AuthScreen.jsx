@@ -116,7 +116,7 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
 
         {!apiAvailable && (
           <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 space-y-2">
-            <p className="font-black flex items-center gap-1.5"><WifiOff className="size-4" /> Unable to reach factory server</p>
+            <p className="font-black flex items-center gap-1.5"><WifiOff className="size-4" /> Cannot connect to SSM Infratech</p>
             <p className="leading-relaxed">
               Please check your internet connection and try again.
             </p>
@@ -170,7 +170,7 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
 
             {mode === 'forgot' && (
               <form onSubmit={submitForgot} className="space-y-3 text-xs">
-                <p className="text-stone-600">Enter your registered mobile or email. If email is configured, a 15-minute reset code will be sent — or ask the Owner for a reset code.</p>
+                <p className="text-stone-600">Enter your registered mobile number or email. Check your email for a code valid for 15 minutes. Operators can also ask the Owner for a code.</p>
                 <input aria-label="Mobile or Email" required className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Mobile or Email" value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })} />
                 <button disabled={busy} className="w-full rounded-xl bg-[#183f35] py-2.5 font-black text-white cursor-pointer">{busy ? 'Sending...' : 'Request Reset Code'}</button>
                 <button type="button" onClick={() => setMode('login')} className="w-full text-center font-bold text-stone-600 hover:underline cursor-pointer">← Back to Sign In</button>

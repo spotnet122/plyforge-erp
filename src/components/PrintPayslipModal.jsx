@@ -16,7 +16,7 @@ export default function PrintPayslipModal({ payout, settings, employees = [], on
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto print:static print:p-0 print:bg-white">
+    <div className="print-preview fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto print:static print:p-0 print:bg-white">
       <div className="bg-white text-zinc-900 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden print-only-sheet">
         <div className="no-print bg-zinc-900 text-white px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs font-bold">
@@ -51,7 +51,7 @@ export default function PrintPayslipModal({ payout, settings, employees = [], on
           </div>
         </div>
 
-        <div className="p-6 space-y-4 text-xs">
+        <div className="print-body p-6 space-y-4 text-xs">
           <div className="border-b-2 border-zinc-900 pb-3 flex justify-between items-start gap-3">
             <div>
               <h2 className="text-base font-black text-zinc-950">{settings.factoryName}</h2>

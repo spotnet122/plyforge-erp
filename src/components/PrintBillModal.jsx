@@ -34,7 +34,7 @@ export default function PrintBillModal({ bill, settings, onClose }) {
                 : 'Non-GST Bill';
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto print:static print:p-0 print:bg-white">
+    <div className="print-preview fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto print:static print:p-0 print:bg-white">
       <div
         className={`bg-white text-zinc-900 w-full ${printFormat === 'THERMAL' ? 'max-w-[360px]' : 'max-w-3xl'} rounded-2xl shadow-2xl overflow-hidden my-auto print-only-sheet`}
       >
@@ -104,7 +104,7 @@ export default function PrintBillModal({ bill, settings, onClose }) {
           </>
         )}
         {printFormat === 'THERMAL' ? (
-          <div className="p-4 font-mono text-[11px] space-y-2.5 text-zinc-950">
+          <div className="print-body p-4 font-mono text-[11px] space-y-2.5 text-zinc-950">
             <div className="text-center border-b border-dashed border-zinc-400 pb-2">
               <div className="font-black text-xs uppercase">{settings.factoryName}</div>
               <div className="text-[10px] text-zinc-600">Ph: {settings.phone}</div>
@@ -166,7 +166,7 @@ export default function PrintBillModal({ bill, settings, onClose }) {
           </div>
         ) : (
           /* ==================== A4 LASER FULL DOCUMENT VIEW ==================== */
-          <div className="p-6 sm:p-8 space-y-5 text-xs">
+          <div className="print-body p-6 sm:p-8 space-y-5 text-xs">
             <div
               className={`p-4 rounded-xl border-2 flex flex-col sm:flex-row justify-between gap-4 ${
                 isCreditNote

@@ -19,7 +19,7 @@ export async function sendPublicInquiry(client, form) {
     throw new Error('Could not send your inquiry. Your details are still here. Please try again.');
   }
   if (typeof result?.inquiry?.number !== 'string' || !result.inquiry.number.trim()) {
-    throw new Error('The server did not confirm receipt. Please try again.');
+    throw new Error('We did not confirm your inquiry. Please try again.');
   }
   return result.inquiry;
 }

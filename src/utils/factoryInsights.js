@@ -1,3 +1,4 @@
+import { salesBreakdown } from './finance.js';
 import { contractorSettlement } from './handover.js';
 import { dispatchLines } from './dispatch.js';
 import { round2, todayISO } from './plywoodMath.js';
@@ -374,6 +375,7 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
     customers: customersRanked,
     metrics: {
       salesExTax: round2(salesExTax),
+      invoiced: salesBreakdown(activeBills, data.creditNotes),
       estimatedCost: round2(estimatedCost),
       estimatedGrossMargin: round2(costCoverage - estimatedCost),
       costCoverage: round2(costCoverage),

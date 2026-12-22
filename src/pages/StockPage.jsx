@@ -1,5 +1,6 @@
+import EntryDialog from '../components/EntryDialog.jsx';
 import React, { useMemo, useState } from 'react';
-import { Layers, Plus, Search, Download, Minus, X } from 'lucide-react';
+import { Layers, Plus, Search, Download, Minus } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
 import { PLYWOOD_GRADES, GRADE_MAP, SHEET_SIZES, THICKNESS_LIST, getSizeSqFt, fmtINR, exportRowsToCSV } from '../utils/plywoodMath';
 
@@ -9,26 +10,7 @@ export default function StockPage({ data, theme, showToast }) {
   const [thickFilter, setThickFilter] = useState('ALL');
   const [sizeFilter, setSizeFilter] = useState('ALL');
   const [showAddModal, setShowAddModal] = useState(false);
-  const stockDialog = React.useRef(null);
   const [skuError, setSkuError] = useState('');
-  React.useLayoutEffect(() => {
-    if (!showAddModal) return;
-    const dialog = stockDialog.current;
-    dialog.showModal();
-    const viewport = window.visualViewport;
-    const fit = () => {
-      dialog.style.setProperty('--available', (viewport?.height || innerHeight) + 'px');
-      dialog.style.setProperty('--top', (viewport?.offsetTop || 0) + 'px');
-    };
-    fit();
-    viewport?.addEventListener('resize', fit);
-    viewport?.addEventListener('scroll', fit);
-    return () => {
-      viewport?.removeEventListener('resize', fit);
-      viewport?.removeEventListener('scroll', fit);
-      dialog.close();
-    };
-  }, [showAddModal]);
   const [adjustError, setAdjustError] = useState('');
 
   const [newSku, setNewSku] = useState({
@@ -364,232 +346,209 @@ export default function StockPage({ data, theme, showToast }) {
 
       {/* Add Plywood SKU Modal */}
       {showAddModal && (
-        <dialog
-          ref={stockDialog}
-          className={'stock-dialog ' + theme.cardBg + ' ' + theme.textMain}
-          aria-labelledby="stock-title"
-          onCancel={() => setShowAddModal(false)}
+        <EntryDialog
+          id="stock-title"
+          title="Add stock · New product"
+          theme={theme}
+          closeLabel="Close add stock"
+          onClose={() => setShowAddModal(false)}
+          onSubmit={handleAddSku}
+          error={skuError}
+          submitLabel="Save SKU"
         >
-          <form onSubmit={handleAddSku} className="stock-form text-xs">
-            <div className="flex items-center justify-between border-b border-stone-400/20 px-4 py-3">
-              <h3 id="stock-title" className="font-black text-base">
-                Add stock · New product
-              </h3>
-              <button type="button" aria-label="Close add stock" className="rounded-lg p-2" onClick={() => setShowAddModal(false)}>
-                <X size={18} />
-              </button>
-            </div>
-            <div className="stock-fields grid gap-3 px-4 py-3">
-              <label>
-                Product family
-                <select
-                  aria-label="Product family"
-                  className={theme.inputBg + ' rounded-xl p-2'}
-                  value={newSku.family || 'Plywood'}
-                  onChange={(e) =>
-                    setNewSku({
-                      ...newSku,
-                      doorType: '',
-                      frame: '',
-                      filling: '',
-                      face: '',
-                      finish: '',
-                      design: '',
-                      family: e.target.value,
-                      grade: e.target.value === 'Door' ? 'DOOR' : 'BWP-710',
-                    })
-                  }
-                >
-                  <option>Plywood</option>
-                  <option>Door</option>
-                </select>
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <label>
-                  SKU code
+          <label>
+            Product family
+            <select
+              aria-label="Product family"
+              className={theme.inputBg + ' rounded-xl p-2'}
+              value={newSku.family || 'Plywood'}
+              onChange={(e) =>
+                setNewSku({
+                  ...newSku,
+                  doorType: '',
+                  frame: '',
+                  filling: '',
+                  face: '',
+                  finish: '',
+                  design: '',
+                  family: e.target.value,
+                  grade: e.target.value === 'Door' ? 'DOOR' : 'BWP-710',
+                })
+              }
+            >
+              <option>Plywood</option>
+              <option>Door</option>
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label>
+              SKU code
+              <input
+                aria-label="Unique SKU"
+                placeholder="SKU code (auto)"
+                className={theme.inputBg + ' p-2'}
+                value={newSku.skuCode || ''}
+                onChange={(e) => setNewSku({ ...newSku, skuCode: e.target.value })}
+              />
+            </label>
+            <label>
+              Item HSN
+              <input
+                aria-label="Item HSN"
+                placeholder="Item HSN"
+                className={theme.inputBg + ' p-2'}
+                value={newSku.hsnCode || ''}
+                onChange={(e) => setNewSku({ ...newSku, hsnCode: e.target.value })}
+              />
+            </label>
+          </div>{' '}
+          {newSku.family === 'Door' && (
+            <div className="grid grid-cols-2 gap-2">
+              {['doorType', 'frame', 'filling', 'face', 'finish', 'design'].map((k) => (
+                <label key={k} className="capitalize">
+                  {k === 'doorType' ? 'Door type' : k}
                   <input
-                    aria-label="Unique SKU"
-                    placeholder="SKU code (auto)"
-                    className={theme.inputBg + ' p-2'}
-                    value={newSku.skuCode || ''}
-                    onChange={(e) => setNewSku({ ...newSku, skuCode: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Item HSN
-                  <input
-                    aria-label="Item HSN"
-                    placeholder="Item HSN"
-                    className={theme.inputBg + ' p-2'}
-                    value={newSku.hsnCode || ''}
-                    onChange={(e) => setNewSku({ ...newSku, hsnCode: e.target.value })}
-                  />
-                </label>
-              </div>{' '}
-              {newSku.family === 'Door' && (
-                <div className="grid grid-cols-2 gap-2">
-                  {['doorType', 'frame', 'filling', 'face', 'finish', 'design'].map((k) => (
-                    <label key={k} className="capitalize">
-                      {k === 'doorType' ? 'Door type' : k}
-                      <input
-                        key={k}
-                        required={k === 'doorType'}
-                        list={k === 'doorType' ? 'door-types' : undefined}
-                        placeholder={k === 'doorType' ? 'Door type or custom' : k}
-                        className={theme.inputBg + ' rounded-xl p-2 min-w-0'}
-                        value={newSku[k] || ''}
-                        onChange={(e) => setNewSku({ ...newSku, [k]: e.target.value })}
-                      />
-                    </label>
-                  ))}
-                  <datalist id="door-types">
-                    {['Flush', 'Decorative', 'Laminated', 'Panel', 'Solid Wood', 'Moulded', 'Membrane', 'Veneer', 'WPC', 'PVC', 'Glass'].map((t) => (
-                      <option key={t}>{t}</option>
-                    ))}
-                  </datalist>
-                </div>
-              )}
-              <label>
-                Product name
-                <input
-                  type="text"
-                  placeholder="Product Title"
-                  value={newSku.name}
-                  onChange={(e) => setNewSku({ ...newSku, name: e.target.value })}
-                  className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
-                  required
-                />
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                <label>
-                  Grade
-                  <select
-                    disabled={newSku.family === 'Door'}
-                    value={newSku.grade}
-                    onChange={(e) => setNewSku({ ...newSku, grade: e.target.value })}
-                    className={`px-2 py-2 rounded-xl ${theme.inputBg}`}
-                  >
-                    {PLYWOOD_GRADES.filter((g) => (newSku.family === 'Door' ? g.id === 'DOOR' : !['DOOR', 'FLUSH-DOOR'].includes(g.id))).map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Thickness
-                  <input
-                    required
-                    aria-label="Thickness"
-                    list="thicknesses"
+                    key={k}
+                    required={k === 'doorType'}
+                    list={k === 'doorType' ? 'door-types' : undefined}
+                    placeholder={k === 'doorType' ? 'Door type or custom' : k}
                     className={theme.inputBg + ' rounded-xl p-2 min-w-0'}
-                    value={newSku.thickness}
-                    onChange={(e) => setNewSku({ ...newSku, thickness: e.target.value })}
+                    value={newSku[k] || ''}
+                    onChange={(e) => setNewSku({ ...newSku, [k]: e.target.value })}
                   />
                 </label>
-                <datalist id="thicknesses">
-                  {THICKNESS_LIST.map((v) => (
-                    <option key={v}>{v}</option>
-                  ))}
-                </datalist>
-                <label>
-                  Size (ft)
-                  <input
-                    required
-                    aria-label="Size in feet"
-                    placeholder="7x3"
-                    list="sizes"
-                    className={theme.inputBg + ' rounded-xl p-2 min-w-0'}
-                    value={newSku.sizeId}
-                    onChange={(e) => setNewSku({ ...newSku, sizeId: e.target.value })}
-                  />
-                </label>
-                <datalist id="sizes">
-                  {SHEET_SIZES.map((v) => (
-                    <option key={v.id}>{v.id}</option>
-                  ))}
-                </datalist>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <label>
-                  Opening pieces
-                  <input
-                    min="0"
-                    type="number"
-                    placeholder="Opening Sheets"
-                    value={newSku.sheetStock}
-                    onChange={(e) => setNewSku({ ...newSku, sheetStock: e.target.value })}
-                    className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
-                    required
-                  />
-                </label>
-                <label>
-                  Low stock level
-                  <input
-                    min="0"
-                    type="number"
-                    placeholder="Min Stock Alert"
-                    value={newSku.minStock}
-                    onChange={(e) => setNewSku({ ...newSku, minStock: e.target.value })}
-                    className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
-                  />
-                </label>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <label>
-                  Rate / sq ft ₹
-                  <input
-                    step="0.01"
-                    min="0"
-                    type="number"
-                    placeholder="Rate / Sq.Ft ₹"
-                    value={newSku.ratePerSqFt}
-                    onChange={(e) => setNewSku({ ...newSku, ratePerSqFt: e.target.value })}
-                    className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
-                    required
-                  />
-                </label>
-                <label>
-                  Cost / sq ft ₹
-                  <input
-                    step="0.01"
-                    min="0"
-                    type="number"
-                    placeholder="Cost / Sq.Ft ₹"
-                    value={newSku.prodCostPerSqFt}
-                    onChange={(e) => setNewSku({ ...newSku, prodCostPerSqFt: e.target.value })}
-                    className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
-                  />
-                </label>
-              </div>
-              <label>
-                Godown location
-                <input
-                  type="text"
-                  placeholder="Godown Location"
-                  value={newSku.godown}
-                  onChange={(e) => setNewSku({ ...newSku, godown: e.target.value })}
-                  className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
-                />
-              </label>
+              ))}
+              <datalist id="door-types">
+                {['Flush', 'Decorative', 'Laminated', 'Panel', 'Solid Wood', 'Moulded', 'Membrane', 'Veneer', 'WPC', 'PVC', 'Glass'].map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </datalist>
             </div>
-            <div className="shrink-0 px-4 py-3 border-t border-stone-400/20">
-              {skuError && (
-                <p role="alert" className="bg-rose-50 text-rose-900 rounded-lg p-2 mb-2">
-                  {skuError}
-                </p>
-              )}
-              <div className="flex gap-2">
-                <button type="button" onClick={() => setShowAddModal(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>
-                  Cancel
-                </button>
-                <button type="submit" className="flex-1 py-2 rounded-xl bg-blue-600 text-white font-black cursor-pointer">
-                  Save SKU
-                </button>
-              </div>
-            </div>
-          </form>
-        </dialog>
+          )}
+          <label>
+            Product name
+            <input
+              type="text"
+              placeholder="Product Title"
+              value={newSku.name}
+              onChange={(e) => setNewSku({ ...newSku, name: e.target.value })}
+              className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
+              required
+            />
+          </label>
+          <div className="grid grid-cols-3 gap-2">
+            <label>
+              Grade
+              <select
+                disabled={newSku.family === 'Door'}
+                value={newSku.grade}
+                onChange={(e) => setNewSku({ ...newSku, grade: e.target.value })}
+                className={`px-2 py-2 rounded-xl ${theme.inputBg}`}
+              >
+                {PLYWOOD_GRADES.filter((g) => (newSku.family === 'Door' ? g.id === 'DOOR' : !['DOOR', 'FLUSH-DOOR'].includes(g.id))).map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Thickness
+              <input
+                required
+                aria-label="Thickness"
+                list="thicknesses"
+                className={theme.inputBg + ' rounded-xl p-2 min-w-0'}
+                value={newSku.thickness}
+                onChange={(e) => setNewSku({ ...newSku, thickness: e.target.value })}
+              />
+            </label>
+            <datalist id="thicknesses">
+              {THICKNESS_LIST.map((v) => (
+                <option key={v}>{v}</option>
+              ))}
+            </datalist>
+            <label>
+              Size (ft)
+              <input
+                required
+                aria-label="Size in feet"
+                placeholder="7x3"
+                list="sizes"
+                className={theme.inputBg + ' rounded-xl p-2 min-w-0'}
+                value={newSku.sizeId}
+                onChange={(e) => setNewSku({ ...newSku, sizeId: e.target.value })}
+              />
+            </label>
+            <datalist id="sizes">
+              {SHEET_SIZES.map((v) => (
+                <option key={v.id}>{v.id}</option>
+              ))}
+            </datalist>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label>
+              Opening pieces
+              <input
+                min="0"
+                type="number"
+                placeholder="Opening Sheets"
+                value={newSku.sheetStock}
+                onChange={(e) => setNewSku({ ...newSku, sheetStock: e.target.value })}
+                className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+                required
+              />
+            </label>
+            <label>
+              Low stock level
+              <input
+                min="0"
+                type="number"
+                placeholder="Min Stock Alert"
+                value={newSku.minStock}
+                onChange={(e) => setNewSku({ ...newSku, minStock: e.target.value })}
+                className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label>
+              Rate / sq ft ₹
+              <input
+                step="0.01"
+                min="0"
+                type="number"
+                placeholder="Rate / Sq.Ft ₹"
+                value={newSku.ratePerSqFt}
+                onChange={(e) => setNewSku({ ...newSku, ratePerSqFt: e.target.value })}
+                className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+                required
+              />
+            </label>
+            <label>
+              Cost / sq ft ₹
+              <input
+                step="0.01"
+                min="0"
+                type="number"
+                placeholder="Cost / Sq.Ft ₹"
+                value={newSku.prodCostPerSqFt}
+                onChange={(e) => setNewSku({ ...newSku, prodCostPerSqFt: e.target.value })}
+                className={`px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+              />
+            </label>
+          </div>
+          <label>
+            Godown location
+            <input
+              type="text"
+              placeholder="Godown Location"
+              value={newSku.godown}
+              onChange={(e) => setNewSku({ ...newSku, godown: e.target.value })}
+              className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
+            />
+          </label>
+        </EntryDialog>
       )}
     </div>
   );

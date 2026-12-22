@@ -1,3 +1,4 @@
+import EntryDialog from '../components/EntryDialog.jsx';
 import { payWindow, wages } from '../utils/reconciliation.js';
 import { Crew } from '../components/Operations.jsx';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -12,6 +13,7 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
   const [payFilter, setPayFilter] = useState('ALL');
   const [payMonth, setPayMonth] = useState(currentMonthISO());
 
+  const [entryError, setEntryError] = useState('');
   const [showAddEmp, setShowAddEmp] = useState(false);
   const [newEmp, setNewEmp] = useState({
     name: '',
@@ -131,14 +133,14 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
 
   const handleAddWorker = (e) => {
     e.preventDefault();
-    if (!newEmp.name.trim()) return;
+    if (!newEmp.name.trim()) return setEntryError('Enter the staff member’s name.');
     try {
       factoryStore.addEmployee(newEmp);
       showToast(`Added "${newEmp.name}" (${newEmp.payType})`);
       setShowAddEmp(false);
       setNewEmp({ name: '', phone: '', role: 'Press Operator', department: 'Pressing', payType: 'DAILY', basePay: '600', otRatePerHr: '75' });
     } catch (err) {
-      showToast(err.message, true);
+      setEntryError(err.message);
     }
   };
 
@@ -161,7 +163,10 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
 
           <button
             type="button"
-            onClick={() => setShowAddEmp(true)}
+            onClick={() => {
+              setEntryError('');
+              setShowAddEmp(true);
+            }}
             className="sm:hidden px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-extrabold flex items-center gap-1 shadow whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" /> Add Staff
@@ -190,7 +195,10 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
 
           <button
             type="button"
-            onClick={() => setShowAddEmp(true)}
+            onClick={() => {
+              setEntryError('');
+              setShowAddEmp(true);
+            }}
             className="hidden sm:flex px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-extrabold items-center gap-1 shadow whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" /> Add Staff
@@ -520,7 +528,7 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
                       </span>
                     </div>
                     <div className={`text-[10px] truncate ${theme.textMuted}`}>
-                      {emp.role} • {marked.days}d / {marked.otHours}h OT
+                      {emp.role} • {marked.days ? `${marked.days}d / ${marked.otHours}h OT` : 'No unpaid days'}
                     </div>
                     <div className="flex gap-3 text-[11px] font-mono">
                       <span className={theme.textSoft}>
@@ -532,7 +540,7 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
                   <button
                     type="button"
                     disabled={emp.inContract || !marked.days}
-                    title={emp.inContract ? 'Included in contractor payment' : ''}
+                    title={emp.inContract ? 'Included in contractor payment' : marked.days ? 'Pay unpaid days' : 'No unpaid days'}
                     onClick={() => openSettleModal(emp)}
                     className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
                   >
@@ -695,11 +703,18 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
 
       {/* Add Employee Modal */}
       {showAddEmp && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleAddWorker} className={`${theme.cardBg} w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
-            <h3 className={`text-sm font-black ${theme.textMain}`}>Add Factory Worker / Staff</h3>
+        <EntryDialog
+          id="emp-title"
+          theme={theme}
+          title="Add Factory Worker / Staff"
+          closeLabel="Close add staff"
+          onClose={() => setShowAddEmp(false)}
+          onSubmit={handleAddWorker}
+          error={entryError}
+        >
+          <label>
+            Full name
             <input
-              aria-label="Full Name"
               type="text"
               placeholder="Full Name"
               value={newEmp.name}
@@ -707,17 +722,21 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
               className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
               required
             />
-            <div className="grid grid-cols-2 gap-2">
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label>
+              Role
               <input
-                aria-label="Role"
                 type="text"
                 placeholder="Role"
                 value={newEmp.role}
                 onChange={(e) => setNewEmp({ ...newEmp, role: e.target.value })}
                 className={`px-3 py-2 rounded-xl ${theme.inputBg}`}
               />
+            </label>
+            <label>
+              Department
               <select
-                aria-label="Department"
                 value={newEmp.department}
                 onChange={(e) => setNewEmp({ ...newEmp, department: e.target.value })}
                 className={`px-3 py-2 rounded-xl ${theme.inputBg}`}
@@ -729,10 +748,12 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
                 <option>Dispatch</option>
                 <option>Office</option>
               </select>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
+            </label>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <label>
+              Pay type
               <select
-                aria-label="Pay type"
                 value={newEmp.payType}
                 onChange={(e) => setNewEmp({ ...newEmp, payType: e.target.value, basePay: e.target.value === 'MONTHLY' ? '18000' : '600' })}
                 className={`px-2 py-2 rounded-xl font-bold ${theme.inputBg}`}
@@ -740,8 +761,10 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
                 <option value="DAILY">Daily</option>
                 <option value="MONTHLY">Monthly</option>
               </select>
+            </label>
+            <label>
+              {newEmp.payType === 'DAILY' ? 'Daily pay ₹' : 'Monthly pay ₹'}
               <input
-                aria-label="Base ₹"
                 type="number"
                 placeholder="Base ₹"
                 value={newEmp.basePay}
@@ -749,25 +772,19 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
                 className={`px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`}
                 required
               />
+            </label>
+            <label>
+              Overtime ₹/hr
               <input
-                aria-label="OT/Hr ₹"
                 type="number"
                 placeholder="OT/Hr ₹"
                 value={newEmp.otRatePerHr}
                 onChange={(e) => setNewEmp({ ...newEmp, otRatePerHr: e.target.value })}
                 className={`px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`}
               />
-            </div>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => setShowAddEmp(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>
-                Cancel
-              </button>
-              <button type="submit" className="flex-1 py-2 rounded-xl bg-cyan-600 text-white font-black cursor-pointer">
-                Save
-              </button>
-            </div>
-          </form>
-        </div>
+            </label>
+          </div>
+        </EntryDialog>
       )}
     </div>
   );

@@ -53,13 +53,13 @@
 }
 
 .animate-enter {
-  animation: fadeSlideUp 0.18s ease-out both;
+  animation: fadeSlideUp 0.18s ease-out;
 }
 
 /* Crisp A4 Print Styling for GST Tax Invoices, Non-GST Bills & Payslips */
 @page {
   size: A4;
-  margin: 10mm 12mm;
+  margin: 8mm 10mm;
 }
 
 @media print {
@@ -75,7 +75,22 @@
   .no-print {
     display: none !important;
   }
+  /* Dialog centering is for on-screen previews only. Let long documents flow over pages. */
+  .print-shell,
+  .print-shell > .print-preview {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    backdrop-filter: none !important;
+  }
+  .print-only-sheet > .print-body {
+    padding: 0 !important;
+  }
   .print-only-sheet {
+    overflow: visible !important;
+    border-radius: 0 !important;
     position: static !important;
     width: 100% !important;
     max-width: none !important;

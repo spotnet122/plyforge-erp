@@ -77,7 +77,7 @@ export default function PrintPassbookModal({ party, data, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto print:static print:p-0 print:bg-white">
+    <div className="print-preview fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto print:static print:p-0 print:bg-white">
       <div className="bg-white text-zinc-900 w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden print-only-sheet">
         <div className="no-print bg-zinc-900 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold">
@@ -105,7 +105,7 @@ export default function PrintPassbookModal({ party, data, onClose }) {
           </div>
         </div>
 
-        <div className="p-6 space-y-4 text-xs">
+        <div className="print-body p-6 space-y-4 text-xs">
           <div className="border-b-2 border-zinc-900 pb-3 flex justify-between items-start gap-3">
             <div>
               <h2 className="text-base font-black text-zinc-950">{data.settings.factoryName}</h2>

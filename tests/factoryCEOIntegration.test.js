@@ -8,7 +8,7 @@ import { recordFilters, searchFactoryRecords } from '../worker/factoryRecordSear
 test('drying lot stays in the same workplace and good output posts at QC only once',()=>{
  const store=new FactoryStore();store.importBackupJSON(JSON.stringify(SEED_FACTORY_DATA));
  const {rawMaterials,finishedProducts,suppliers}=store.getState(),raw=rawMaterials[0],prod=finishedProducts[0];
- const party=store.addContractor({name:'Demo contractor',phone:'1111111111',ratePerSheet:25});
+ const party=store.addContractor({name:'Demo contractor',phone:'9100011122',ratePerSheet:25});
  const lot=store.inwardRawMaterial({id:raw.id,addQty:10,unitCost:10,paidNow:100,supplierId:suppliers[0].id,purchaseDetails:{documentType:'INTERNAL_VOUCHER',lotReference:'DEMO-LOT'}});
  assert.equal(lot.purchaseDetails.lotReference,'DEMO-LOT');
  store.recordLotDrying({lotId:lot.id,dryQty:8,workerHours:2});

@@ -1,18 +1,47 @@
+function requestMessage(status, message) {
+  if (status >= 500) return 'The app is temporarily unavailable. Please try again in a moment.';
+  if (message === 'Authentication required.') return 'Please sign in again to continue.';
+  if (message === 'Forbidden.') return 'You do not have permission to do that. Ask the Owner for help.';
+  if (message === 'Only the operator seat is editable.') return 'You can only change access for the Computer Operator.';
+  if (message === 'Owner account is already initialized. Please sign in.')
+    return 'An Owner account already exists. Please sign in.';
+  if (message === 'Reload the application to use the current save format.')
+    return 'An update is available. Keep a copy of your work and reopen the app.';
+  if (status === 429) return 'Too many attempts. Please try again later.';
+  if (status === 413 || /database row limit/i.test(message)) return 'This entry is too large. Reduce its size and try again.';
+  // Keep business validation (quantities, dates, balances) and hide internal diagnostics.
+  if (
+    typeof message === 'string' &&
+    message &&
+    !/(?:\bD1(?:_ERROR)?\b|SQLITE_|TypeError|SyntaxError|Unexpected token|Unknown operation|database|^\s*<)/i.test(message)
+  ) {
+    return message;
+  }
+  return 'We could not confirm the result. Please check your records and try again.';
+}
+
 async function request(path, options = {}) {
-  const res = await fetch(path, {
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options,
-  });
-  const text = await res.text();
-  let data = null;
+  let res, text, data;
+  try {
+    res = await fetch(path, {
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      ...options,
+    });
+    text = await res.text();
+  } catch (error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+      throw new Error('This is taking longer than expected. Please try again.');
+    }
+    throw new Error('Cannot connect. Check your internet connection and try again.');
+  }
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
     data = null;
   }
   if (!res.ok || !data) {
-    const err = new Error(data?.error || `Request failed (${res.status})`);
+    const err = new Error(requestMessage(res.status, data?.error));
     err.status = res.status;
     err.data = data;
     throw err;
@@ -37,6 +66,7 @@ export const apiClient = {
   updateUser: (id, payload) => request(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   issueResetToken: (id) => request(`/api/users/${id}/reset-token`, { method: 'POST' }),
   getFactoryState: () => request('/api/factory/state'),
+  searchRecords: (params) => request('/api/factory/records?' + params, { cache: 'no-store' }),
   saveFactoryState: (payload, signal) =>
     request('/api/factory/state', { signal, method: 'PUT', body: JSON.stringify({ ...payload, compact: true }) }),
   listBackups: (offset = 0) => request('/api/backups?offset=' + offset),

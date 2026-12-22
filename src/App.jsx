@@ -1,3 +1,4 @@
+import { draftDescription } from './utils/recordMessages.js';
 import { connect } from './services/connect.js';
 import { dueFor } from './utils/finance.js';
 import { Briefing, Books, Challans } from './components/Operations.jsx';
@@ -68,7 +69,7 @@ class ErpErrorBoundary extends React.Component {
         <main className="min-h-dvh bg-slate-50 p-6 text-slate-900 grid place-items-center">
           <section className="max-w-lg rounded-2xl border border-rose-200 bg-white p-6 space-y-3 shadow-lg">
             <h1 className="text-lg font-black text-rose-800">Something went wrong</h1>
-            <p className="text-xs font-mono text-rose-700 break-words">{this.state.error?.message || String(this.state.error)}</p>
+            <p className="text-sm text-rose-700">This page could not open. Reload it and check your latest entries.</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
@@ -249,19 +250,17 @@ export default function App() {
         </div>
       )}
       {sync && (
-        <div className="fixed inset-0 z-[999] bg-slate-950/60 grid place-items-center p-4 print:hidden" role="alert">
+        <div className="fixed inset-0 z-[999] bg-slate-950/60 grid place-items-center p-4 print:hidden" role={sync.failed ? 'alert' : 'status'}>
           <div className="max-w-lg max-h-[85vh] overflow-auto rounded-2xl bg-white text-slate-900 p-5 shadow-xl">
             <b>{sync.message}</b>
             {sync.failed && (
               <>
-                <p className="text-sm my-3">Local draft only. Check the latest records before entering again. Retrying uses the original receipt ID.</p>
-                <pre className="whitespace-pre-wrap break-all text-xs max-h-56 overflow-auto">
-                  {JSON.stringify(
-                    sync.pending.map(({ command: c }) => (c.name === 'importBackupJSON' ? c.name : [c.name, c.args])),
-                    null,
-                    2
-                  )}
-                </pre>
+                <p className="text-sm my-3">Keep these drafts on this device. Try saving again before entering anything twice.</p>
+                <ul className="text-sm list-disc pl-5 max-h-56 overflow-auto break-words">
+                  {sync.pending.map(({ command }) => (
+                    <li key={command.id}>{draftDescription(command)}</li>
+                  ))}
+                </ul>
                 <button className="p-3 font-bold text-teal-800" onClick={sync.retry}>
                   Retry
                 </button>
@@ -270,7 +269,7 @@ export default function App() {
                 </button>
                 {sync.exported && (
                   <button className="p-3 font-bold text-red-800" onClick={sync.discard}>
-                    Clear verified drafts
+                    Clear downloaded drafts
                   </button>
                 )}
                 <button className="p-3" onClick={() => location.reload()}>
@@ -286,6 +285,7 @@ export default function App() {
           <FactoryApp
             data={data}
             authUser={authState.user}
+            saving={Boolean(sync)}
             onLogout={async () => {
               try {
                 await apiClient.logout();
@@ -303,7 +303,7 @@ export default function App() {
   );
 }
 
-function FactoryApp({ data, authUser, onLogout }) {
+function FactoryApp({ data, authUser, onLogout, saving }) {
   const [activeNav, setActiveNav] = useState('dashboard');
   const [newer, setNewer] = useState(false);
   useEffect(() => {
@@ -328,7 +328,19 @@ function FactoryApp({ data, authUser, onLogout }) {
   const [showUserAdmin, setShowUserAdmin] = useState(false);
   const [initialBillMode, setInitialBillMode] = useState('GST');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState(null);
+  const wasSaving = React.useRef(saving);
+  useEffect(() => {
+    if (wasSaving.current && !saving) {
+      setToast((current) => current || { msg: 'Changes saved', error: false });
+    }
+    wasSaving.current = saving;
+  }, [saving]);
+  useEffect(() => {
+    if (saving || !toast || toast.error) return;
+    const timer = window.setTimeout(() => setToast(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toast, saving]);
   const [previewBill, setPreviewBill] = useState(null);
   const [previewPayslip, setPreviewPayslip] = useState(null);
   const [previewPassbookParty, setPreviewPassbookParty] = useState(null);
@@ -340,8 +352,6 @@ function FactoryApp({ data, authUser, onLogout }) {
         msg
       );
     setToast({ msg, error });
-    window.clearTimeout(window.__plyToastTimer);
-    if (!error) window.__plyToastTimer = window.setTimeout(() => setToast(null), 4500);
   };
 
   const [personalTheme, setPersonalTheme] = useState(() => {
@@ -386,7 +396,7 @@ function FactoryApp({ data, authUser, onLogout }) {
 
   return (
     <div className={`print-shell h-dvh max-h-dvh w-full overflow-hidden flex ${theme.canvasBg} transition-colors duration-200`}>
-      {toast && (
+      {!saving && toast && (
         <div
           role={toast.error ? 'alert' : 'status'}
           className={
@@ -453,7 +463,7 @@ function FactoryApp({ data, authUser, onLogout }) {
             <div className="font-black text-amber-300 flex items-center gap-1">
               <Sparkles className="w-3 h-3 shrink-0" /> Live Factory Portal
             </div>
-            <p className="opacity-75 leading-relaxed">Production, stock, billing &amp; contractor records synced securely.</p>
+            <p className="opacity-75 leading-relaxed">Production, stock, bills and contractor accounts in one place.</p>
           </div>
         </div>
 
@@ -464,7 +474,7 @@ function FactoryApp({ data, authUser, onLogout }) {
       </aside>
 
       {/* Right Fixed Header + Independent Scrollable Content */}
-      <div className="flex-1 min-w-0 h-dvh flex flex-col overflow-hidden">
+      <div className="no-print flex-1 min-w-0 h-dvh flex flex-col overflow-hidden">
         <header className={`no-print flex-none z-30 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 ${theme.topbarBg}`}>
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -533,7 +543,7 @@ function FactoryApp({ data, authUser, onLogout }) {
             <React.Suspense fallback={<p className="p-4 text-sm text-stone-600">Loading...</p>}>
               {newer && (
                 <div className="mb-3 text-xs rounded-xl bg-amber-100 text-amber-950 p-3">
-                  New shared entries available. Preserve any form in progress before refreshing.{' '}
+                  New entries are available. Finish your current form before refreshing.{' '}
                   <button className="font-bold underline" onClick={() => location.reload()}>
                     Refresh records
                   </button>

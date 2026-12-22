@@ -122,7 +122,7 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
 
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-5">
         {[
-          ['Sales (Ex-Tax)', fmtINR(metrics.salesExTax)],
+          ['Sales before tax', fmtINR(metrics.invoiced.total)],
           ['Est. Gross Margin', fmtINR(metrics.estimatedGrossMargin)],
           ['Net Cashflow', fmtINR(metrics.netCashflow)],
           ['Yield / Rejection', `${metrics.yieldPct}% / ${metrics.rejectionPct}%`],
@@ -136,6 +136,11 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
           <div key={label} className={`rounded-2xl p-3.5 min-w-0 ${t.cardBg}`}>
             <p className={`text-[10px] font-bold uppercase tracking-wider truncate ${t.textMuted}`}>{label}</p>
             <p className={`mt-1 text-sm sm:text-base font-black font-mono truncate ${t.textMain}`}>{value}</p>
+            {label === 'Sales before tax' && (
+              <p className={`mt-1 text-[11px] ${t.textMuted}`}>
+                Goods {fmtINR(metrics.invoiced.goods)} · Loading &amp; freight {fmtINR(metrics.invoiced.charges)}
+              </p>
+            )}
           </div>
         ))}
       </div>
@@ -206,7 +211,7 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
                 <tr>
                   <th className="px-2 py-2">Product</th>
                   <th className="px-2 py-2 text-right">Sheets</th>
-                  <th className="px-2 py-2 text-right">Ex-Tax Sales</th>
+                  <th className="px-2 py-2 text-right">Goods before tax</th>
                   <th className="px-2 py-2 text-right">Est. Cost</th>
                   <th className="px-2 py-2 text-right">Margin</th>
                 </tr>
@@ -248,7 +253,7 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
                 <tr>
                   <th className="px-2 py-2">Customer / Party</th>
                   <th className="px-2 py-2 text-right">Sheets</th>
-                  <th className="px-2 py-2 text-right">Sales (Ex-Tax)</th>
+                  <th className="px-2 py-2 text-right">Goods before tax</th>
                   <th className="px-2 py-2 text-right">Est. Profit</th>
                   <th className="px-2 py-2 text-right">Due</th>
                 </tr>

@@ -23,7 +23,7 @@ export function applyDelta(base, delta) {
   const next = { ...base, ...Object.fromEntries(delta.set) };
   for (const key of delta.remove) delete next[key];
   for (const [key, start, drop, items] of delta.splice) {
-    if (!Array.isArray(base[key]) || base[key].length < start + drop) throw Error('Reload to reconcile saved records.');
+    if (!Array.isArray(base[key]) || base[key].length < start + drop) throw Error('Reopen the app and check the latest entries.');
     next[key] = [...base[key].slice(0, start), ...items, ...base[key].slice(start + drop)];
   }
   return next;
