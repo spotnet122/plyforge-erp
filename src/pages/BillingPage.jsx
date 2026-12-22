@@ -1,6 +1,6 @@
-import {dispatchLines} from '../utils/dispatch.js'
-import {Mode} from '../components/Operations.jsx'
-import {dueFor} from '../utils/finance.js'
+import { dispatchLines } from '../utils/dispatch.js';
+import { Mode } from '../components/Operations.jsx';
+import { dueFor } from '../utils/finance.js';
 import { commercialPrintDocument } from '../utils/handover.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -43,19 +43,19 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
   const [date, setDate] = useState(todayISO());
   const [partyId, setPartyId] = useState(data.parties[0]?.id || '');
   const [taxMode, setTaxMode] = useState('INTRA');
-  const [gstRate, setGstRate] = useState(String(data.settings.defaultGstRate || 18));
+  const [gstRate, setGstRate] = useState(String(data.settings.defaultGstRate ?? 18));
   const [vehicleNo, setVehicleNo] = useState('');
   const [lrNumber, setLrNumber] = useState('');
   const [ewayBill, setEwayBill] = useState('');
-  const [loadingCharges, setLoadingCharges] = useState('500');
+  const [loadingCharges, setLoadingCharges] = useState('0');
   const [freightCharges, setFreightCharges] = useState('0');
   const [paidAmount, setPaidAmount] = useState('');
-  const [paymentMode, setPaymentMode] = useState('RTGS / NEFT');
+  const [paymentMode, setPaymentMode] = useState('Credit');
 
   // Item Adder
   const [selectedProdId, setSelectedProdId] = useState(data.finishedProducts[0]?.id || '');
-  const [draftSheets, setDraftSheets] = useState('25');
-  const [draftRate, setDraftRate] = useState(String(data.finishedProducts[0]?.ratePerSqFt || 88));
+  const [draftSheets, setDraftSheets] = useState('');
+  const [draftRate, setDraftRate] = useState(String(data.finishedProducts[0]?.ratePerSqFt ?? 0));
   const [draftDisc, setDraftDisc] = useState('0');
   const [items, setItems] = useState([]);
 
@@ -66,9 +66,10 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
   const [payModalParty, setPayModalParty] = useState(null);
   const [payAmt, setPayAmt] = useState('');
   const [billDueModal, setBillDueModal] = useState(null);
-  const [paymentChannel,setChannel]=useState("Cash");
+  const [paymentChannel, setChannel] = useState('Cash');
   const [billDueAmt, setBillDueAmt] = useState('');
   const [returnModalBill, setReturnModalBill] = useState(null);
+  const [includeCharges, setIncludeCharges] = useState(false);
   const [returnQtyMap, setReturnQtyMap] = useState({});
   const [returnReason, setReturnReason] = useState('Damaged corner / Size exchange');
 
@@ -183,7 +184,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
       const created = factoryStore.createBill({
         ...basePayload,
         billType,
-        paidAmount: paidAmount === '' ? billTotals.grandTotal : Number(paidAmount),
+        paidAmount: paymentMode === 'Credit' ? 0 : paidAmount === '' ? billTotals.grandTotal : Number(paidAmount),
         paymentMode,
       });
       setItems([]);
@@ -191,10 +192,14 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
       setLrNumber('');
       setEwayBill('');
       setPaidAmount('');
+      setPaymentMode('Credit');
+      setLoadingCharges('0');
+      setFreightCharges('0');
+      setDraftSheets('');
       showToast(`${billType === 'GST' ? 'GST Invoice' : 'Non-GST Bill'} ${created.billNumber} saved!`);
       onPreviewBill(created);
     } catch (err) {
-      showToast(err.message);
+      showToast(err.message, true);
     }
   };
 
@@ -216,12 +221,12 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
     e.preventDefault();
     if (!payModalParty || Number(payAmt) <= 0) return;
     try {
-      factoryStore.receivePartyPayment({ partyId: payModalParty.id, mode:paymentChannel,amount: Number(payAmt) });
+      factoryStore.receivePartyPayment({ partyId: payModalParty.id, mode: paymentChannel, amount: Number(payAmt) });
       showToast(`Received ${fmtINR(payAmt)} from ${payModalParty.name}`);
       setPayModalParty(null);
       setPayAmt('');
     } catch (err) {
-      showToast(err.message);
+      showToast(err.message, true);
     }
   };
 
@@ -229,12 +234,12 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
     e.preventDefault();
     if (!billDueModal || Number(billDueAmt) <= 0) return;
     try {
-      factoryStore.collectBillDue({ billId: billDueModal.id, mode:paymentChannel,amount: Number(billDueAmt) });
+      factoryStore.collectBillDue({ billId: billDueModal.id, mode: paymentChannel, amount: Number(billDueAmt) });
       showToast(`Collected ${fmtINR(billDueAmt)} on ${billDueModal.billNumber}`);
       setBillDueModal(null);
       setBillDueAmt('');
     } catch (err) {
-      showToast(err.message);
+      showToast(err.message, true);
     }
   };
 
@@ -244,6 +249,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
     try {
       const cn = factoryStore.createCreditNoteReturn({
         origBillId: returnModalBill.id,
+        includeCharges,
         returnQtyByProduct: returnQtyMap,
         reason: returnReason,
       });
@@ -256,33 +262,31 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
       setReturnQtyMap({});
       onPreviewBill(cn);
     } catch (err) {
-      showToast(err.message);
+      showToast(err.message, true);
     }
   };
 
   const sendWhatsAppDispatch = (bill) => {
-    const due=dueFor(data,bill);
+    const due = dueFor(data, bill);
     const sheets = (bill.items || []).reduce((a, it) => a + Number(it.qty || 0), 0);
     const msg = `*${data.settings.factoryName}*\nDoc: *${bill.billNumber}*\nParty: ${bill.partyName}\nTotal Qty: *${sheets} Sheets*\nVehicle: ${bill.vehicleNo || 'Self'} | LR: ${bill.lrNumber || '-'}\nTotal: *${fmtINR(bill.grandTotal)}*`;
     const party = data.parties.find((item) => item.id === bill.partyId);
     try {
       window.open(whatsappLink(party?.phone, msg + (bill.billType === 'QUOTE' ? '' : `\nBalance Due: *${fmtINR(due)}*`)), '_blank', 'noopener,noreferrer');
-    } catch (error) { showToast(error.message); }
+    } catch (error) {
+      showToast(error.message, true);
+    }
   };
 
   const filteredBills = data.bills.filter((b) => {
     if (registerFilter !== 'ALL' && b.billType !== registerFilter) return false;
     const q = billSearch.trim().toLowerCase();
     if (!q) return true;
-    return (
-      b.billNumber.toLowerCase().includes(q) ||
-      b.partyName.toLowerCase().includes(q) ||
-      (b.vehicleNo || '').toLowerCase().includes(q)
-    );
+    return b.billNumber.toLowerCase().includes(q) || b.partyName.toLowerCase().includes(q) || (b.vehicleNo || '').toLowerCase().includes(q);
   });
 
-  const selectedBuyer=data.parties.find(p=>p.id===partyId)
-  const estimatedCost=items.reduce((a,x)=>a+Number(data.finishedProducts.find(p=>p.id===x.productId)?.prodCostPerSqFt||0)*x.totalSqFt,0)
+  const selectedBuyer = data.parties.find((p) => p.id === partyId);
+  const estimatedCost = items.reduce((a, x) => a + Number(data.finishedProducts.find((p) => p.id === x.productId)?.prodCostPerSqFt || 0) * x.totalSqFt, 0);
   const isGst = billType === 'GST';
   const isQuote = billType === 'QUOTE';
 
@@ -291,14 +295,14 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
       {/* Header + Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 min-w-0">
-          <span className={`p-2 rounded-xl shrink-0 ${isGst ? 'bg-indigo-100 text-indigo-700' : isQuote ? 'bg-teal-100 text-teal-700' : 'bg-amber-100 text-amber-800'}`}>
+          <span
+            className={`p-2 rounded-xl shrink-0 ${isGst ? 'bg-indigo-100 text-indigo-700' : isQuote ? 'bg-teal-100 text-teal-700' : 'bg-amber-100 text-amber-800'}`}
+          >
             <Receipt className="w-4 h-4" />
           </span>
           <div className="min-w-0">
             <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Sales, Quotes &amp; Khata</h2>
-            <p className={`text-[11px] truncate ${theme.textMuted}`}>
-              GST Invoices, Non-GST Bills, Quotations, Credit Notes &amp; Passbook
-            </p>
+            <p className={`text-[11px] truncate ${theme.textMuted}`}>GST Invoices, Non-GST Bills, Quotations, Credit Notes &amp; Passbook</p>
           </div>
         </div>
 
@@ -325,85 +329,145 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
       </div>
 
       {/* TAB 1: BUILDER (GST | NON-GST | QUOTATION) */}
-      {subTab==='new'&&selectedBuyer&&<aside className={'p-3 rounded-xl text-xs font-semibold '+theme.subtleBg}>
-  {selectedBuyer.name} · Current due {fmtINR(selectedBuyer.balance)} · Credit limit {fmtINR(selectedBuyer.creditLimit)}
-  {estimatedCost>billTotals.subTaxable&&<strong className="block text-rose-600">Below recorded cost by {fmtINR(estimatedCost-billTotals.subTaxable)}. Check unit price and discount.</strong>}</aside>}
-  {subTab === 'new' && (
+      {subTab === 'new' && selectedBuyer && (
+        <aside className={'p-3 rounded-xl text-xs font-semibold ' + theme.subtleBg}>
+          {selectedBuyer.name} · Current due {fmtINR(selectedBuyer.balance)} · Credit limit {fmtINR(selectedBuyer.creditLimit)}
+          {estimatedCost > billTotals.subTaxable && (
+            <strong className="block text-rose-600">
+              Below recorded cost by {fmtINR(estimatedCost - billTotals.subTaxable)}. Check unit price and discount.
+            </strong>
+          )}
+        </aside>
+      )}
+      {subTab === 'new' && (
         <form onSubmit={handleCreateDocument} className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <div className="lg:col-span-8 space-y-3.5 min-w-0">
-            <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3 border-t-4 ${isGst ? 'border-t-indigo-600' : isQuote ? 'border-t-teal-600' : 'border-t-amber-500'}`}>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>1. GST applicable?</span>
-                <div className="grid grid-cols-3 gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setBillType('GST')}
-                    className={`px-2.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
-                      isGst ? 'bg-indigo-600 text-white shadow' : `${theme.subtleBg} ${theme.textSoft}`
-                    }`}
+            <div
+              className={`${theme.cardBg} rounded-2xl p-4 space-y-3 border-t-4 ${isGst ? 'border-t-indigo-600' : isQuote ? 'border-t-teal-600' : 'border-t-amber-500'}`}
+            >
+              <div className="flex flex-wrap justify-between gap-3">
+                <label className="text-xs font-bold">
+                  1. Document{' '}
+                  <select
+                    className={theme.inputBg + ' p-2 rounded'}
+                    value={isQuote ? 'QUOTE' : 'INVOICE'}
+                    onChange={(e) => setBillType(e.target.value === 'QUOTE' ? 'QUOTE' : 'GST')}
                   >
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" /> Yes · GST
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBillType('NON_GST')}
-                    className={`px-2.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
-                      billType === 'NON_GST' ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 shadow' : `${theme.subtleBg} ${theme.textSoft}`
-                    }`}
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" /> No · Non-GST
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBillType('QUOTE')}
-                    className={`px-2.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
-                      isQuote ? 'bg-teal-600 text-white shadow' : `${theme.subtleBg} ${theme.textSoft}`
-                    }`}
-                  >
-                    <ClipboardList className="w-3.5 h-3.5 shrink-0" /> Quote
-                  </button>
-                </div>
+                    <option value="INVOICE">Invoice</option>
+                    <option value="QUOTE">Quote</option>
+                  </select>
+                </label>
+                {!isQuote && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>GST applicable?</span>
+                    <div className="grid grid-cols-2 gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setBillType('GST')}
+                        className={`px-2.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
+                          isGst ? 'bg-indigo-600 text-white shadow' : `${theme.subtleBg} ${theme.textSoft}`
+                        }`}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" /> Yes · GST
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBillType('NON_GST')}
+                        className={`px-2.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
+                          billType === 'NON_GST' ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 shadow' : `${theme.subtleBg} ${theme.textSoft}`
+                        }`}
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" /> No · Non-GST
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 text-xs">
                 <div className="sm:col-span-8">
                   <div className="flex justify-between items-center mb-1">
                     <label className={`text-[10px] font-bold ${theme.textSoft}`}>Dealer / Party</label>
-                    <button type="button" onClick={() => setShowAddParty(true)} className="text-[10px] font-bold text-indigo-600 hover:underline cursor-pointer">+ Add Party</button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddParty(true)}
+                      className="text-[10px] font-bold text-indigo-600 hover:underline cursor-pointer"
+                    >
+                      + Add Party
+                    </button>
                   </div>
-                  <select value={partyId} onChange={(e) => setPartyId(e.target.value)} className={`w-full px-2.5 py-2 rounded-xl font-bold ${theme.inputBg}`}>
+                  <select
+                    aria-label="Customer"
+                    value={partyId}
+                    onChange={(e) => setPartyId(e.target.value)}
+                    className={`w-full px-2.5 py-2 rounded-xl font-bold ${theme.inputBg}`}
+                  >
                     {data.parties.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name} ({p.city}) — Bal: {fmtINR(p.balance)}</option>
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.city}) — Bal: {fmtINR(p.balance)}
+                      </option>
                     ))}
                   </select>
                 </div>
                 <div className="sm:col-span-4">
                   <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Date</label>
-                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={`w-full px-2.5 py-2 rounded-xl ${theme.inputBg}`} />
+                  <input
+                    aria-label="Date"
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className={`w-full px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+                  />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 <div>
                   <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Vehicle No.</label>
-                  <input type="text" placeholder="UP-32-XX" value={vehicleNo} onChange={(e) => setVehicleNo(e.target.value)} className={`w-full px-2.5 py-1.5 rounded-lg font-mono uppercase ${theme.inputBg}`} />
+                  <input
+                    aria-label="Vehicle No."
+                    type="text"
+                    placeholder="UP-32-XX"
+                    value={vehicleNo}
+                    onChange={(e) => setVehicleNo(e.target.value)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg font-mono uppercase ${theme.inputBg}`}
+                  />
                 </div>
                 <div>
                   <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>LR / Bilty No.</label>
-                  <input type="text" placeholder="LR-1024" value={lrNumber} onChange={(e) => setLrNumber(e.target.value)} className={`w-full px-2.5 py-1.5 rounded-lg font-mono ${theme.inputBg}`} />
+                  <input
+                    aria-label="LR / Bilty No."
+                    type="text"
+                    placeholder="LR-1024"
+                    value={lrNumber}
+                    onChange={(e) => setLrNumber(e.target.value)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg font-mono ${theme.inputBg}`}
+                  />
                 </div>
                 {billType !== 'NON_GST' ? (
                   <>
                     <div>
                       <label className="block text-[10px] font-bold mb-1 text-indigo-600">Tax Mode</label>
-                      <select value={taxMode} onChange={(e) => setTaxMode(e.target.value)} className={`w-full px-2 py-1.5 rounded-lg font-bold ${theme.inputBg}`}>
+                      <select
+                        aria-label="Tax Mode"
+                        value={taxMode}
+                        onChange={(e) => setTaxMode(e.target.value)}
+                        className={`w-full px-2 py-1.5 rounded-lg font-bold ${theme.inputBg}`}
+                      >
                         <option value="INTRA">CGST + SGST</option>
                         <option value="INTER">IGST</option>
                       </select>
                     </div>
                     <div>
                       <label className="block text-[10px] font-bold mb-1 text-indigo-600">E-Way Ref</label>
-                      <input type="text" placeholder={isQuote ? 'Not reqd' : 'Optional'} value={ewayBill} onChange={(e) => setEwayBill(e.target.value)} className={`w-full px-2.5 py-1.5 rounded-lg font-mono ${theme.inputBg}`} />
+                      <input
+                        aria-label="E-Way Ref"
+                        type="text"
+                        placeholder={isQuote ? 'Not reqd' : 'Optional'}
+                        value={ewayBill}
+                        onChange={(e) => setEwayBill(e.target.value)}
+                        className={`w-full px-2.5 py-1.5 rounded-lg font-mono ${theme.inputBg}`}
+                      />
                     </div>
                   </>
                 ) : (
@@ -418,35 +482,62 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
 
             {/* 2-Row Item Adder */}
             <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
-              <span className={`text-xs font-black uppercase tracking-wider block ${theme.textMain}`}>
-                2. Add Plywood Items (Auto Sheet ↔ Sq.Ft)
-              </span>
+              <span className={`text-xs font-black uppercase tracking-wider block ${theme.textMain}`}>2. Add products (Auto Sheet ↔ Sq.Ft)</span>
               <div className="space-y-2 text-xs">
                 <div className="grid grid-cols-12 gap-2">
                   <div className="col-span-8 sm:col-span-9">
-                    <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Select Plywood SKU</label>
-                    <select value={selectedProdId} onChange={(e) => handleSelectSku(e.target.value)} className={`w-full px-2.5 py-2 rounded-xl font-bold ${theme.inputBg}`}>
+                    <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Select product</label>
+                    <select
+                      aria-label="Select product"
+                      value={selectedProdId}
+                      onChange={(e) => handleSelectSku(e.target.value)}
+                      className={`w-full px-2.5 py-2 rounded-xl font-bold ${theme.inputBg}`}
+                    >
                       {data.finishedProducts.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.name} ({p.thickness} • {p.sizeId.replace('x', '×')}) — {p.sheetStock} Sh
+                          {[p.skuCode, p.name, p.design, p.finish].filter(Boolean).join(' · ')} ({p.thickness} • {p.sizeId.replace('x', '×')}) — {p.sheetStock}{' '}
+                          Sh
                         </option>
                       ))}
                     </select>
                   </div>
                   <div className="col-span-4 sm:col-span-3">
-                    <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Sheets</label>
-                    <input type="number" min="1" value={draftSheets} onChange={(e) => setDraftSheets(e.target.value)} className={`w-full px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} />
+                    <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Pieces</label>
+                    <input
+                      aria-label="Sheets"
+                      type="number"
+                      min="1"
+                      value={draftSheets}
+                      onChange={(e) => setDraftSheets(e.target.value)}
+                      className={`w-full px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`}
+                    />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-12 gap-2 items-end">
                   <div className="col-span-4">
                     <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate / Sq.Ft ₹</label>
-                    <input type="number" min="0" step="any" value={draftRate} onChange={(e) => setDraftRate(e.target.value)} className={`w-full px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} />
+                    <input
+                      aria-label="Rate / Sq.Ft ₹"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={draftRate}
+                      onChange={(e) => setDraftRate(e.target.value)}
+                      className={`w-full px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`}
+                    />
                   </div>
                   <div className="col-span-3">
                     <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Disc %</label>
-                    <input type="number" min="0" max="100" value={draftDisc} onChange={(e) => setDraftDisc(e.target.value)} className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                    <input
+                      aria-label="Disc %"
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={draftDisc}
+                      onChange={(e) => setDraftDisc(e.target.value)}
+                      className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`}
+                    />
                   </div>
                   <div className="col-span-5">
                     <button
@@ -477,18 +568,32 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                     draftQty: draftSheets,
                     settings: data.settings,
                   })}
-                  entries={data.bills.filter((bill) => bill.status !== 'VOID').flatMap((bill) =>
-                    (bill.items || []).filter((item) => item.productId === selectedProdId).map((item) => ({
-                      id: bill.id, reference: bill.billNumber, date: bill.date, party: bill.partyName, qty: item.qty, rate: item.ratePerSqFt,
-                      effectiveRate: Number(item.ratePerSqFt || 0) * (1 - Number(item.discountPct || 0) / 100),
-                    }))
-                  )}
+                  entries={data.bills
+                    .filter((bill) => bill.status !== 'VOID')
+                    .flatMap((bill) =>
+                      (bill.items || [])
+                        .filter((item) => item.productId === selectedProdId)
+                        .map((item) => ({
+                          id: bill.id,
+                          reference: bill.billNumber,
+                          date: bill.date,
+                          party: bill.partyName,
+                          qty: item.qty,
+                          rate: item.ratePerSqFt,
+                          effectiveRate: Number(item.ratePerSqFt || 0) * (1 - Number(item.discountPct || 0) / 100),
+                        }))
+                    )}
                 />
               </div>
 
               {draftPreview && selectedSku && (
                 <div className={`${theme.subtleBg} px-3 py-1.5 rounded-xl text-[11px] flex items-center justify-between gap-2`}>
-                  <span className="truncate">Area: <strong className="font-mono">{draftPreview.qty} × {selectedSku.sqftPerSheet} = {draftPreview.totalSqFt} Sq.Ft</strong></span>
+                  <span className="truncate">
+                    Area:{' '}
+                    <strong className="font-mono">
+                      {draftPreview.qty} × {selectedSku.sqftPerSheet} = {draftPreview.totalSqFt} Sq.Ft
+                    </strong>
+                  </span>
                   <span className="font-mono font-black text-indigo-600 shrink-0">{fmtINR(draftPreview.taxable)}</span>
                 </div>
               )}
@@ -509,13 +614,22 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                     <tbody className={`divide-y ${theme.divideCls}`}>
                       {items.map((it, idx) => (
                         <tr key={idx}>
-                          <td className={`px-3 py-2 font-bold ${theme.textMain}`}>{it.name} ({it.sizeId.replace('x', '×')})</td>
+                          <td className={`px-3 py-2 font-bold ${theme.textMain}`}>
+                            {it.name} ({it.sizeId.replace('x', '×')})
+                          </td>
                           <td className="px-2 py-2 text-right font-mono">{it.qty}</td>
                           <td className="px-2 py-2 text-right font-mono">{it.totalSqFt}</td>
                           <td className="px-2 py-2 text-right font-mono">₹{it.ratePerSqFt}</td>
                           <td className="px-3 py-2 text-right font-mono font-black">{fmtINR(it.taxable)}</td>
                           <td className="px-2 py-2 text-right">
-                            <button type="button" onClick={() => setItems(items.filter((_, i) => i !== idx))} className="text-rose-500 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                            <button
+                              aria-label="Remove"
+                              type="button"
+                              onClick={() => setItems(items.filter((_, i) => i !== idx))}
+                              className="text-rose-500 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -527,7 +641,9 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
           </div>
 
           {/* Right Summary */}
-          <div className={`lg:col-span-4 ${theme.cardBg} rounded-2xl p-4 space-y-3 lg:sticky lg:top-4 border-t-4 ${isGst ? 'border-t-indigo-600' : isQuote ? 'border-t-teal-600' : 'border-t-amber-500'}`}>
+          <div
+            className={`lg:col-span-4 ${theme.cardBg} rounded-2xl p-4 space-y-3 lg:sticky lg:top-4 border-t-4 ${isGst ? 'border-t-indigo-600' : isQuote ? 'border-t-teal-600' : 'border-t-amber-500'}`}
+          >
             <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>
               3. {isQuote ? 'Quotation Estimate' : isGst ? 'GST Summary' : 'Non-GST Bill Summary'}
             </h3>
@@ -535,19 +651,39 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Loading ₹</label>
-                <input type="number" min="0" value={loadingCharges} onChange={(e) => setLoadingCharges(e.target.value)} className={`w-full px-2.5 py-1.5 rounded-lg font-mono ${theme.inputBg}`} />
+                <input
+                  aria-label="Loading ₹"
+                  type="number"
+                  min="0"
+                  value={loadingCharges}
+                  onChange={(e) => setLoadingCharges(e.target.value)}
+                  className={`w-full px-2.5 py-1.5 rounded-lg font-mono ${theme.inputBg}`}
+                />
               </div>
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Freight ₹</label>
-                <input type="number" min="0" value={freightCharges} onChange={(e) => setFreightCharges(e.target.value)} className={`w-full px-2.5 py-1.5 rounded-lg font-mono ${theme.inputBg}`} />
+                <input
+                  aria-label="Freight ₹"
+                  type="number"
+                  min="0"
+                  value={freightCharges}
+                  onChange={(e) => setFreightCharges(e.target.value)}
+                  className={`w-full px-2.5 py-1.5 rounded-lg font-mono ${theme.inputBg}`}
+                />
               </div>
             </div>
 
             {billType !== 'NON_GST' && (
               <div className="text-xs">
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>GST Slab</label>
-                <select value={gstRate} onChange={(e) => setGstRate(e.target.value)} className={`w-full px-2.5 py-1.5 rounded-lg font-mono font-bold ${theme.inputBg}`}>
-                  <option value="18">18% GST (HSN 4412)</option>
+                <select
+                  aria-label="GST Slab"
+                  value={gstRate}
+                  onChange={(e) => setGstRate(e.target.value)}
+                  className={`w-full px-2.5 py-1.5 rounded-lg font-mono font-bold ${theme.inputBg}`}
+                >
+                  <option value="18">18% GST</option>
+                  {![12, 18, 28].includes(Number(gstRate)) && <option value={gstRate}>{gstRate}% · configured rate</option>}
                   <option value="12">12% GST</option>
                   <option value="28">28% GST</option>
                 </select>
@@ -555,17 +691,37 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
             )}
 
             <div className={`${theme.subtleBg} rounded-xl p-3 space-y-1 text-xs`}>
-              <div className="flex justify-between"><span className={theme.textSoft}>Volume</span><strong className="font-mono">{billTotals.totalSheets} Sh ({billTotals.totalSqFt} sf)</strong></div>
-              <div className="flex justify-between"><span className={theme.textSoft}>Goods Value</span><strong className="font-mono">{fmtINR(billTotals.subTaxable)}</strong></div>
-              <div className="flex justify-between"><span className={theme.textSoft}>Loading/Freight</span><strong className="font-mono">{fmtINR(billTotals.extraCharges)}</strong></div>
+              <div className="flex justify-between">
+                <span className={theme.textSoft}>Volume</span>
+                <strong className="font-mono">
+                  {billTotals.totalSheets} Sh ({billTotals.totalSqFt} sf)
+                </strong>
+              </div>
+              <div className="flex justify-between">
+                <span className={theme.textSoft}>Goods Value</span>
+                <strong className="font-mono">{fmtINR(billTotals.subTaxable)}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className={theme.textSoft}>Loading/Freight</span>
+                <strong className="font-mono">{fmtINR(billTotals.extraCharges)}</strong>
+              </div>
               {billType !== 'NON_GST' && taxMode !== 'INTER' && (
                 <>
-                  <div className="flex justify-between text-indigo-600 font-semibold"><span>CGST ({Number(gstRate) / 2}%)</span><span className="font-mono">{fmtINR(billTotals.cgst)}</span></div>
-                  <div className="flex justify-between text-indigo-600 font-semibold"><span>SGST ({Number(gstRate) / 2}%)</span><span className="font-mono">{fmtINR(billTotals.sgst)}</span></div>
+                  <div className="flex justify-between text-indigo-600 font-semibold">
+                    <span>CGST ({Number(gstRate) / 2}%)</span>
+                    <span className="font-mono">{fmtINR(billTotals.cgst)}</span>
+                  </div>
+                  <div className="flex justify-between text-indigo-600 font-semibold">
+                    <span>SGST ({Number(gstRate) / 2}%)</span>
+                    <span className="font-mono">{fmtINR(billTotals.sgst)}</span>
+                  </div>
                 </>
               )}
               {billType !== 'NON_GST' && taxMode === 'INTER' && (
-                <div className="flex justify-between text-indigo-600 font-semibold"><span>IGST ({gstRate}%)</span><span className="font-mono">{fmtINR(billTotals.igst)}</span></div>
+                <div className="flex justify-between text-indigo-600 font-semibold">
+                  <span>IGST ({gstRate}%)</span>
+                  <span className="font-mono">{fmtINR(billTotals.igst)}</span>
+                </div>
               )}
               <div className="flex justify-between items-center border-t border-stone-300/70 pt-2 text-sm font-black">
                 <span>Grand Total</span>
@@ -577,11 +733,29 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
                   <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Paid Now ₹</label>
-                  <input type="number" min="0" step="0.01" placeholder="Blank = full payment" value={paidAmount} onChange={(e) => setPaidAmount(e.target.value)} className={`w-full px-2.5 py-1.5 rounded-lg font-mono font-bold ${theme.inputBg}`} />
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    disabled={paymentMode === 'Credit'}
+                    aria-label="Paid now"
+                    placeholder={paymentMode === 'Credit' ? 'No receipt' : 'Blank = full payment'}
+                    value={paymentMode === 'Credit' ? '0' : paidAmount}
+                    onChange={(e) => setPaidAmount(e.target.value)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg font-mono font-bold ${theme.inputBg}`}
+                  />
                 </div>
                 <div>
                   <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Mode</label>
-                  <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)} className={`w-full px-2 py-1.5 rounded-lg ${theme.inputBg}`}>
+                  <select
+                    aria-label="Receipt mode"
+                    value={paymentMode}
+                    onChange={(e) => {
+                      setPaymentMode(e.target.value);
+                      setPaidAmount('');
+                    }}
+                    className={`w-full px-2 py-1.5 rounded-lg ${theme.inputBg}`}
+                  >
                     <option>RTGS / NEFT</option>
                     <option>Cash</option>
                     <option>UPI</option>
@@ -595,7 +769,11 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
             <button
               type="submit"
               className={`w-full py-3 rounded-xl text-xs font-black uppercase tracking-wider shadow-md cursor-pointer flex items-center justify-center gap-1.5 ${
-                isGst ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : isQuote ? 'bg-teal-600 hover:bg-teal-500 text-white' : 'bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950'
+                isGst
+                  ? 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                  : isQuote
+                    ? 'bg-teal-600 hover:bg-teal-500 text-white'
+                    : 'bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950'
               }`}
             >
               <CheckCircle2 className="w-4 h-4" />
@@ -610,15 +788,31 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex gap-1.5 shrink-0">
-              {[{ id: 'ALL', label: 'All' }, { id: 'GST', label: 'GST' }, { id: 'NON_GST', label: 'Non-GST Bill' }].map((f) => (
-                <button key={f.id} type="button" onClick={() => setRegisterFilter(f.id)} className={`px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer ${registerFilter === f.id ? 'bg-indigo-600 text-white' : `${theme.cardBg} ${theme.textSoft}`}`}>
+              {[
+                { id: 'ALL', label: 'All' },
+                { id: 'GST', label: 'GST' },
+                { id: 'NON_GST', label: 'Non-GST Bill' },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setRegisterFilter(f.id)}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer ${registerFilter === f.id ? 'bg-indigo-600 text-white' : `${theme.cardBg} ${theme.textSoft}`}`}
+                >
                   {f.label}
                 </button>
               ))}
             </div>
             <div className="relative flex-1 max-w-xs min-w-[180px]">
               <Search className="w-3.5 h-3.5 text-indigo-500 absolute left-3 top-2.5" />
-              <input type="text" placeholder="Search bill no, party, vehicle..." value={billSearch} onChange={(e) => setBillSearch(e.target.value)} className={`w-full pl-8 pr-3 py-1.5 rounded-xl text-xs ${theme.inputBg}`} />
+              <input
+                aria-label="Search bill no, party, vehicle..."
+                type="text"
+                placeholder="Search bill no, party, vehicle..."
+                value={billSearch}
+                onChange={(e) => setBillSearch(e.target.value)}
+                className={`w-full pl-8 pr-3 py-1.5 rounded-xl text-xs ${theme.inputBg}`}
+              />
             </div>
           </div>
 
@@ -638,11 +832,13 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                   {filteredBills.map((b) => {
                     const sheets = (b.items || []).reduce((a, it) => a + Number(it.qty || 0), 0);
                     const sqft = (b.items || []).reduce((a, it) => a + Number(it.totalSqFt || 0), 0);
-                    const due=dueFor(data,b);
+                    const due = dueFor(data, b);
                     return (
                       <tr key={b.id} className={`${theme.tableRowHover} ${b.status === 'VOID' ? 'opacity-50' : ''}`}>
                         <td className="px-3 py-2.5 whitespace-nowrap">
-                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-black ${b.billType === 'GST' ? 'bg-indigo-100 text-indigo-800' : 'bg-amber-100 text-amber-900'}`}>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[9px] font-black ${b.billType === 'GST' ? 'bg-indigo-100 text-indigo-800' : 'bg-amber-100 text-amber-900'}`}
+                          >
                             {b.billType === 'GST' ? 'GST TAX' : 'NON-GST'}
                           </span>
                           <div className={`font-mono font-black mt-0.5 ${theme.textMain}`}>{b.billNumber}</div>
@@ -650,7 +846,9 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                         </td>
                         <td className="px-3 py-2.5">
                           <div className={`font-bold ${theme.textMain}`}>{b.partyName}</div>
-                          <div className={`text-[10px] flex items-center gap-1 ${theme.textMuted}`}><Truck className="w-3 h-3" /> {b.vehicleNo || 'Self'} • {b.lrNumber || 'Direct'}</div>
+                          <div className={`text-[10px] flex items-center gap-1 ${theme.textMuted}`}>
+                            <Truck className="w-3 h-3" /> {b.vehicleNo || 'Self'} • {b.lrNumber || 'Direct'}
+                          </div>
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
                           <div className={`font-bold ${theme.textMain}`}>{sheets} Sh</div>
@@ -659,24 +857,38 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                         <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
                           <div className={`font-black ${theme.textMain}`}>{fmtINR(b.grandTotal)}</div>
                           <div className={`text-[10px] font-bold ${b.status === 'PAID' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                            {b.status === 'VOID' ? 'VOIDED' : b.status==='CREDITED'?'CREDITED':due > 0 ? `Due: ${fmtINR(due)}` : 'PAID'}
+                            {b.status === 'VOID' ? 'VOIDED' : b.status === 'CREDITED' ? 'CREDITED' : due > 0 ? `Due: ${fmtINR(due)}` : 'PAID'}
                           </div>
                         </td>
                         <td className="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
-                          <button type="button" onClick={() => onPreviewBill(b)} className="px-2 py-1 rounded-lg bg-indigo-100 text-indigo-800 hover:bg-indigo-200 font-bold inline-flex items-center gap-1 cursor-pointer">
-                            <Printer className="w-3 h-3" /> Print
+                          <button
+                            type="button"
+                            onClick={() => onPreviewBill(b)}
+                            className="px-2 py-1 rounded-lg bg-indigo-100 text-indigo-800 hover:bg-indigo-200 font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Printer className="w-3 h-3" /> {b.status === 'VOID' ? 'Cancelled copy' : 'Print'}
                           </button>
-                          <button type="button" onClick={() => sendWhatsAppDispatch(b)} className="px-2 py-1 rounded-lg bg-emerald-100 text-emerald-800 hover:bg-emerald-200 font-bold inline-flex items-center gap-1 cursor-pointer" title="WhatsApp">
-                            <Send className="w-3 h-3" />
-                          </button>
+                          {b.status !== 'VOID' && (
+                            <button
+                              type="button"
+                              onClick={() => sendWhatsAppDispatch(b)}
+                              className="px-2 py-1 rounded-lg bg-emerald-100 text-emerald-800 hover:bg-emerald-200 font-bold inline-flex items-center gap-1 cursor-pointer"
+                              title="WhatsApp"
+                            >
+                              <Send className="w-3 h-3" />
+                            </button>
+                          )}
                           {b.status !== 'VOID' && (
                             <button
                               type="button"
                               onClick={() => {
                                 const init = {};
-                                (b.items || []).forEach((it) => { init[it.productId] = '0'; });
+                                (b.items || []).forEach((it) => {
+                                  init[it.productId] = '0';
+                                });
                                 setReturnQtyMap(init);
                                 setReturnModalBill(b);
+                                setIncludeCharges(false);
                               }}
                               className="px-2 py-1 rounded-lg bg-cyan-100 text-cyan-800 hover:bg-cyan-200 font-bold inline-flex items-center gap-1 cursor-pointer"
                               title="Sales Return / Credit Note"
@@ -685,12 +897,35 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                             </button>
                           )}
                           {b.status !== 'VOID' && due > 0 && (
-                            <button type="button" onClick={() => { setBillDueModal(b); setBillDueAmt(String(due)); }} className="px-2 py-1 rounded-lg bg-amber-100 text-amber-900 hover:bg-amber-200 font-bold inline-flex items-center gap-1 cursor-pointer">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBillDueModal(b);
+                                setBillDueAmt(String(due));
+                              }}
+                              className="px-2 py-1 rounded-lg bg-amber-100 text-amber-900 hover:bg-amber-200 font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
                               <Wallet className="w-3 h-3" /> Pay
                             </button>
                           )}
                           {b.status !== 'VOID' && (
-                            <button type="button" onClick={() => { factoryStore.voidBill(b.id); showToast(`Bill ${b.billNumber} voided.`); }} className="px-2 py-1 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200 font-bold inline-flex items-center gap-1 cursor-pointer" title="Void">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const reason = window.prompt(
+                                  'Cancel ' + b.billNumber + ' for ' + fmtINR(b.grandTotal) + '? Remaining issued pieces will return to stock. Enter reason.'
+                                );
+                                if (!reason?.trim()) return;
+                                try {
+                                  factoryStore.voidBill(b.id, reason.trim());
+                                  showToast('Cancellation queued.');
+                                } catch (e) {
+                                  showToast(e.message, true);
+                                }
+                              }}
+                              className="px-2 py-1 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200 font-bold inline-flex items-center gap-1 cursor-pointer"
+                              title="Void"
+                            >
                               <Ban className="w-3 h-3" />
                             </button>
                           )}
@@ -711,7 +946,16 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
           <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
             <div className="px-4 py-2.5 border-b border-stone-200/70 flex justify-between items-center">
               <h3 className={`text-xs font-black uppercase tracking-wider text-teal-700`}>Price Quotations / Estimates</h3>
-              <button type="button" onClick={() => { setBillType('QUOTE'); setSubTab('new'); }} className="text-[11px] font-bold text-teal-600 cursor-pointer">+ New Quote</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBillType('QUOTE');
+                  setSubTab('new');
+                }}
+                className="text-[11px] font-bold text-teal-600 cursor-pointer"
+              >
+                + New Quote
+              </button>
             </div>
             <div className={`divide-y ${theme.divideCls}`}>
               {(data.quotations || []).length === 0 ? (
@@ -723,7 +967,9 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                       <div>
                         <span className="px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 text-[9px] font-black">{q.billNumber}</span>
                         <div className={`font-extrabold mt-1 ${theme.textMain}`}>{q.partyName}</div>
-                        <div className={`text-[10px] ${theme.textMuted}`}>{q.date} • {(q.items || []).reduce((s, it) => s + Number(it.qty || 0), 0)} Sheets</div>
+                        <div className={`text-[10px] ${theme.textMuted}`}>
+                          {q.date} • {(q.items || []).reduce((s, it) => s + Number(it.qty || 0), 0)} Sheets
+                        </div>
                       </div>
                       <div className="text-right font-mono">
                         <strong className={`text-sm ${theme.textMain}`}>{fmtINR(q.grandTotal)}</strong>
@@ -733,23 +979,46 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      <button type="button" onClick={() => onPreviewBill(q)} className="px-2.5 py-1 rounded-lg bg-teal-100 text-teal-800 font-bold flex items-center gap-1 cursor-pointer">
+                      <button
+                        type="button"
+                        onClick={() => onPreviewBill(q)}
+                        className="px-2.5 py-1 rounded-lg bg-teal-100 text-teal-800 font-bold flex items-center gap-1 cursor-pointer"
+                      >
                         <Printer className="w-3 h-3" /> Print Quote
                       </button>
                       {q.status === 'OPEN' && (
                         <>
-                          <button type="button" className="px-2.5 py-1 rounded-lg bg-teal-100 text-teal-900 font-bold" onClick={() => onPreviewBill(commercialPrintDocument(q, 'PROFORMA'))}>Print Proforma</button>
-                          <button type="button" className="rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white" onClick={() => {
-                            const deliveryDate = window.prompt('Promised delivery date (YYYY-MM-DD)', todayISO());
-                            if (deliveryDate === null) return;
-                            try { const order = factoryStore.createSalesOrderFromQuote(q.id, { deliveryDate }); showToast(`Sales order ${order.orderNumber} created.`); }
-                            catch (error) { showToast(error.message); }
-                          }}>Create Sales Order</button>
+                          <button
+                            type="button"
+                            className="px-2.5 py-1 rounded-lg bg-teal-100 text-teal-900 font-bold"
+                            onClick={() => onPreviewBill(commercialPrintDocument(q, 'PROFORMA'))}
+                          >
+                            Print Proforma
+                          </button>
+                          <button
+                            type="button"
+                            className="rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white"
+                            onClick={() => {
+                              const deliveryDate = window.prompt('Promised delivery date (YYYY-MM-DD)', todayISO());
+                              if (deliveryDate === null) return;
+                              try {
+                                const order = factoryStore.createSalesOrderFromQuote(q.id, { deliveryDate });
+                                showToast(`Sales order ${order.orderNumber} created.`);
+                              } catch (error) {
+                                showToast(error.message, true);
+                              }
+                            }}
+                          >
+                            Create Sales Order
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
                               const b = factoryStore.convertQuotationToBill(q.id, 'GST');
-                              if (b) { showToast(`Converted ${q.billNumber} → ${b.billNumber}`); onPreviewBill(b); }
+                              if (b) {
+                                showToast(`Converted ${q.billNumber} → ${b.billNumber}`);
+                                onPreviewBill(b);
+                              }
                             }}
                             className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold flex items-center gap-1 cursor-pointer"
                           >
@@ -759,7 +1028,10 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                             type="button"
                             onClick={() => {
                               const b = factoryStore.convertQuotationToBill(q.id, 'NON_GST');
-                              if (b) { showToast(`Converted ${q.billNumber} → ${b.billNumber}`); onPreviewBill(b); }
+                              if (b) {
+                                showToast(`Converted ${q.billNumber} → ${b.billNumber}`);
+                                onPreviewBill(b);
+                              }
                             }}
                             className="px-2.5 py-1 rounded-lg bg-amber-400 text-zinc-950 font-bold flex items-center gap-1 cursor-pointer"
                           >
@@ -778,22 +1050,67 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
             <h3 className="border-b border-stone-200 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-emerald-800">Sales Orders</h3>
             <div className={`divide-y ${theme.divideCls}`}>
               {(data.salesOrders || []).length === 0 && <p className="p-4 text-xs text-stone-500">Create an order from an open quotation.</p>}
-              {(data.salesOrders || []).map((order) => <div key={order.id} className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs">
-                <div><strong>{order.orderNumber} · {order.partyName}</strong><p className="text-stone-600">{order.status} · {order.items.reduce((sum, item) => sum + Number(item.qty || 0), 0)} sheets · Promised {order.deliveryDate}{order.quoteId ? ` · Quote ${order.billNumber}` : ''}</p></div>
-                {order.status !== 'CANCELLED' && <button type="button" className="rounded-lg bg-teal-100 px-2.5 py-1 font-bold text-teal-900" onClick={() => onPreviewBill(commercialPrintDocument(order, 'ORDER_SLIP'))}>Print Order Slip</button>}
-                {order.status === 'OPEN' && <div className="flex flex-wrap gap-2">
-                  {['GST', 'NON_GST'].map((type) => <button key={type} type="button" className="rounded-lg bg-indigo-600 px-2.5 py-1 font-bold text-white" onClick={() => {
-                    try { const bill = factoryStore.convertSalesOrderToBill(order.id, type); showToast(`Billed ${order.orderNumber} as ${bill.billNumber}.`); onPreviewBill(bill); }
-                    catch (error) { showToast(error.message); }
-                  }}>Bill as {type === 'GST' ? 'GST' : 'Non-GST Bill'}</button>)}
-                  <button type="button" className="rounded-lg bg-rose-100 px-2.5 py-1 font-bold text-rose-800" onClick={() => {
-                    const reason = window.prompt('Reason to cancel sales order');
-                    if (reason !== null) try { factoryStore.cancelSalesOrder(order.id, reason); showToast('Sales order cancelled.'); }
-                    catch (error) { showToast(error.message); }
-                  }}>Cancel</button>
-                </div>}
-                {order.status === 'BILLED' && <span className="font-semibold text-emerald-800">Invoice {order.billNumber}</span>}
-              </div>)}
+              {(data.salesOrders || []).map((order) => (
+                <div key={order.id} className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs">
+                  <div>
+                    <strong>
+                      {order.orderNumber} · {order.partyName}
+                    </strong>
+                    <p className="text-stone-600">
+                      {order.status} · {order.items.reduce((sum, item) => sum + Number(item.qty || 0), 0)} sheets · Promised {order.deliveryDate}
+                      {order.quoteId ? ` · Quote ${order.billNumber}` : ''}
+                    </p>
+                  </div>
+                  {order.status !== 'CANCELLED' && (
+                    <button
+                      type="button"
+                      className="rounded-lg bg-teal-100 px-2.5 py-1 font-bold text-teal-900"
+                      onClick={() => onPreviewBill(commercialPrintDocument(order, 'ORDER_SLIP'))}
+                    >
+                      Print Order Slip
+                    </button>
+                  )}
+                  {order.status === 'OPEN' && (
+                    <div className="flex flex-wrap gap-2">
+                      {['GST', 'NON_GST'].map((type) => (
+                        <button
+                          key={type}
+                          type="button"
+                          className="rounded-lg bg-indigo-600 px-2.5 py-1 font-bold text-white"
+                          onClick={() => {
+                            try {
+                              const bill = factoryStore.convertSalesOrderToBill(order.id, type);
+                              showToast(`Billed ${order.orderNumber} as ${bill.billNumber}.`);
+                              onPreviewBill(bill);
+                            } catch (error) {
+                              showToast(error.message, true);
+                            }
+                          }}
+                        >
+                          Bill as {type === 'GST' ? 'GST' : 'Non-GST Bill'}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="rounded-lg bg-rose-100 px-2.5 py-1 font-bold text-rose-800"
+                        onClick={() => {
+                          const reason = window.prompt('Reason to cancel sales order');
+                          if (reason !== null)
+                            try {
+                              factoryStore.cancelSalesOrder(order.id, reason);
+                              showToast('Sales order cancelled.');
+                            } catch (error) {
+                              showToast(error.message, true);
+                            }
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                  {order.status === 'BILLED' && <span className="font-semibold text-emerald-800">Invoice {order.billNumber}</span>}
+                </div>
+              ))}
             </div>
           </div>
 
@@ -810,20 +1127,38 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                     <div>
                       <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[9px] font-black">{cn.billNumber}</span>
                       <div className={`font-extrabold mt-1 ${theme.textMain}`}>{cn.partyName}</div>
-                      <div className={`text-[10px] ${theme.textMuted}`}>Orig: {cn.origBillNumber} • {cn.reason}</div>
+                      <div className={`text-[10px] ${theme.textMuted}`}>
+                        Orig: {cn.origBillNumber} • {cn.reason}
+                      </div>
                     </div>
                     <div className="text-right space-y-1">
                       <div className="font-mono font-black text-rose-600">-{fmtINR(cn.grandTotal)}</div>
-                      <button type="button" onClick={() => onPreviewBill(cn)} className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 font-bold inline-flex items-center gap-1 cursor-pointer">
+                      <button
+                        type="button"
+                        onClick={() => onPreviewBill(cn)}
+                        className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
                         <Printer className="w-3 h-3" /> Print CN
                       </button>
-                      {Number(cn.refundDue || 0) > Number(cn.refundPaid || 0) && <button type="button" className="block rounded-lg bg-amber-100 px-2.5 py-1 font-bold text-amber-900" onClick={() => {
-                        const due = Number(cn.refundDue || 0) - Number(cn.refundPaid || 0);
-                        const amount = window.prompt(`Refund due ${fmtINR(due)}. Enter amount paid to customer:`, String(due));
-                        if (amount === null) return;
-                        try { factoryStore.payCustomerRefund({ creditNoteId: cn.id, amount: Number(amount) }); showToast('Customer refund recorded.'); }
-                        catch (error) { showToast(error.message); }
-                      }}>Record refund {fmtINR(Number(cn.refundDue || 0) - Number(cn.refundPaid || 0))}</button>}
+                      {Number(cn.refundDue || 0) > Number(cn.refundPaid || 0) && (
+                        <button
+                          type="button"
+                          className="block rounded-lg bg-amber-100 px-2.5 py-1 font-bold text-amber-900"
+                          onClick={() => {
+                            const due = Number(cn.refundDue || 0) - Number(cn.refundPaid || 0);
+                            const amount = window.prompt(`Refund due ${fmtINR(due)}. Enter amount paid to customer:`, String(due));
+                            if (amount === null) return;
+                            try {
+                              factoryStore.payCustomerRefund({ creditNoteId: cn.id, amount: Number(amount) });
+                              showToast('Customer refund recorded.');
+                            } catch (error) {
+                              showToast(error.message, true);
+                            }
+                          }}
+                        >
+                          Record refund {fmtINR(Number(cn.refundDue || 0) - Number(cn.refundPaid || 0))}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))
@@ -857,7 +1192,9 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                       <span className={`font-bold ${theme.textMain}`}>{inq.name}</span>
                       <span className={`font-mono ${theme.textMuted}`}>{inq.phone}</span>
                       {inq.city && <span className={`text-[11px] ${theme.textMuted}`}>· {inq.city}</span>}
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${inq.status === 'NEW' ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-100 text-indigo-800'}`}>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-black ${inq.status === 'NEW' ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-100 text-indigo-800'}`}
+                      >
                         {inq.status}
                       </span>
                     </div>
@@ -872,12 +1209,17 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                       type="button"
                       onClick={() => {
                         try {
-                          const existingParty = data.parties.find((p) => String(p.phone || '').replace(/\D/g, '').slice(-10) === inq.phone);
+                          const existingParty = data.parties.find(
+                            (p) =>
+                              String(p.phone || '')
+                                .replace(/\D/g, '')
+                                .slice(-10) === inq.phone
+                          );
                           const party = existingParty || factoryStore.addParty({ name: inq.name, phone: inq.phone, city: inq.city || 'Local' });
                           setPartyId(party.id);
-                          const matchedProd = data.finishedProducts.find((fp) =>
-                            fp.name.toLowerCase().includes((inq.product || '').split(' ')[0].toLowerCase())
-                          ) || data.finishedProducts[0];
+                          const matchedProd =
+                            data.finishedProducts.find((fp) => fp.name.toLowerCase().includes((inq.product || '').split(' ')[0].toLowerCase())) ||
+                            data.finishedProducts[0];
                           if (matchedProd) {
                             setSelectedProdId(matchedProd.id);
                             setDraftRate(String(matchedProd.ratePerSqFt));
@@ -888,7 +1230,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                           setSubTab('new');
                           showToast(`Loaded ${inq.number} into Quotation Builder for ${party.name}`);
                         } catch (err) {
-                          showToast(err.message);
+                          showToast(err.message, true);
                         }
                       }}
                       className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold flex items-center gap-1 cursor-pointer"
@@ -909,11 +1251,13 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
           <div className="flex justify-between items-center gap-2">
             <span className={`text-xs font-bold ${theme.textSoft}`}>
               Market Udhaar Due:{' '}
-              <strong className="text-rose-600 font-mono text-sm">
-                {fmtINR(data.parties.reduce((a, p) => a + Number(p.balance || 0), 0))}
-              </strong>
+              <strong className="text-rose-600 font-mono text-sm">{fmtINR(data.parties.reduce((a, p) => a + Number(p.balance || 0), 0))}</strong>
             </span>
-            <button type="button" onClick={() => setShowAddParty(true)} className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold flex items-center gap-1 shrink-0 cursor-pointer">
+            <button
+              type="button"
+              onClick={() => setShowAddParty(true)}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold flex items-center gap-1 shrink-0 cursor-pointer"
+            >
               <Users className="w-3.5 h-3.5" /> Add Dealer
             </button>
           </div>
@@ -921,25 +1265,30 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
             {data.parties.map((p) => {
               const pct = Math.min(100, Math.round((Number(p.balance || 0) / Math.max(1, Number(p.creditLimit || 1))) * 100));
               return (
-                <div key={p.id} className={`${theme.cardBg} rounded-2xl p-4 space-y-2.5 border-l-4 ${p.balance > 0 ? 'border-l-rose-500' : 'border-l-emerald-500'}`}>
+                <div
+                  key={p.id}
+                  className={`${theme.cardBg} rounded-2xl p-4 space-y-2.5 border-l-4 ${p.balance > 0 ? 'border-l-rose-500' : 'border-l-emerald-500'}`}
+                >
                   <div className="flex justify-between items-start gap-2">
                     <div className="min-w-0">
                       <h4 className={`font-black text-sm truncate ${theme.textMain}`}>{p.name}</h4>
-                      <div className={`text-[11px] truncate ${theme.textMuted}`}>{p.city} • {p.phone}</div>
+                      <div className={`text-[11px] truncate ${theme.textMuted}`}>
+                        {p.city} • {p.phone}
+                      </div>
                       {p.gstin && <div className="text-[10px] font-mono text-indigo-600 font-bold">GSTIN: {p.gstin}</div>}
                     </div>
                     <div className="text-right shrink-0">
                       <span className={`text-[9px] font-bold uppercase block ${theme.textMuted}`}>Balance</span>
-                      <div className={`text-base font-black font-mono ${p.balance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                        {fmtINR(p.balance)}
-                      </div>
+                      <div className={`text-base font-black font-mono ${p.balance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>{fmtINR(p.balance)}</div>
                     </div>
                   </div>
                   <div className="h-1.5 rounded-full bg-stone-200 overflow-hidden">
                     <div className={`h-full rounded-full ${pct > 85 ? 'bg-rose-500' : 'bg-amber-500'}`} style={{ width: `${pct}%` }} />
                   </div>
                   <div className="flex flex-wrap justify-between items-center gap-2 text-[11px]">
-                    <span className={theme.textMuted}>Limit: {fmtINR(p.creditLimit)} ({pct}%)</span>
+                    <span className={theme.textMuted}>
+                      Limit: {fmtINR(p.creditLimit)} ({pct}%)
+                    </span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -951,7 +1300,10 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                       {p.balance > 0 && (
                         <button
                           type="button"
-                          onClick={() => { setPayModalParty(p); setPayAmt(String(p.balance)); }}
+                          onClick={() => {
+                            setPayModalParty(p);
+                            setPayAmt(String(p.balance));
+                          }}
                           className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold flex items-center gap-1 cursor-pointer"
                         >
                           <Wallet className="w-3 h-3" /> Collect
@@ -971,17 +1323,64 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <form onSubmit={handleCreateParty} className={`${theme.cardBg} w-full max-w-sm rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
             <h3 className={`text-sm font-black ${theme.textMain}`}>Add Dealer / Party</h3>
-            <input type="text" placeholder="Dealer Firm Name" value={newParty.name} onChange={(e) => setNewParty({ ...newParty, name: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} required />
+            <input
+              aria-label="Dealer Firm Name"
+              type="text"
+              placeholder="Dealer Firm Name"
+              value={newParty.name}
+              onChange={(e) => setNewParty({ ...newParty, name: e.target.value })}
+              className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
+              required
+            />
             <div className="grid grid-cols-2 gap-2">
-              <input type="tel" required inputMode="numeric" pattern="[0-9]{10}" placeholder="10-digit mobile *" value={newParty.phone} onChange={(e) => setNewParty({ ...newParty, phone: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`} />
-              {partyError && <p role="alert" className="text-rose-700">{partyError}</p>}
-              <input type="text" placeholder="City" value={newParty.city} onChange={(e) => setNewParty({ ...newParty, city: e.target.value })} className={`px-3 py-2 rounded-xl ${theme.inputBg}`} />
+              <input
+                aria-label="Customer mobile number"
+                type="tel"
+                required
+                inputMode="numeric"
+                pattern="[0-9]{10}"
+                placeholder="10-digit mobile *"
+                value={newParty.phone}
+                onChange={(e) => setNewParty({ ...newParty, phone: e.target.value })}
+                className={`px-3 py-2 rounded-xl ${theme.inputBg}`}
+              />
+              {partyError && (
+                <p role="alert" className="text-rose-700">
+                  {partyError}
+                </p>
+              )}
+              <input
+                aria-label="City"
+                type="text"
+                placeholder="City"
+                value={newParty.city}
+                onChange={(e) => setNewParty({ ...newParty, city: e.target.value })}
+                className={`px-3 py-2 rounded-xl ${theme.inputBg}`}
+              />
             </div>
-            <input type="text" placeholder="GSTIN (Optional)" value={newParty.gstin} onChange={(e) => setNewParty({ ...newParty, gstin: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono uppercase ${theme.inputBg}`} />
-            <input type="number" placeholder="Credit Limit ₹" value={newParty.creditLimit} onChange={(e) => setNewParty({ ...newParty, creditLimit: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+            <input
+              aria-label="GSTIN (Optional)"
+              type="text"
+              placeholder="GSTIN (Optional)"
+              value={newParty.gstin}
+              onChange={(e) => setNewParty({ ...newParty, gstin: e.target.value })}
+              className={`w-full px-3 py-2 rounded-xl font-mono uppercase ${theme.inputBg}`}
+            />
+            <input
+              aria-label="Credit Limit ₹"
+              type="number"
+              placeholder="Credit Limit ₹"
+              value={newParty.creditLimit}
+              onChange={(e) => setNewParty({ ...newParty, creditLimit: e.target.value })}
+              className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+            />
             <div className="flex gap-2">
-              <button type="button" onClick={() => setShowAddParty(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
-              <button type="submit" className="flex-1 py-2 rounded-xl bg-indigo-600 text-white font-black cursor-pointer">Save</button>
+              <button type="button" onClick={() => setShowAddParty(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>
+                Cancel
+              </button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-indigo-600 text-white font-black cursor-pointer">
+                Save
+              </button>
             </div>
           </form>
         </div>
@@ -991,11 +1390,28 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <form onSubmit={handleReceivePayment} className={`${theme.cardBg} w-full max-w-sm rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
             <h3 className={`text-sm font-black ${theme.textMain}`}>Collect Party Payment</h3>
-            <p className="font-bold text-indigo-600">{payModalParty.name} (Due: {fmtINR(payModalParty.balance)})</p>
-<Mode className={theme.inputBg+" rounded-xl p-2"} value={paymentChannel} onChange={e=>setChannel(e.target.value)}/>            <input type="number" min="0.01" step=".01" max={payModalParty.balance} value={payAmt} onChange={(e) => setPayAmt(e.target.value)} className={`w-full px-3 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} required />
+            <p className="font-bold text-indigo-600">
+              {payModalParty.name} (Due: {fmtINR(payModalParty.balance)})
+            </p>
+            <Mode className={theme.inputBg + ' rounded-xl p-2'} value={paymentChannel} onChange={(e) => setChannel(e.target.value)} />{' '}
+            <input
+              aria-label="Pay Amt"
+              type="number"
+              min="0.01"
+              step=".01"
+              max={payModalParty.balance}
+              value={payAmt}
+              onChange={(e) => setPayAmt(e.target.value)}
+              className={`w-full px-3 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`}
+              required
+            />
             <div className="flex gap-2">
-              <button type="button" onClick={() => setPayModalParty(null)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
-              <button type="submit" className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-black cursor-pointer">Confirm</button>
+              <button type="button" onClick={() => setPayModalParty(null)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>
+                Cancel
+              </button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-black cursor-pointer">
+                Confirm
+              </button>
             </div>
           </form>
         </div>
@@ -1006,10 +1422,25 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
           <form onSubmit={handleCollectBillDue} className={`${theme.cardBg} w-full max-w-sm rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
             <h3 className={`text-sm font-black ${theme.textMain}`}>Pay Due on {billDueModal.billNumber}</h3>
             <p className="font-bold text-indigo-600">{billDueModal.partyName}</p>
-<Mode className={theme.inputBg+" rounded-xl p-2"} value={paymentChannel} onChange={e=>setChannel(e.target.value)}/>            <input type="number" min="0.01" step=".01" max={dueFor(data,billDueModal)} value={billDueAmt} onChange={(e) => setBillDueAmt(e.target.value)} className={`w-full px-3 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} required />
+            <Mode className={theme.inputBg + ' rounded-xl p-2'} value={paymentChannel} onChange={(e) => setChannel(e.target.value)} />{' '}
+            <input
+              aria-label="Bill Due Amt"
+              type="number"
+              min="0.01"
+              step=".01"
+              max={dueFor(data, billDueModal)}
+              value={billDueAmt}
+              onChange={(e) => setBillDueAmt(e.target.value)}
+              className={`w-full px-3 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`}
+              required
+            />
             <div className="flex gap-2">
-              <button type="button" onClick={() => setBillDueModal(null)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
-              <button type="submit" className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-black cursor-pointer">Mark Received</button>
+              <button type="button" onClick={() => setBillDueModal(null)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>
+                Cancel
+              </button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-black cursor-pointer">
+                Mark Received
+              </button>
             </div>
           </form>
         </div>
@@ -1020,13 +1451,14 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
           <form onSubmit={handleConfirmReturn} className={`${theme.cardBg} w-full max-w-md rounded-2xl p-5 space-y-3 shadow-2xl text-xs`}>
             <h3 className={`text-sm font-black ${theme.textMain}`}>Sales Return / Credit Note — {returnModalBill.billNumber}</h3>
             <div className="space-y-2 max-h-48 overflow-y-auto">
-              {dispatchLines(returnModalBill,data.creditNotes).map((it) => (
+              {dispatchLines(returnModalBill, data.creditNotes).map((it) => (
                 <div key={it.productId} className={`${theme.subtleBg} p-2.5 rounded-xl flex items-center justify-between gap-2`}>
                   <div className="min-w-0">
                     <div className={`font-bold truncate ${theme.textMain}`}>{it.name}</div>
                     <div className={`text-[10px] ${theme.textMuted}`}>Eligible: {it.returnable} · original prices applied in bill order</div>
                   </div>
                   <input
+                    aria-label={it.name + ' return quantity'}
                     type="number"
                     min="0"
                     max={it.returnable}
@@ -1037,10 +1469,29 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                 </div>
               ))}
             </div>
-            <input type="text" placeholder="Return Reason" value={returnReason} onChange={(e) => setReturnReason(e.target.value)} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} />
+            {(returnModalBill.freightCharges > 0 || returnModalBill.loadingCharges > 0) &&
+              !data.creditNotes.some((n) => n.origBillNumber === returnModalBill.billNumber && n.returnedCharges > 0) && (
+                <label className="block text-xs">
+                  <input type="checkbox" checked={includeCharges} onChange={(e) => setIncludeCharges(e.target.checked)} /> Also credit all loading and freight{' '}
+                  {fmtINR(Number(returnModalBill.freightCharges || 0) + Number(returnModalBill.loadingCharges || 0))} plus applicable tax once. Unchecked keeps
+                  the charges.
+                </label>
+              )}
+            <input
+              aria-label="Return Reason"
+              type="text"
+              placeholder="Return Reason"
+              value={returnReason}
+              onChange={(e) => setReturnReason(e.target.value)}
+              className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
+            />
             <div className="flex gap-2">
-              <button type="button" onClick={() => setReturnModalBill(null)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>Cancel</button>
-              <button type="submit" className="flex-1 py-2 rounded-xl bg-rose-600 text-white font-black cursor-pointer">Issue Credit Note</button>
+              <button type="button" onClick={() => setReturnModalBill(null)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>
+                Cancel
+              </button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-rose-600 text-white font-black cursor-pointer">
+                Issue Credit Note
+              </button>
             </div>
           </form>
         </div>

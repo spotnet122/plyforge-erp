@@ -1,41 +1,42 @@
+import { stockRegister } from '../utils/registers.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Palette,
-  Settings,
-  Download,
-  Upload,
-  RotateCcw,
-  Trash2,
-  Plus,
-  Coins,
-  FileSpreadsheet,
-  ShieldCheck,
-  Layers,
-} from 'lucide-react';
+import { Palette, Settings, Download, Upload, RotateCcw, Trash2, Plus, Coins, FileSpreadsheet, ShieldCheck, Layers } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
 import { apiClient } from '../services/apiClient';
 import { ERP_THEMES, THEME_ORDER } from '../utils/themes';
 import { exportRowsToCSV, fmtINR, todayISO } from '../utils/plywoodMath';
 
-function gstRegister(data){
- const bills=data.bills.filter(b=>b.status!=='VOID'&&b.billType==='GST')
- const byNumber=new Map(bills.map(b=>[b.billNumber,b]))
- const notes=data.creditNotes.filter(c=>byNumber.has(c.origBillNumber)).map(c=>({...c,partyGstin:byNumber.get(c.origBillNumber).partyGstin,subTaxable:-c.subTaxable,cgst:-c.cgst,sgst:-c.sgst,igst:-c.igst,grandTotal:-c.grandTotal}))
- return [...bills.map(b=>({...b,subTaxable:b.taxBase??b.subTaxable})),...notes]
+function gstRegister(data) {
+  const bills = data.bills.filter((b) => b.status !== 'VOID' && b.billType === 'GST');
+  const byNumber = new Map(bills.map((b) => [b.billNumber, b]));
+  const notes = data.creditNotes
+    .filter((c) => byNumber.has(c.origBillNumber))
+    .map((c) => ({
+      ...c,
+      partyGstin: byNumber.get(c.origBillNumber).partyGstin,
+      subTaxable: -c.subTaxable,
+      cgst: -c.cgst,
+      sgst: -c.sgst,
+      igst: -c.igst,
+      grandTotal: -c.grandTotal,
+    }));
+  return [...bills.map((b) => ({ ...b, subTaxable: b.taxBase ?? b.subTaxable })), ...notes];
 }
-export default function AccountsPage({ data, theme, activeRole = 'OWNER', showToast }) {
+export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme, activeRole = 'OWNER', showToast }) {
   const [subTab, setSubTab] = useState('accounts'); // 'accounts' | 'ca' | 'themes'
   const fileRef = useRef(null);
   const [cloudBackups, setCloudBackups] = useState([]);
   const [backupBusy, setBackupBusy] = useState(false);
 
-  const loadCloudBackups = async () => {
+  const [more, setMore] = useState(false);
+  const loadCloudBackups = async (append = false) => {
     if (activeRole !== 'OWNER') return;
     try {
-      const res = await apiClient.listBackups();
-      setCloudBackups(res.backups || []);
-    } catch {
-      setCloudBackups([]);
+      const res = await apiClient.listBackups(append ? cloudBackups.length : 0);
+      setCloudBackups((previous) => [...new Map([...(append ? previous : []), ...res.backups].map((b) => [b.id, b])).values()]);
+      setMore(Boolean(res.hasMore));
+    } catch (error) {
+      showToast(error.message, true);
     }
   };
 
@@ -59,16 +60,23 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
 
   const pnl = useMemo(() => {
     const valid = data.bills.filter((b) => b.status !== 'VOID');
-    const revenue = valid.reduce((a,b)=>a+Number(b.taxBase??b.subTaxable??0)-data.creditNotes.filter(c=>c.origBillNumber===b.billNumber).reduce((n,c)=>n+Number(c.subTaxable),0),0);
-    const gstOut = gstRegister(data).reduce((a,b)=>a+Number(b.cgst||0)+Number(b.sgst||0)+Number(b.igst||0),0);
+    const revenue = valid.reduce(
+      (a, b) =>
+        a +
+        Number(b.taxBase ?? b.subTaxable ?? 0) -
+        data.creditNotes.filter((c) => c.origBillNumber === b.billNumber).reduce((n, c) => n + Number(c.subTaxable), 0),
+      0
+    );
+    const gstOut = gstRegister(data).reduce((a, b) => a + Number(b.cgst || 0) + Number(b.sgst || 0) + Number(b.igst || 0), 0);
     const expTotal = data.expenses.filter((item) => item.status !== 'VOID').reduce((a, e) => a + Number(e.amount || 0), 0);
     const payrollPaid = data.salaryPayouts.reduce((a, p) => a + Number(p.netPaid || 0), 0);
     return { revenue, gstOut, expTotal, payrollPaid };
   }, [data]);
 
-  // CA Pack: GSTR-1 B2B vs B2C Summary + Sheet-Wise Stock Register (Opening + Produced - Billed / out = Closing)
+  const [month, setMonth] = useState(todayISO().slice(0, 7));
+  const within = (b) => b.date?.slice(0, 7) === month;
   const caReports = useMemo(() => {
-    const gstBills = gstRegister(data);
+    const gstBills = gstRegister(data).filter(within);
     const b2b = gstBills.filter((b) => Boolean(b.partyGstin && b.partyGstin.trim().length === 15));
     const b2c = gstBills.filter((b) => !(b.partyGstin && b.partyGstin.trim().length === 15));
 
@@ -81,41 +89,7 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
       total: arr.reduce((a, b) => a + Number(b.grandTotal || 0), 0),
     });
 
-    const prodMap = {};
-    data.productionBatches.forEach((pb) => {
-      prodMap[pb.productId] = (prodMap[pb.productId] || 0) + Number(pb.aGradeSheets || 0);
-    });
-
-    const add=(id,n)=>{if(id)prodMap[id]=(prodMap[id]||0)+Number(n||0)}
-    data.productionBatches.forEach(b=>add(b.bGradeProductId,b.bGradeSheets))
-    data.contractJobs.filter(j=>['SETTLED','APPROVED'].includes(j.status)).forEach(j=>j.outputs.forEach(o=>add(o.productId,o.goodQty)))
-    data.qualityDispositions.forEach(q=>add(q.productId,q.recoveredQty))
-    const dispMap = {};
-    for(const c of data.challans||[])if(c.status==='OUT')dispMap[c.productId]=(dispMap[c.productId]||0)+c.qty
-    data.bills
-      .filter((b) => b.status !== 'VOID')
-      .forEach((b) => {
-        (b.items || []).forEach((it) => {
-          dispMap[it.productId] = (dispMap[it.productId] || 0) + Number(it.qty || 0);
-        });
-      });
-
-    const retMap = {};
-    (data.creditNotes || []).forEach((cn) => {
-      if(!data.bills.some(b=>b.status!=="VOID"&&b.billNumber===cn.origBillNumber))return;
-      (cn.items || []).forEach((it) => {
-        retMap[it.productId] = (retMap[it.productId] || 0) + Number(it.qty || 0);
-      });
-    });
-
-    const stockMovement = data.finishedProducts.map((p) => {
-      const produced = prodMap[p.id] || 0;
-      const dispatched = dispMap[p.id] || 0;
-      const returned = retMap[p.id] || 0;
-      const closing = Number(p.sheetStock || 0);
-      const opening = closing + dispatched - produced - returned;
-      return { id: p.id, name: `${p.name} (${p.thickness})`, size: p.sizeId.replace('x', '×'), opening, produced, dispatched, returned, closing };
-    });
+    const stockMovement = stockRegister(data, month + '-01', month + '-31');
 
     return {
       b2b: sumTax(b2b),
@@ -123,7 +97,7 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
       allGst: sumTax(gstBills),
       stockMovement,
     };
-  }, [data]);
+  }, [data, month]);
 
   const handleAddExpense = (e) => {
     e.preventDefault();
@@ -133,7 +107,7 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
       showToast(`Expense recorded: ${fmtINR(expForm.amount)}`);
       setExpForm({ ...expForm, title: '', amount: '' });
     } catch (err) {
-      showToast(err.message);
+      showToast(err.message, true);
     }
   };
 
@@ -143,15 +117,21 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
     showToast('Factory Profile & Invoice Footer saved.');
   };
 
-  const handleExportJSON = () => {
-    const blob = new Blob([factoryStore.exportBackupJSON()], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `plyforge-factory-backup-${todayISO()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Factory backup downloaded.');
+  const handleExportJSON = async () => {
+    try {
+      const snapshot = await apiClient.exportFactory();
+      const blob = new Blob([JSON.stringify(snapshot.state, null, 2)], { type: 'application/json' });
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `plyforge-factory-backup-${todayISO()}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      showToast('Export requested. Check the downloaded JSON before changing records.');
+    } catch (err) {
+      showToast(err.message, true);
+    }
   };
 
   const handleImportJSON = (e) => {
@@ -163,7 +143,7 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
         factoryStore.importBackupJSON(reader.result);
         showToast('Factory records restored from backup.');
       } catch (err) {
-        showToast(err.message);
+        showToast(err.message, true);
       }
     };
     reader.readAsText(file);
@@ -174,7 +154,9 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
       {/* Compact Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="p-2 rounded-xl bg-amber-100 text-amber-800 shrink-0"><Coins className="w-4 h-4" /></span>
+          <span className="p-2 rounded-xl bg-amber-100 text-amber-800 shrink-0">
+            <Coins className="w-4 h-4" />
+          </span>
           <div className="min-w-0">
             <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Expenses, CA Reports &amp; Studio</h2>
             <p className={`text-[11px] truncate ${theme.textMuted}`}>Cashbook, GSTR-1 Breakup, Stock Register &amp; Themes</p>
@@ -226,7 +208,12 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             <form onSubmit={handleAddExpense} className={`lg:col-span-4 ${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs`}>
               <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Log Factory Expense</h3>
-              <select value={expForm.category} onChange={(e) => setExpForm({ ...expForm, category: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl font-semibold ${theme.inputBg}`}>
+              <select
+                aria-label="Electricity / DG Diesel"
+                value={expForm.category}
+                onChange={(e) => setExpForm({ ...expForm, category: e.target.value })}
+                className={`w-full px-2.5 py-2 rounded-xl font-semibold ${theme.inputBg}`}
+              >
                 <option>Electricity / DG Diesel</option>
                 <option>Machine Maintenance</option>
                 <option>Labour Tea &amp; Welfare</option>
@@ -234,17 +221,48 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
                 <option>Freight / Transport</option>
                 <option>Office / Misc</option>
               </select>
-              <input type="text" placeholder="Particulars" value={expForm.title} onChange={(e) => setExpForm({ ...expForm, title: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl ${theme.inputBg}`} required />
+              <input
+                aria-label="Particulars"
+                type="text"
+                placeholder="Particulars"
+                value={expForm.title}
+                onChange={(e) => setExpForm({ ...expForm, title: e.target.value })}
+                className={`w-full px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+                required
+              />
               <div className="grid grid-cols-2 gap-2">
-                <input type="number" min="1" placeholder="Amount ₹" value={expForm.amount} onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })} className={`px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`} required />
-                <select value={expForm.mode} onChange={(e) => setExpForm({ ...expForm, mode: e.target.value })} className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}>
+                <input
+                  aria-label="Amount ₹"
+                  type="number"
+                  min="1"
+                  placeholder="Amount ₹"
+                  value={expForm.amount}
+                  onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })}
+                  className={`px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`}
+                  required
+                />
+                <select
+                  aria-label="Expense payment method"
+                  value={expForm.mode}
+                  onChange={(e) => setExpForm({ ...expForm, mode: e.target.value })}
+                  className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+                >
                   <option>Cash</option>
                   <option>UPI</option>
                   <option>Bank</option>
                 </select>
               </div>
-              <input type="date" value={expForm.date} onChange={(e) => setExpForm({ ...expForm, date: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`} />
-              <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black uppercase cursor-pointer flex items-center justify-center gap-1">
+              <input
+                aria-label="Date"
+                type="date"
+                value={expForm.date}
+                onChange={(e) => setExpForm({ ...expForm, date: e.target.value })}
+                className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`}
+              />
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black uppercase cursor-pointer flex items-center justify-center gap-1"
+              >
                 <Plus className="w-4 h-4" /> Record Expense
               </button>
             </form>
@@ -254,24 +272,39 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
                 <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Factory Expense Book</h3>
               </div>
               <div className={`divide-y ${theme.divideCls}`}>
-                {data.expenses.filter((exp) => exp.status !== 'VOID').map((exp) => (
-                  <div key={exp.id} className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${theme.tableRowHover}`}>
-                    <div className="min-w-0">
-                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-black">{exp.category}</span>
-                      <div className={`font-bold truncate mt-0.5 ${theme.textMain}`}>{exp.title}</div>
-                      <div className={`text-[10px] ${theme.textMuted}`}>{exp.date} • {exp.mode}</div>
+                {data.expenses
+                  .filter((exp) => exp.status !== 'VOID')
+                  .map((exp) => (
+                    <div key={exp.id} className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${theme.tableRowHover}`}>
+                      <div className="min-w-0">
+                        <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-black">{exp.category}</span>
+                        <div className={`font-bold truncate mt-0.5 ${theme.textMain}`}>{exp.title}</div>
+                        <div className={`text-[10px] ${theme.textMuted}`}>
+                          {exp.date} • {exp.mode}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+                        <strong className="font-mono text-rose-600">{fmtINR(exp.amount)}</strong>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const reason = window.prompt('Reason to void this expense');
+                            if (reason === null) return;
+                            try {
+                              factoryStore.deleteExpense(exp.id, reason);
+                              showToast('Expense voided with a reason.');
+                            } catch (error) {
+                              showToast(error.message, true);
+                            }
+                          }}
+                          className="text-stone-400 hover:text-rose-600 cursor-pointer"
+                          title="Void expense with reason"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
-                      <strong className="font-mono text-rose-600">{fmtINR(exp.amount)}</strong>
-                      <button type="button" onClick={() => {
-                        const reason = window.prompt('Reason to void this expense');
-                        if (reason === null) return;
-                        try { factoryStore.deleteExpense(exp.id, reason); showToast('Expense voided with a reason.'); }
-                        catch (error) { showToast(error.message); }
-                      }} className="text-stone-400 hover:text-rose-600 cursor-pointer" title="Void expense with reason"><Trash2 className="w-3.5 h-3.5" /></button>
-                    </div>
-                  </div>
-                ))}
+                  ))}
               </div>
             </div>
           </div>
@@ -281,6 +314,17 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
       {/* TAB 2: CA-READY GSTR-1 & MONTHLY STOCK REGISTER */}
       {subTab === 'ca' && (
         <div className="space-y-4">
+          <label className="flex items-center gap-3 text-xs font-bold">
+            GST and stock month{' '}
+            <input
+              aria-label="Register month"
+              className={theme.inputBg + ' p-2'}
+              type="month"
+              max={todayISO().slice(0, 7)}
+              value={month}
+              onChange={(e) => setMonth(e.target.value || todayISO().slice(0, 7))}
+            />
+          </label>
           <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
             <div className="flex items-center justify-between gap-2">
               <h3 className={`text-xs sm:text-sm font-black flex items-center gap-1.5 ${theme.textMain}`}>
@@ -290,10 +334,24 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
                 type="button"
                 onClick={() => {
                   exportRowsToCSV(
-                    'gstr1-sales-register.csv',
-                    ['Invoice No', 'Date', 'Party', 'Buyer GSTIN', 'Type', 'Taxable', 'CGST', 'SGST', 'IGST', 'Invoice Value'],
+                    'gst-sales-' + month + '.csv',
+                    ['Document', 'Original invoice', 'Invoice No', 'Date', 'Party', 'Buyer GSTIN', 'Type', 'Taxable', 'CGST', 'SGST', 'IGST', 'Invoice Value'],
                     gstRegister(data)
-                      .map((b) => [b.billNumber, b.date, b.partyName, b.partyGstin || 'B2C', b.partyGstin?.trim().length===15 ? 'B2B' : 'B2C', b.subTaxable, b.cgst, b.sgst, b.igst, b.grandTotal])
+                      .filter(within)
+                      .map((b) => [
+                        b.billType,
+                        b.origBillNumber || '',
+                        b.billNumber,
+                        b.date,
+                        b.partyName,
+                        b.partyGstin || 'B2C',
+                        b.partyGstin?.trim().length === 15 ? 'B2B' : 'B2C',
+                        b.subTaxable,
+                        b.cgst,
+                        b.sgst,
+                        b.igst,
+                        b.grandTotal,
+                      ])
                   );
                   showToast('CA GSTR-1 CSV downloaded!');
                 }}
@@ -339,15 +397,25 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
           <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
             <div className="flex items-center justify-between gap-2">
               <h3 className={`text-xs sm:text-sm font-black flex items-center gap-1.5 ${theme.textMain}`}>
-                <Layers className="w-4 h-4 text-blue-600" /> Monthly Sheet Stock Movement (Opening + Produced − Billed / out = Closing)
+                <Layers className="w-4 h-4 text-blue-600" /> Monthly Sheet Stock Movement · {month}
               </h3>
               <button
                 type="button"
                 onClick={() => {
                   exportRowsToCSV(
-                    'monthly-plywood-stock-register.csv',
-                    ['SKU', 'Size', 'Opening Sheets', 'Produced', 'Billed / out', 'Returns', 'Closing Sheets'],
-                    caReports.stockMovement.map((r) => [r.name, r.size, r.opening, r.produced, r.dispatched, r.returned, r.closing])
+                    'stock-' + month + '.csv',
+                    ['SKU', 'Size', 'Opening Sheets', 'Opening basis', 'Adjustments and new stock', 'Produced', 'Billed / out', 'Returns', 'Closing Sheets'],
+                    caReports.stockMovement.map((r) => [
+                      r.name,
+                      r.size,
+                      r.opening,
+                      r.legacy ? 'Reconstructed' : 'Ledger',
+                      r.adjusted,
+                      r.produced,
+                      r.dispatched,
+                      r.returned,
+                      r.closing,
+                    ])
                   );
                   showToast('Stock movement sheet exported!');
                 }}
@@ -361,7 +429,8 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
                 <thead className={theme.tableHead}>
                   <tr>
                     <th className="px-3 py-2">Plywood SKU</th>
-                    <th className="px-3 py-2 text-right">Opening + adj.</th>
+                    <th className="p-2 text-right">Opening</th>
+                    <th className="p-2 text-right">± Adj. / new stock</th>
                     <th className="px-3 py-2 text-right text-emerald-600">+ Produced</th>
                     <th className="px-3 py-2 text-right text-rose-600">- Billed / out</th>
                     <th className="px-3 py-2 text-right text-cyan-600">+ Returns</th>
@@ -371,8 +440,13 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
                 <tbody className={`divide-y ${theme.divideCls}`}>
                   {caReports.stockMovement.map((r) => (
                     <tr key={r.id} className={theme.tableRowHover}>
-                      <td className={`px-3 py-2 font-bold ${theme.textMain}`}>{r.name} <span className={theme.textMuted}>({r.size})</span></td>
-                      <td className="px-3 py-2 text-right font-mono">{r.opening}</td>
+                      <td className={`px-3 py-2 font-bold ${theme.textMain}`}>
+                        {r.name} <span className={theme.textMuted}>({r.size})</span>
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono">
+                        {r.opening} {r.legacy ? '(reconstructed)' : ''}
+                      </td>
+                      <td className="text-right p-2">{r.adjusted}</td>
                       <td className="px-3 py-2 text-right font-mono text-emerald-600 font-bold">+{r.produced}</td>
                       <td className="px-3 py-2 text-right font-mono text-rose-600 font-bold">-{r.dispatched}</td>
                       <td className="px-3 py-2 text-right font-mono text-cyan-600">+{r.returned}</td>
@@ -392,17 +466,18 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
           <div className="lg:col-span-5 space-y-4">
             <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
               <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
-                <Palette className="w-4 h-4 text-orange-500" /> Theme Studio
+                <Palette className="w-4 h-4 text-orange-500" /> Personal theme on this device
               </h3>
               <div className="grid grid-cols-2 gap-2.5">
                 {THEME_ORDER.map((key) => {
                   const t = ERP_THEMES[key];
-                  const active = data.settings.activeTheme === t.id;
+                  const active = activeThemeKey === t.id;
                   return (
                     <button
+                      aria-label={t.name}
                       key={t.id}
                       type="button"
-                      onClick={() => factoryStore.updateSettings({ activeTheme: t.id })}
+                      onClick={() => chooseTheme(t.id)}
                       className={`p-2.5 rounded-xl text-left border-2 transition cursor-pointer ${
                         active ? 'border-amber-500 ring-2 ring-amber-500/30' : 'border-stone-200/70'
                       } ${theme.subtleBg}`}
@@ -423,13 +498,25 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
             <div className={`${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs`}>
               <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Data Backup &amp; Restore</h3>
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={handleExportJSON} className="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-bold flex items-center gap-1 cursor-pointer">
-                  <Download className="w-3.5 h-3.5" /> Download Backup
-                </button>
-                {activeRole==='OWNER'&&<button type="button" onClick={()=>fileRef.current?.click()} className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center gap-1 cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" /> Restore Backup
-                </button>}
-                <input ref={fileRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
+                {activeRole === 'OWNER' && (
+                  <button
+                    type="button"
+                    onClick={handleExportJSON}
+                    className="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download Backup
+                  </button>
+                )}
+                {activeRole === 'OWNER' && (
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" /> Restore Backup
+                  </button>
+                )}
+                <input aria-label="Restore JSON file" ref={fileRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
                 {activeRole === 'OWNER' && (
                   <>
                     <button
@@ -441,8 +528,11 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
                           await apiClient.createBackup();
                           await loadCloudBackups();
                           showToast('Cloud backup snapshot saved.');
-                        } catch (err) { showToast(err.message); }
-                        finally { setBackupBusy(false); }
+                        } catch (err) {
+                          showToast(err.message, true);
+                        } finally {
+                          setBackupBusy(false);
+                        }
                       }}
                       className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-bold flex items-center gap-1 cursor-pointer"
                     >
@@ -464,21 +554,27 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
               </div>
               {activeRole === 'OWNER' && cloudBackups.length > 0 && (
                 <div className="pt-2 border-t border-stone-200/70 space-y-1.5 max-h-40 overflow-y-auto">
-                  <p className={`text-[10px] font-bold uppercase ${theme.textMuted}`}>Cloud Restore Checkpoints ({cloudBackups.length})</p>
-                  {cloudBackups.slice(0, 6).map((b) => (
+                  <p className="text-xs">
+                    Cloud checkpoints · {cloudBackups.length} loaded · {cloudBackups.reduce((n, b) => n + Number(b.size_bytes || 0), 0).toLocaleString('en-IN')}{' '}
+                    bytes. Latest 20 automatic snapshots retained. Manual snapshots retained separately.
+                  </p>
+                  {cloudBackups.map((b) => (
                     <div key={b.id} className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 ${theme.subtleBg}`}>
-                      <span className="truncate text-[11px]">
-                        <strong>v{b.version}</strong> · {b.reason} · {b.created_at.slice(0, 16).replace('T', ' ')}
+                      <span className="text-xs break-words">
+                        <strong>v{b.version}</strong> · {b.reason} · {new Date(b.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST ·{' '}
+                        {b.size_bytes} bytes
                       </span>
                       <button
                         type="button"
                         onClick={async () => {
                           if (!window.confirm(`Restore factory state to backup v${b.version}?`)) return;
                           try {
-                            const res = await apiClient.restoreBackup(b.id,factoryStore.remoteVersion);
+                            const res = await apiClient.restoreBackup(b.id, factoryStore.remoteVersion);
                             factoryStore.applyRemoteState(res.state, res.version);
                             showToast(`Restored factory to backup v${b.version}.`);
-                          } catch (err) { showToast(err.message); }
+                          } catch (err) {
+                            showToast(err.message, true);
+                          }
                         }}
                         className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px] shrink-0 cursor-pointer"
                       >
@@ -486,6 +582,11 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
                       </button>
                     </div>
                   ))}
+                  {more && (
+                    <button type="button" className="font-bold p-2" onClick={() => loadCloudBackups(true)}>
+                      Older checkpoints
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -498,33 +599,110 @@ export default function AccountsPage({ data, theme, activeRole = 'OWNER', showTo
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Factory Name</label>
-                <input type="text" value={settingsDraft.factoryName} onChange={(e) => setSettingsDraft({ ...settingsDraft, factoryName: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-xl font-bold ${theme.inputBg}`} required />
+                <input
+                  aria-label="Factory Name"
+                  type="text"
+                  value={settingsDraft.factoryName}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, factoryName: e.target.value })}
+                  className={`w-full px-2.5 py-1.5 rounded-xl font-bold ${theme.inputBg}`}
+                  required
+                />
               </div>
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>GSTIN</label>
-                <input type="text" value={settingsDraft.gstin} onChange={(e) => setSettingsDraft({ ...settingsDraft, gstin: e.target.value.toUpperCase() })} className={`w-full px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
+                <input
+                  aria-label="GSTIN"
+                  type="text"
+                  value={settingsDraft.gstin}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, gstin: e.target.value.toUpperCase() })}
+                  className={`w-full px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
+                />
               </div>
             </div>
             <div>
               <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Factory Address</label>
-              <input type="text" value={settingsDraft.address} onChange={(e) => setSettingsDraft({ ...settingsDraft, address: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`} />
+              <input
+                aria-label="Factory Address"
+                type="text"
+                value={settingsDraft.address}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, address: e.target.value })}
+                className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`}
+              />
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <input type="text" placeholder="GST Prefix" value={settingsDraft.gstPrefix} onChange={(e) => setSettingsDraft({ ...settingsDraft, gstPrefix: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
-              <input type="text" placeholder="Non-GST prefix" value={settingsDraft.nonGstPrefix} onChange={(e) => setSettingsDraft({ ...settingsDraft, nonGstPrefix: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
-              <input type="text" placeholder="HSN" value={settingsDraft.hsnCode} onChange={(e) => setSettingsDraft({ ...settingsDraft, hsnCode: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
-              <input type="text" placeholder="Phone" value={settingsDraft.phone} onChange={(e) => setSettingsDraft({ ...settingsDraft, phone: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
+              <input
+                aria-label="GST Prefix"
+                type="text"
+                placeholder="GST Prefix"
+                value={settingsDraft.gstPrefix}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, gstPrefix: e.target.value })}
+                className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
+              />
+              <input
+                aria-label="Non-GST prefix"
+                type="text"
+                placeholder="Non-GST prefix"
+                value={settingsDraft.nonGstPrefix}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, nonGstPrefix: e.target.value })}
+                className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
+              />
+              <input
+                aria-label="HSN"
+                type="text"
+                placeholder="HSN"
+                value={settingsDraft.hsnCode}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, hsnCode: e.target.value })}
+                className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
+              />
+              <input
+                aria-label="Phone"
+                type="text"
+                placeholder="Phone"
+                value={settingsDraft.phone}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, phone: e.target.value })}
+                className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
+              />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input type="text" placeholder="Bank Name" value={settingsDraft.bankName} onChange={(e) => setSettingsDraft({ ...settingsDraft, bankName: e.target.value })} className={`px-2.5 py-1.5 rounded-xl ${theme.inputBg}`} />
-              <input type="text" placeholder="Account No" value={settingsDraft.accountNo} onChange={(e) => setSettingsDraft({ ...settingsDraft, accountNo: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
-              <input type="text" placeholder="IFSC" value={settingsDraft.ifsc} onChange={(e) => setSettingsDraft({ ...settingsDraft, ifsc: e.target.value })} className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`} />
+              <input
+                aria-label="Bank Name"
+                type="text"
+                placeholder="Bank Name"
+                value={settingsDraft.bankName}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, bankName: e.target.value })}
+                className={`px-2.5 py-1.5 rounded-xl ${theme.inputBg}`}
+              />
+              <input
+                aria-label="Account No"
+                type="text"
+                placeholder="Account No"
+                value={settingsDraft.accountNo}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, accountNo: e.target.value })}
+                className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
+              />
+              <input
+                aria-label="IFSC"
+                type="text"
+                placeholder="IFSC"
+                value={settingsDraft.ifsc}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, ifsc: e.target.value })}
+                className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
+              />
             </div>
             <div>
               <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Custom Invoice Terms / Footer Note</label>
-              <textarea rows={2} value={settingsDraft.invoiceTerms || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, invoiceTerms: e.target.value })} className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`} />
+              <textarea
+                aria-label="Custom Invoice Terms / Footer Note"
+                rows={2}
+                value={settingsDraft.invoiceTerms || ''}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, invoiceTerms: e.target.value })}
+                className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`}
+              />
             </div>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 font-black uppercase cursor-pointer">
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 font-black uppercase cursor-pointer"
+            >
               Save Settings
             </button>
           </form>

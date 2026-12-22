@@ -87,7 +87,7 @@ test('returns cannot exceed sold sheets, and voiding restores only remaining dis
     returnQtyByProduct: { [productId]: 3 },
   }), /exceeds/);
   assert.equal(store.exportBackupJSON(), before);
-  store.voidBill(bill.id);
+  store.voidBill(bill.id,'Wrong party');
   assert.equal(store.getState().finishedProducts[0].sheetStock, 5);
 });
 

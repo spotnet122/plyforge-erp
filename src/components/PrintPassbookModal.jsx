@@ -12,6 +12,7 @@ export default function PrintPassbookModal({ party, data, onClose }) {
       .filter((b) => b.partyId === party.id && b.status !== 'VOID')
       .forEach((b) => {
         list.push({
+          kind: 'SALE',
           date: b.date,
           ref: b.billNumber,
           desc: `${b.billType === 'GST' ? 'GST Sales' : 'Non-GST Sale'} (${(b.items || []).reduce((s, it) => s + Number(it.qty || 0), 0)} Sh)`,
@@ -21,9 +22,10 @@ export default function PrintPassbookModal({ party, data, onClose }) {
       });
 
     (data.creditNotes || [])
-      .filter((cn) => cn.partyId === party.id&&data.bills.some(b=>b.billNumber===cn.origBillNumber&&b.status!=='VOID'))
+      .filter((cn) => cn.partyId === party.id && data.bills.some((b) => b.billNumber === cn.origBillNumber && b.status !== 'VOID'))
       .forEach((cn) => {
         list.push({
+          kind: 'NOTE',
           date: cn.date,
           ref: cn.billNumber,
           desc: `Sales Return (${cn.origBillNumber})`,
@@ -36,17 +38,20 @@ export default function PrintPassbookModal({ party, data, onClose }) {
       .filter((pp) => pp.partyId === party.id)
       .forEach((pp) => {
         list.push({
+          kind: 'RECEIPT',
           date: pp.date,
           ref: pp.mode,
-          desc: [pp.note || 'Payment Received',...(pp.allocations||[]).map(a=>a.billNumber+' '+fmtINR(a.amount))].join(' · '),
+          desc: [pp.note || 'Payment Received', ...(pp.allocations || []).map((a) => a.billNumber + ' ' + fmtINR(a.amount))].join(' · '),
           debit: 0,
           credit: Number(pp.amount || 0),
         });
       });
 
-    (data.customerRefunds || []).filter((refund) => refund.partyId === party.id).forEach((refund) => {
-      list.push({ date: refund.date, ref: 'REFUND', desc: 'Credit note refund paid', debit: Number(refund.amount || 0), credit: 0 });
-    });
+    (data.customerRefunds || [])
+      .filter((refund) => refund.partyId === party.id)
+      .forEach((refund) => {
+        list.push({ kind: 'REFUND', date: refund.date, ref: 'REFUND', desc: 'Credit note refund paid', debit: Number(refund.amount || 0), credit: 0 });
+      });
 
     list.sort((a, b) => String(a.date).localeCompare(String(b.date)));
     return list;
@@ -54,13 +59,21 @@ export default function PrintPassbookModal({ party, data, onClose }) {
 
   if (!party) return null;
 
-  const totalBilled = entries.reduce((a, e) => a + e.debit, 0);
+  const totalBilled = entries.filter((e) => e.kind === 'SALE').reduce((s, e) => s + e.debit, 0);
+  const refunds = entries.filter((e) => e.kind === 'REFUND').reduce((s, e) => s + e.debit, 0);
+  const receipts = entries.filter((e) => e.kind === 'RECEIPT').reduce((s, e) => s + e.credit, 0);
+  const notes = entries.filter((e) => e.kind === 'NOTE').reduce((s, e) => s + e.credit, 0);
+  const unrefunded = data.creditNotes.filter((n) => n.partyId === party.id).reduce((s, n) => s + Number(n.refundDue || 0) - Number(n.refundPaid || 0), 0);
+  const opening = party.openingBalance ?? Number(party.balance) - unrefunded - totalBilled - refunds + receipts + notes;
   const totalCredited = entries.reduce((a, e) => a + e.credit, 0);
 
   const sendWhatsAppReminder = () => {
-    const msg = `*${data.settings.factoryName} — Ledger Statement*\nParty: *${party.name}*\nTotal Billed: ${fmtINR(totalBilled)}\nTotal Paid/Credited: ${fmtINR(totalCredited)}\n*Current Closing Balance Due: ${fmtINR(party.balance)}*\nKindly clear pending balance at the earliest.`;
-    try { window.open(whatsappLink(party.phone, msg), '_blank', 'noopener,noreferrer'); }
-    catch (error) { window.alert(error.message); }
+    const msg = `*${data.settings.factoryName} — Ledger Statement*\nParty: *${party.name}*\nOpening: ${fmtINR(opening)}\nRefunds paid: ${fmtINR(refunds)}\nTotal Billed: ${fmtINR(totalBilled)}\nTotal Paid/Credited: ${fmtINR(totalCredited)}\n*Current Closing Balance Due: ${fmtINR(party.balance)}*\nKindly clear pending balance at the earliest.`;
+    try {
+      window.open(whatsappLink(party.phone, msg), '_blank', 'noopener,noreferrer');
+    } catch (error) {
+      window.alert(error.message);
+    }
   };
 
   return (
@@ -86,7 +99,7 @@ export default function PrintPassbookModal({ party, data, onClose }) {
             >
               <Printer className="w-3.5 h-3.5" /> Print A4
             </button>
-            <button type="button" onClick={onClose} className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer">
+            <button aria-label="Close" type="button" onClick={onClose} className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -101,12 +114,17 @@ export default function PrintPassbookModal({ party, data, onClose }) {
             <div className="text-right">
               <div className="text-[10px] font-bold uppercase text-zinc-500">Party Statement</div>
               <div className="font-black text-sm text-zinc-950">{party.name}</div>
-              <div className="text-[11px] text-zinc-600">{party.city} • {party.phone}</div>
+              <div className="text-[11px] text-zinc-600">
+                {party.city} • {party.phone}
+              </div>
             </div>
           </div>
 
           <div className="grid grid-cols-3 gap-2 text-center bg-zinc-50 p-3 rounded-xl border border-zinc-200">
             <div>
+              <div className="text-xs">
+                Opening {fmtINR(opening)} · Receipts {fmtINR(receipts)} · Credits {fmtINR(notes)} · Refunds {fmtINR(refunds)} · Refund due {fmtINR(unrefunded)}
+              </div>{' '}
               <span className="text-[10px] text-zinc-500 block">Total Billed</span>
               <strong className="font-mono text-sm">{fmtINR(totalBilled)}</strong>
             </div>
@@ -132,7 +150,11 @@ export default function PrintPassbookModal({ party, data, onClose }) {
             </thead>
             <tbody className="divide-y divide-zinc-200 text-[11px]">
               {entries.length === 0 ? (
-                <tr><td colSpan={5} className="py-6 text-center text-zinc-500">No transactions logged yet.</td></tr>
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-zinc-500">
+                    No transactions logged yet.
+                  </td>
+                </tr>
               ) : (
                 entries.map((e, i) => (
                   <tr key={i}>

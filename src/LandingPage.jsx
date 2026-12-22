@@ -358,15 +358,15 @@ export default function LandingPage() {
             <form onSubmit={handleInquiry} className="grid gap-3.5 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-bold text-stone-700">Name / Firm *</label>
-                <input required className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" placeholder="e.g. Rajesh Timber Traders" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                <input aria-label="Name / Firm *" required className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" placeholder="e.g. Rajesh Timber Traders" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-stone-700">10-Digit Mobile *</label>
-                <input required inputMode="numeric" maxLength={10} className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" placeholder="9876543210" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} />
+                <input aria-label="Mobile number" required inputMode="numeric" maxLength={10} className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" placeholder="9876543210" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-stone-700">Product Category</label>
-                <select className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value })}>
+                <select aria-label="Product Category" className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value })}>
                   {PRODUCT_CATALOG.map((p) => (
                     <option key={p.name} value={p.name}>{p.name} ({p.standard})</option>
                   ))}
@@ -374,19 +374,19 @@ export default function LandingPage() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-stone-700">Size &amp; Thickness</label>
-                <input className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" placeholder="e.g. 8x4 · 19mm" value={form.size} onChange={(e) => setForm({ ...form, size: e.target.value })} />
+                <input aria-label="Size &amp; Thickness" className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" placeholder="e.g. 8x4 · 19mm" value={form.size} onChange={(e) => setForm({ ...form, size: e.target.value })} />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-stone-700">Approx. Quantity (Sheets / Doors)</label>
-                <input type="number" min="1" className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} />
+                <input aria-label="Approx. Quantity (Sheets / Doors)" type="number" min="1" className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-stone-700">City / Delivery Site</label>
-                <input className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" placeholder="e.g. Jaipur" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+                <input aria-label="City / Delivery Site" className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" placeholder="e.g. Jaipur" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
               </div>
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-bold text-stone-700">Project / Delivery Notes</label>
-                <input className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" placeholder="Timeline, custom size, or dealership inquiry" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+                <input aria-label="Project / Delivery Notes" className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" placeholder="Timeline, custom size, or dealership inquiry" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
               </div>
               <div className="sm:col-span-2 pt-1">
                 <button

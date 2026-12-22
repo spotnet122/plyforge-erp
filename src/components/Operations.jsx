@@ -17,7 +17,7 @@ function submit(e, save, toast) {
     f.reset();
     toast('Entry recorded');
   } catch (ex) {
-    toast(ex.message);
+    toast(ex.message, true);
   }
 }
 const productLabel = (p) => [p.name, p.thickness, p.sizeId, p.design].filter(Boolean).join(' · ');
@@ -114,27 +114,25 @@ export function Report({ title, company, headers, rows, summary, slip = false })
 export function Crew({ data: d, theme, showToast }) {
   const [filter, set] = useState('all'),
     [date, setDate] = useState(todayISO());
-  const rows = (d.assignments || []).filter(
-    (a) => a.date === date && (filter === 'all' || (filter === 'company' ? !a.sourceId : a.sourceId === filter))
-  );
+  const rows = (d.assignments || []).filter((a) => a.date === date && (filter === 'all' || (filter === 'company' ? !a.sourceId : a.sourceId === filter)));
   return (
     <details className={panel(theme)}>
       <summary>Daily work allocation · company &amp; contractor</summary>
       <p>Assign hours to tasks separately from attendance. A worker may split the day across jobs.</p>
       <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.assignWorker(v), showToast)}>
         <Items list={d.employees} name="empId" label="Worker" />
-        <input type="date" required name="date" value={date} onChange={(e) => setDate(e.target.value)} max={todayISO()} />
-        <select name="shift">
+        <input aria-label="Date" type="date" required name="date" value={date} onChange={(e) => setDate(e.target.value)} max={todayISO()} />
+        <select aria-label="Shift" name="shift">
           <option>Day</option>
           <option>Night</option>
         </select>
-        <input name="task" required list="tasks" placeholder="Work / process" />
+        <input aria-label="Work / process" name="task" required list="tasks" placeholder="Work / process" />
         <datalist id="tasks">
           {['Drying', 'Press', 'Door assembly', 'Finishing', 'Sanding', 'Loading'].map((v) => (
             <option key={v}>{v}</option>
           ))}
         </datalist>
-        <select name="jobId">
+        <select aria-label="Job reference" name="jobId">
           <option value="">General duty</option>
           {d.contractJobs.map((j) => (
             <option key={j.id} value={j.id}>
@@ -142,7 +140,7 @@ export function Crew({ data: d, theme, showToast }) {
             </option>
           ))}
         </select>
-        <input name="hours" type="number" step=".01" min=".01" max="24" required placeholder="Hours" />
+        <input aria-label="Hours" name="hours" type="number" step=".01" min=".01" max="24" required placeholder="Hours" />
         <button>Assign hours</button>
       </form>
       <select aria-label="Labour filter" value={filter} onChange={(e) => set(e.target.value)}>
@@ -177,9 +175,7 @@ export function JobLedger({ data: d, theme, showToast }) {
     c = d.contractors.find((x) => x.id === id);
   const jobs = d.contractJobs.filter((j) => !id || j.contractorId === id);
   const ledger = [
-    ...jobs
-      .filter((j) => ['APPROVED', 'SETTLED'].includes(j.status))
-      .map((j) => [j.approvedOn, j.contractorName, j.number, 'Labour', j.charge]),
+    ...jobs.filter((j) => ['APPROVED', 'SETTLED'].includes(j.status)).map((j) => [j.approvedOn, j.contractorName, j.number, 'Labour', j.charge]),
     ...[...d.contractorPayments, ...d.contractorAdvances]
       .filter((a) => !id || id === a.contractorId)
       .map((a) => [
@@ -197,14 +193,14 @@ export function JobLedger({ data: d, theme, showToast }) {
       <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.saveWorkRate(v), showToast)}>
         <Items list={d.contractors} name="contractorId" label="Contractor" />
         <Items list={d.finishedProducts} name="productId" label="Product" />
-        <input name="task" placeholder="Work · e.g. sanding" required />
-        <input name="unit" required list="work-units" placeholder="Rate per unit" />
+        <input aria-label="Work · e.g. sanding" name="task" placeholder="Work · e.g. sanding" required />
+        <input aria-label="Rate per unit" name="unit" required list="work-units" placeholder="Rate per unit" />
         <datalist id="work-units">
           {['piece', 'sheet', 'door', 'sqft', 'running foot', 'cubic foot', 'kg', 'hour', 'day', 'shift', 'batch', 'fixed'].map((u) => (
             <option key={u}>{u}</option>
           ))}
         </datalist>
-        <input required name="rate" type="number" min="0" step=".01" placeholder="₹ per unit" />
+        <input aria-label="Work rate" required name="rate" type="number" min="0" step=".01" placeholder="₹ per unit" />
         <button>Save rate</button>
       </form>
       <select value={id} onChange={(e) => set(e.target.value)} aria-label="Contractor register">
@@ -289,15 +285,12 @@ export function JobRates({ data: d, selectedJob: j, field, outputs, lines, setLi
         return (
           <div key={r.id}>
             <label>
-              <input
-                type="checkbox"
-                checked={!!chosen}
-                onChange={() => setLines(chosen ? lines.filter((l) => l !== chosen) : [...lines, { id: r.id }])}
-              />{' '}
+              <input type="checkbox" checked={!!chosen} onChange={() => setLines(chosen ? lines.filter((l) => l !== chosen) : [...lines, { id: r.id }])} />{' '}
               {d.finishedProducts.find((p) => p.id === r.productId)?.name} · {r.task} · ₹{r.rate}/{r.unit} · {r.date}
             </label>
             {chosen && !['piece', 'sheet', 'door', 'sqft', 'fixed'].includes(r.unit) && (
               <input
+                aria-label="Rate quantity"
                 type="number"
                 min=".01"
                 step=".01"
@@ -351,12 +344,13 @@ export function JobBalance({ job, field, button, run }) {
             <b>
               {job.materials.find((m) => m.rawId === r.rawId)?.name} · pending {r.pendingQty}
             </b>
-            <select className={field} name="kind">
+            <select aria-label="Kind" className={field} name="kind">
               <option value="returnedQty">Returned</option>
               <option value="usedQty">Consumed</option>
               <option value="wasteQty">Waste</option>
             </select>
             <input
+              aria-label="Qty"
               className={field + ' w-28'}
               type="number"
               min=".01"
@@ -378,23 +372,22 @@ export function Challans({ data: d, theme, showToast }) {
     <details className={panel(theme)}>
       <summary>Delivery challans · {d.challans?.filter((c) => c.status === 'OUT').length || 0} open</summary>
       <p>
-        Independent non-sale movement. Available stock decreases until goods return. For a billed sale, use shipments below to avoid a
-        second stock deduction.
+        Independent non-sale movement. Available stock decreases until goods return. For a billed sale, use shipments below to avoid a second stock deduction.
       </p>
       <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.createChallan(v), showToast)}>
         <Items name="productId" list={d.finishedProducts} label="Finished product" />
-        <input name="qty" required type="number" min="1" placeholder="Pieces" />
-        <input name="party" required placeholder="Recipient" />
-        <input name="destination" required placeholder="Delivery address" />
-        <input name="vehicle" required placeholder="Vehicle number" />
-        <select name="purpose">
+        <input aria-label="Pieces" name="qty" required type="number" min="1" placeholder="Pieces" />
+        <input aria-label="Recipient" name="party" required placeholder="Recipient" />
+        <input aria-label="Delivery address" name="destination" required placeholder="Delivery address" />
+        <input aria-label="Vehicle number" name="vehicle" required placeholder="Vehicle number" />
+        <select aria-label="Purpose" name="purpose">
           <option>Job work</option>
           <option>Repair</option>
           <option>Sample on return</option>
           <option>Temporary transfer</option>
         </select>
-        <input name="reference" placeholder="Reference / instructions" />
-        <input type="date" name="date" required defaultValue={todayISO()} max={todayISO()} />
+        <input aria-label="Reference / instructions" name="reference" placeholder="Reference / instructions" />
+        <input aria-label="Date" type="date" name="date" required defaultValue={todayISO()} max={todayISO()} />
         <button>Create challan</button>
       </form>
       {(d.challans || []).map((c) => (
@@ -408,15 +401,12 @@ export function Challans({ data: d, theme, showToast }) {
             summary={[c.purpose, c.reference, c.closedOn, c.reason].filter(Boolean).join(' · ')}
           />
           {c.status === 'OUT' && (
-            <form
-              className="ops-form"
-              onSubmit={(e) => submit(e, (v) => store.cancelChallan({ id: c.id, ...v, returned: v.action === 'Return' }), showToast)}
-            >
-              <select name="action">
+            <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.cancelChallan({ id: c.id, ...v, returned: v.action === 'Return' }), showToast)}>
+              <select aria-label="Action" name="action">
                 <option>Return</option>
                 <option>Cancel</option>
               </select>
-              <input required placeholder="Return reference or cancellation reason" name="reason" />
+              <input aria-label="Return reference or cancellation reason" required placeholder="Return reference or cancellation reason" name="reason" />
               <button>Restore {c.qty} pieces</button>
             </form>
           )}
@@ -442,13 +432,13 @@ function Planning({ d, showToast }) {
         Plans do not move money. Record actual entries separately, then close the plan.
       </p>
       <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.planCash(v), showToast)}>
-        <select name="kind">
+        <select aria-label="Kind" name="kind">
           <option>Payment</option>
           <option>Collection</option>
         </select>
-        <input name="note" placeholder="Party & reference" required />
-        <input name="amount" type="number" step=".01" min=".01" placeholder="Amount" required />
-        <input type="date" name="date" min={todayISO()} required />
+        <input aria-label="Party & reference" name="note" placeholder="Party & reference" required />
+        <input aria-label="Amount" name="amount" type="number" step=".01" min=".01" placeholder="Amount" required />
+        <input aria-label="Date" type="date" name="date" min={todayISO()} required />
         <button>Plan only</button>
       </form>
       {(d.cashPlan || [])
@@ -475,7 +465,10 @@ export function Books({ data: d, theme, showToast }) {
   const company = d.settings;
   const sales = d.bills.filter((b) => dated(b) && b.status !== 'VOID' && (type === 'All' || type === b.billType));
   const purchases = d.purchaseBills.filter(
-    (b) => dated(b) && (type === 'All' || type === (b.purchaseDetails?.documentType === 'GST_INVOICE' ? 'GST' : 'NON_GST'))
+    (b) =>
+      dated(b) &&
+      (type === 'All' ||
+        type === (b.purchaseDetails?.documentType === 'GST_INVOICE' ? 'GST' : b.purchaseDetails?.documentType === 'INTERNAL_VOUCHER' ? 'NON_GST' : 'UNKNOWN'))
   );
   return (
     <details className={panel(theme)}>
@@ -498,23 +491,14 @@ export function Books({ data: d, theme, showToast }) {
         ))}
       </div>
       <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.recordCash(v), showToast)}>
-        <select name="kind">
-          {[
-            'Opening cash',
-            'Opening bank',
-            'Cash to bank',
-            'Bank to cash',
-            'Capital cash',
-            'Capital bank',
-            'Withdrawal cash',
-            'Withdrawal bank',
-          ].map((k) => (
+        <select aria-label="Kind" name="kind">
+          {['Opening cash', 'Opening bank', 'Cash to bank', 'Bank to cash', 'Capital cash', 'Capital bank', 'Withdrawal cash', 'Withdrawal bank'].map((k) => (
             <option key={k}>{k}</option>
           ))}
         </select>
-        <input required type="date" name="date" defaultValue={todayISO()} max={todayISO()} />
-        <input required placeholder="₹ amount" type="number" name="amount" min="0" step=".01" />
-        <input required name="note" placeholder="Reference" />
+        <input aria-label="Date" required type="date" name="date" defaultValue={todayISO()} max={todayISO()} />
+        <input aria-label="Amount" required placeholder="₹ amount" type="number" name="amount" min="0" step=".01" />
+        <input aria-label="Reference" required name="note" placeholder="Reference" />
         <button>Post entry</button>
       </form>
       <Planning d={d} showToast={showToast} />
@@ -528,6 +512,7 @@ export function Books({ data: d, theme, showToast }) {
         <option value="All">All sales &amp; purchases</option>
         <option value="GST">GST · Yes</option>
         <option value="NON_GST">GST · No</option>
+        <option value="UNKNOWN">Unclassified purchases</option>
       </select>
       <details>
         <summary>Customer payment receipts · print &amp; allocation</summary>
@@ -578,7 +563,7 @@ export function Books({ data: d, theme, showToast }) {
             s.name,
             sum(d.purchaseBills, (b) => (b.supplierId === s.id ? b.totalAmt : 0)),
             sum(d.purchaseBills, (b) => (b.supplierId === s.id ? b.paidAmt : 0)),
-            sum(d.supplierPayments, (b) => (b.supplierId === s.id ? b.amount : 0)),
+            sum(d.supplierPayments, (b) => (b.supplierId === s.id ? (b.kind === 'REFUND' ? -b.amount : b.amount) : 0)),
             sum(d.purchaseReturns, (b) => (b.supplierId === s.id ? b.total : 0)),
             s.payableBalance,
           ])}
@@ -593,7 +578,12 @@ export function Books({ data: d, theme, showToast }) {
           p.date,
           p.grnNumber,
           p.supplierName,
-          p.purchaseDetails?.documentNumber,
+          [
+            p.purchaseDetails?.documentType === 'GST_INVOICE' ? 'GST' : p.purchaseDetails?.documentType === 'INTERNAL_VOUCHER' ? 'Non-GST' : 'Review',
+            p.purchaseDetails?.documentNumber,
+          ]
+            .filter(Boolean)
+            .join(' · '),
           p.rawName,
           p.qty,
           p.unit,
@@ -605,7 +595,7 @@ export function Books({ data: d, theme, showToast }) {
       <h3>Supplier return · debit note</h3>
       <p>Undried stock only. Freight stays on the original receipt. A negative payable represents supplier credit.</p>
       <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.returnPurchase(v), showToast)}>
-        <select required name="purchaseId">
+        <select aria-label="Purchase receipt" required name="purchaseId">
           <option value="">Select receipt</option>
           {purchases
             .filter((p) => !p.drying && p.supplierId)
@@ -615,15 +605,40 @@ export function Books({ data: d, theme, showToast }) {
               </option>
             ))}
         </select>
-        <input required name="quantity" type="number" min=".01" step=".01" placeholder="Return quantity" />
-        <input required name="reason" placeholder="Reason" />
+        <input aria-label="Return quantity" required name="quantity" type="number" min=".01" step=".01" placeholder="Return quantity" />
+        <input aria-label="Reason" required name="reason" placeholder="Reason" />
         <button>Post debit note</button>
       </form>
+      <details>
+        <summary>Receive a supplier refund</summary>
+        <p>Leave unused credits on the supplier account or record cash actually received.</p>
+        <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.receiveSupplierRefund(v), showToast, 'Refund recorded')}>
+          <select aria-label="Debit note" required name="returnId">
+            <option value="">Debit note</option>
+            {(d.purchaseReturns || [])
+              .filter((n) => n.total > (n.refunded || 0) && d.suppliers.some((s) => s.id === n.supplierId && s.payableBalance < 0))
+              .map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.number} · {n.grn} · ₹{n.total - (n.refunded || 0)}
+                </option>
+              ))}
+          </select>
+          <input aria-label="Amount received" type="number" name="amount" required min="0.01" step="0.01" placeholder="Amount received" />
+          <select name="mode" aria-label="Refund destination">
+            {['Cash', 'Bank', 'UPI', 'Cheque'].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+          <button>Receive refund</button>
+        </form>
+      </details>{' '}
       <Report
         company={company}
         title="Debit notes"
-        headers={['Date', 'Reference', 'Receipt', 'Quantity', 'Tax ₹', 'Total ₹', 'Reason']}
-        rows={(d.purchaseReturns || []).filter(dated).map((n) => [n.date, n.number, n.grn, n.qty, n.tax, n.total, n.reason])}
+        headers={['Date', 'Reference', 'Receipt', 'Quantity', 'Tax ₹', 'Total ₹', 'Refunded ₹', 'Value variance ₹', 'Reason']}
+        rows={(d.purchaseReturns || [])
+          .filter(dated)
+          .map((n) => [n.date, n.number, n.grn, n.qty, n.tax, n.total, n.refunded || 0, n.valuationVariance || 0, n.reason])}
       />
     </details>
   );
@@ -643,10 +658,7 @@ export function Briefing({ data, theme, go, compact = false }) {
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {metrics.map(([label, value], i) => (
-          <article
-            key={label}
-            className={['bg-emerald-700', 'bg-indigo-700', 'bg-sky-800', 'bg-amber-800'][i] + ' text-white rounded-xl py-2 px-3'}
-          >
+          <article key={label} className={['bg-emerald-700', 'bg-indigo-700', 'bg-sky-800', 'bg-amber-800'][i] + ' text-white rounded-xl py-2 px-3'}>
             <p>{label}</p>
             <strong className="text-base break-words">{value}</strong>
           </article>
@@ -659,11 +671,7 @@ export function Briefing({ data, theme, go, compact = false }) {
       ) : (
         <div className="grid md:grid-cols-2 gap-2">
           {alerts.slice(0, compact ? 2 : more ? alerts.length : 6).map(([title, detail, target], i) => (
-            <button
-              key={i}
-              className={theme.subtleBg + ' text-left flex justify-between gap-2 items-center p-3 rounded-xl'}
-              onClick={() => go(target)}
-            >
+            <button key={i} className={theme.subtleBg + ' text-left flex justify-between gap-2 items-center p-3 rounded-xl'} onClick={() => go(target)}>
               <span>
                 <b>{title}</b>
                 <span className="block font-normal mt-1">{detail}</span>
@@ -673,9 +681,7 @@ export function Briefing({ data, theme, go, compact = false }) {
           ))}
         </div>
       )}
-      {alerts.length > (compact ? 2 : 6) && !more && (
-        <button onClick={() => (compact ? go('ceo') : set(true))}>Review all {alerts.length} items</button>
-      )}
+      {alerts.length > (compact ? 2 : 6) && !more && <button onClick={() => (compact ? go('ceo') : set(true))}>Review all {alerts.length} items</button>}
       {!compact && (
         <>
           <details>
@@ -684,9 +690,7 @@ export function Briefing({ data, theme, go, compact = false }) {
               <li>खरीद में Supplier और Raw Stock जोड़ें। माल आने पर GRN भरें। बिल पर GST है तो दर, दस्तावेज़ नंबर और भुगतान जाँचें।</li>
               <li>सुखाने पर Contractor Jobs में lot, सूखी मात्रा और कंपनी के labour hours दर्ज करें। Payroll में काम के घंटे और हाज़िरी अलग रखें।</li>
               <li>ठेकेदार को दिए हर item की slip बनाएँ। काम लौटने पर इस्तेमाल, वापसी और waste अलग भरें। बचा माल ठेकेदार के खाते में रहेगा।</li>
-              <li>
-                काम का rate, मंजूर pieces और खर्च मिलाएँ। QC approval से ही तैयार stock और मजदूरी जुड़ेंगे। मजदूरी में शामिल worker को दोबारा salary न दें।
-              </li>
+              <li>काम का rate, मंजूर pieces और खर्च मिलाएँ। QC approval से ही तैयार stock और मजदूरी जुड़ेंगे। मजदूरी में शामिल worker को दोबारा salary न दें।</li>
               <li>बिक्री का bill केवल एक बार बनाएँ। भेजते समय उसी bill से shipment बनाएँ। बिना बिक्री बाहर जा रहे माल के लिए अलग challan है।</li>
               <li>बकाया वसूली एक ही जगह दर्ज करें। Khata में मिली राशि पुराने खुले bills में पहले लगती है। Accounts में receipt और balance मिलाएँ।</li>
               <li>दिन के अंत में cash, bank, बाहर गया माल, pending jobs और अगले सात दिनों के भुगतान जाँचें।</li>
@@ -708,10 +712,7 @@ export function Briefing({ data, theme, go, compact = false }) {
             headers={['Contractor', 'Accepted', 'Rejected', 'Reject %', 'Labour ₹', 'Held stock ₹', 'Net balance ₹']}
             rows={team}
           />
-          <p>
-            Planning uses recorded quantities, average costs and dated bills. Review warnings against actual counts and agreed terms before
-            acting.
-          </p>
+          <p>Planning uses recorded quantities, average costs and dated bills. Review warnings against actual counts and agreed terms before acting.</p>
         </>
       )}
     </section>

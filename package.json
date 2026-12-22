@@ -8,11 +8,13 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
+    "test:browser": "node scripts/browser-regression.mjs",
     "cf:dev": "npm run build && wrangler dev",
-    "cf:db:local": "wrangler d1 execute plyforge-erp-db --local --file=worker/schema.sql",
-    "cf:db:remote": "wrangler d1 execute plyforge-erp-db --remote --file=worker/schema.sql",
-    "cf:deploy": "npm run build && wrangler deploy",
-    "cf:deploy:git": "npx --yes wrangler d1 migrations apply DB --remote && npx --yes wrangler deploy"
+    "cf:db:local": "npx --yes wrangler@4.126.0 d1 migrations apply DB --local",
+    "cf:db:remote": "npx --yes wrangler@4.126.0 d1 migrations apply DB --remote",
+    "cf:deploy": "npm run cf:deploy:git",
+    "cf:deploy:git": "npm run verify && npx --yes wrangler@4.126.0 deploy --dry-run && npm run cf:db:remote && npx --yes wrangler@4.126.0 d1 execute DB --remote --command \"SELECT r.collection, r.record_id, c.chunk_index, f.version FROM factory_records r, factory_backup_chunks c, factory_state f LIMIT 0\" && npx --yes wrangler@4.126.0 deploy",
+    "verify": "npm test && npm run build"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

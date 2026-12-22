@@ -136,12 +136,12 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
             {mode === 'setup' && (
               <form onSubmit={submitSetup} className="space-y-3 text-xs">
                 <p className="font-bold">First owner setup · enter your private setup key</p>
-                <input className="w-full rounded-xl border p-3" required type="password" placeholder="Setup key" autoComplete="off" onChange={e=>setForm({...form,setupKey:e.target.value})}/>
-                <input required className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Full Name *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-                <input required inputMode="numeric" maxLength={10} className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="10-Digit Mobile *" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} />
-                <input type="email" className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Email (optional, for password reset)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                <input aria-label="Setup key" className="w-full rounded-xl border p-3" required type="password" placeholder="Setup key" autoComplete="off" onChange={e=>setForm({...form,setupKey:e.target.value})}/>
+                <input aria-label="Full Name *" required className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Full Name *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                <input aria-label="Mobile number" required inputMode="numeric" maxLength={10} className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="10-Digit Mobile *" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} />
+                <input aria-label="Email (optional, for password reset)" type="email" className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Email (optional, for password reset)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
 
-                <input required type="password" minLength={8} className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Password (min 8 chars) *" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                <input aria-label="Password (min 8 chars) *" required type="password" minLength={8} className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Password (min 8 chars) *" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
                 <button disabled={busy} className="w-full rounded-xl bg-[#183f35] py-2.5 font-black text-white hover:bg-[#10251f] flex items-center justify-center gap-1.5 cursor-pointer">
                   {busy ? 'Saving…' : 'Create owner account'}
                 </button>
@@ -152,11 +152,11 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
               <form onSubmit={submitLogin} className="space-y-3 text-xs">
                 <div>
                   <label className="block font-bold text-stone-600 mb-1">Mobile Number or Email</label>
-                  <input required className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="10-digit mobile or email" value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })} />
+                  <input aria-label="Mobile Number or Email" required className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="10-digit mobile or email" value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })} />
                 </div>
                 <div>
                   <label className="block font-bold text-stone-600 mb-1">Password</label>
-                  <input required type="password" className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="••••••••" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                  <input aria-label="Password" required type="password" className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="••••••••" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
                 </div>
                 <button disabled={busy} className="w-full rounded-xl bg-[#183f35] py-2.5 font-black text-white hover:bg-[#10251f] flex items-center justify-center gap-1.5 cursor-pointer">
                   <Lock className="size-4" /> {busy ? 'Signing in...' : 'Sign In'} <ArrowRight className="size-4" />
@@ -171,7 +171,7 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
             {mode === 'forgot' && (
               <form onSubmit={submitForgot} className="space-y-3 text-xs">
                 <p className="text-stone-600">Enter your registered mobile or email. If email is configured, a 15-minute reset code will be sent — or ask the Owner for a reset code.</p>
-                <input required className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Mobile or Email" value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })} />
+                <input aria-label="Mobile or Email" required className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Mobile or Email" value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })} />
                 <button disabled={busy} className="w-full rounded-xl bg-[#183f35] py-2.5 font-black text-white cursor-pointer">{busy ? 'Sending...' : 'Request Reset Code'}</button>
                 <button type="button" onClick={() => setMode('login')} className="w-full text-center font-bold text-stone-600 hover:underline cursor-pointer">← Back to Sign In</button>
               </form>
@@ -179,8 +179,8 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
 
             {mode === 'reset' && (
               <form onSubmit={submitReset} className="space-y-3 text-xs">
-                <input required className="w-full rounded-xl border border-stone-300 px-3 py-2.5 font-mono" placeholder="15-min Reset Code *" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
-                <input required type="password" minLength={8} className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="New Password (min 8 chars) *" value={form.newPassword} onChange={(e) => setForm({ ...form, newPassword: e.target.value })} />
+                <input aria-label="Reset code" required className="w-full rounded-xl border border-stone-300 px-3 py-2.5 font-mono" placeholder="15-min Reset Code *" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
+                <input aria-label="New Password (min 8 chars) *" required type="password" minLength={8} className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="New Password (min 8 chars) *" value={form.newPassword} onChange={(e) => setForm({ ...form, newPassword: e.target.value })} />
                 <button disabled={busy} className="w-full rounded-xl bg-[#183f35] py-2.5 font-black text-white flex items-center justify-center gap-1.5 cursor-pointer">
                   <KeyRound className="size-4" /> {busy ? 'Updating...' : 'Set New Password'}
                 </button>
@@ -193,7 +193,7 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
                 <p className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-amber-900 font-semibold">
                   Welcome {mustResetUser?.name}. Please set a new private password before continuing.
                 </p>
-                <input required type="password" minLength={8} className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="New Password (min 8 chars) *" value={form.newPassword} onChange={(e) => setForm({ ...form, newPassword: e.target.value })} />
+                <input aria-label="New Password (min 8 chars) *" required type="password" minLength={8} className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="New Password (min 8 chars) *" value={form.newPassword} onChange={(e) => setForm({ ...form, newPassword: e.target.value })} />
                 <button disabled={busy} className="w-full rounded-xl bg-[#183f35] py-2.5 font-black text-white cursor-pointer">{busy ? 'Saving...' : 'Update Password & Enter'}</button>
               </form>
             )}

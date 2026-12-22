@@ -18,9 +18,11 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
   const mp = playbook.manpower;
   const { fuel, deadStock, deadStockTotalValue, contractorRanking } = playbook.traps;
 
+  const [share, setShare] = useState(null);
   const handleCopyBrief = async () => {
     try {
       await navigator.clipboard.writeText(briefText);
+      setShare({ text: briefText, label: 'Copied. Paste the brief to share it.' });
       showToast?.('Daily CEO Brief copied — ready to paste in WhatsApp.');
     } catch {
       showToast?.('Copy blocked by browser. Select the text below manually.');
@@ -57,9 +59,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className={`text-sm font-black uppercase tracking-wide ${main}`}>CEO Profit Playbook &amp; Control Center</h3>
-            <p className={`text-xs ${muted}`}>
-              Ranked by ₹ impact from your actual purchase, production, manpower, billing &amp; fuel records.
-            </p>
+            <p className={`text-xs ${muted}`}>Ranked by ₹ impact from your actual purchase, production, manpower, billing &amp; fuel records.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -70,13 +70,17 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
               <Copy className="w-3.5 h-3.5" /> Copy Daily Brief
             </button>
             <a
+              onClick={() => setShare({ text: briefText, label: 'WhatsApp draft opened. Confirm sending in WhatsApp.' })}
               href={`https://wa.me/?text=${encodeURIComponent(briefText)}`}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 rounded-lg bg-green-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-green-600"
             >
-              <MessageCircle className="w-3.5 h-3.5" /> WhatsApp Brief
+              <MessageCircle className="w-3.5 h-3.5" /> Open WhatsApp draft
             </a>
+            <p className="text-xs w-full">
+              {share?.text === briefText ? share.label : 'Brief generated for ' + day + '.'} Manual sharing only. Delivery is not tracked.
+            </p>{' '}
             {onSaveSettings && (
               <button
                 type="button"
@@ -93,7 +97,9 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <div className={`rounded-xl p-3 border ${playbook.leaksTotalRs > 0 ? 'border-rose-200 bg-rose-50 text-rose-950' : 'border-stone-200 bg-stone-50 text-stone-900'}`}>
+          <div
+            className={`rounded-xl p-3 border ${playbook.leaksTotalRs > 0 ? 'border-rose-200 bg-rose-50 text-rose-950' : 'border-stone-200 bg-stone-50 text-stone-900'}`}
+          >
             <div className="text-[10px] font-bold uppercase tracking-wide">Leaks / Savings Found</div>
             <div className="text-lg font-black font-mono">{fmtINR(playbook.leaksTotalRs)}</div>
           </div>
@@ -178,6 +184,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
                 <div className="flex items-center gap-1.5 shrink-0">
                   {item.draft && (
                     <a
+                      onClick={() => setShare({ text: briefText, label: 'WhatsApp draft opened. Confirm sending in WhatsApp.' })}
                       href={`https://wa.me/?text=${encodeURIComponent(item.draft)}`}
                       target="_blank"
                       rel="noreferrer"
@@ -213,12 +220,19 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
             <div className="rounded-xl border border-rose-300 bg-rose-50 p-2.5 text-xs text-rose-950">
               <strong>Low Output Flag ({mp.lowOutputFlag.date}):</strong> {mp.lowOutputFlag.workerDays} worker-days produced{' '}
               <strong>{mp.lowOutputFlag.actualSheets}</strong> sheets
-              {mp.lowOutputFlag.expectedSheets !== null ? ` vs ~${mp.lowOutputFlag.expectedSheets} normal (−${mp.lowOutputFlag.pctDrop}%)` : ''}. Est. wage loss:{' '}
-              <strong>{fmtINR(mp.lowOutputFlag.estimatedWageLoss)}</strong>.
+              {mp.lowOutputFlag.expectedSheets !== null ? ` vs ~${mp.lowOutputFlag.expectedSheets} normal (−${mp.lowOutputFlag.pctDrop}%)` : ''}. Est. wage
+              loss: <strong>{fmtINR(mp.lowOutputFlag.estimatedWageLoss)}</strong>.
             </div>
           )}
-          <div className={`rounded-xl p-2.5 text-xs border ${mp.demandGap.status === 'SHORT_STAFF' ? 'border-amber-400 bg-amber-50 text-amber-950' : 'border-stone-200 bg-stone-50 text-stone-900'}`}>
-            <strong>7-Day Demand vs Staff Capacity:</strong> Demand {mp.demandGap.totalDemand} sheets ({mp.demandGap.openOrderQty} open orders + {mp.demandGap.restockQty} restock) · Capacity:{' '}
+          <div
+            className={`rounded-xl p-2.5 text-xs border ${mp.demandGap.status === 'SHORT_STAFF' ? 'border-amber-400 bg-amber-50 text-amber-950' : 'border-stone-200 bg-stone-50 text-stone-900'}`}
+          >
+            <strong>7 days through {mp.demandGap.deadline}</strong>
+            <p>
+              Orders {mp.demandGap.openOrderQty} · covered by stock {mp.demandGap.covered} · replenishment {mp.demandGap.restockQty} · later orders{' '}
+              {mp.demandGap.laterQty}. Pending QC excluded.
+            </p>
+            Net demand {mp.demandGap.totalDemand} · capacity
             {mp.demandGap.weeklyCapacity ?? 'needs attendance + output'}
             {mp.demandGap.status === 'SHORT_STAFF' && (
               <span className="block font-bold mt-0.5">
@@ -246,7 +260,9 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
                       <td className="py-1.5 font-semibold">{c.name}</td>
                       <td className="py-1.5 text-right font-mono">{fmtINR(c.ownPerSheet)}</td>
                       <td className="py-1.5 text-right font-mono">{fmtINR(c.ctrPerSheet)}</td>
-                      <td className={`py-1.5 text-right font-bold ${c.winner === 'IN_HOUSE' ? 'text-emerald-700' : c.winner === 'CONTRACTOR' ? 'text-amber-700' : ''}`}>
+                      <td
+                        className={`py-1.5 text-right font-bold ${c.winner === 'IN_HOUSE' ? 'text-emerald-700' : c.winner === 'CONTRACTOR' ? 'text-amber-700' : ''}`}
+                      >
                         {c.winner === 'IN_HOUSE' ? 'In-House' : c.winner === 'CONTRACTOR' ? 'Contractor' : 'Tie'}
                       </td>
                     </tr>
@@ -277,7 +293,9 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
               <tbody>
                 {playbook.topMoneyMakers.map((p) => (
                   <tr key={p.productId} className="border-t">
-                    <td className="py-1.5 font-semibold">{p.name} ({p.size})</td>
+                    <td className="py-1.5 font-semibold">
+                      {p.name} ({p.size})
+                    </td>
                     <td className="py-1.5 text-right font-mono">{p.qty}</td>
                     <td className="py-1.5 text-right font-mono font-bold text-emerald-700">{fmtINR(p.estimatedMargin)}</td>
                     <td className="py-1.5 text-right font-mono">{p.marginPct}%</td>
@@ -292,7 +310,9 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
               <PackageX className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div>
                 <div className="font-bold">Dead Stock ({deadStock.length})</div>
-                <div className={muted}>{fmtINR(deadStockTotalValue)} idle ≥ {savedRules.deadStockDays}d</div>
+                <div className={muted}>
+                  {fmtINR(deadStockTotalValue)} idle ≥ {savedRules.deadStockDays}d
+                </div>
               </div>
             </div>
             <div className="flex items-start gap-1.5">
@@ -308,9 +328,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
 
       {/* Daily Brief Preview */}
       <details className={card}>
-        <summary className={`cursor-pointer text-xs font-black uppercase tracking-wider ${main}`}>
-          Preview Daily CEO Brief (WhatsApp Text)
-        </summary>
+        <summary className={`cursor-pointer text-xs font-black uppercase tracking-wider ${main}`}>Preview Daily CEO Brief (WhatsApp Text)</summary>
         <pre className="whitespace-pre-wrap rounded-xl bg-stone-50 border p-3 text-xs font-sans text-stone-800">{briefText}</pre>
       </details>
     </div>

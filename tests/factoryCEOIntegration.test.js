@@ -14,7 +14,7 @@ test('drying lot stays in the same workplace and good output posts at QC only on
  store.recordLotDrying({lotId:lot.id,dryQty:8,workerHours:2});
  assert.throws(()=>store.issueContractJob({contractorId:party.id,materials:[{rawId:raw.id,lotId:lot.id,qty:9}]}),/lot/i);
  const job=store.issueContractJob({contractorId:party.id,materials:[{rawId:raw.id,lotId:lot.id,qty:8}]});
- store.recordContractPressRun({jobId:job.id,machine:'Demo press',start:'2026-12-19T09:00',end:'2026-12-19T10:00',cycles:2,productId:prod.id,goodQty:5,rejectedQty:1});
+ store.recordContractPressRun({jobId:job.id,machine:'Demo press',start:job.date+'T09:00',end:job.date+'T10:00',cycles:2,productId:prod.id,goodQty:5,rejectedQty:1});
  store.receiveContractJob({jobId:job.id,rawReturns:[],rawWaste:[{rawId:raw.id,qty:1}]});
  const finished=()=>store.getState().finishedProducts.find(x=>x.id===prod.id).sheetStock;
  assert.equal(finished(),prod.sheetStock);

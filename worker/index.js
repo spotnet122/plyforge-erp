@@ -1,9 +1,4 @@
-import {
-  loadBackupState,
-  loadFactorySnapshot,
-  parseBackupMeta,
-  saveChunkedBackup,
-} from './factorySnapshot.js';
+import { loadBackupState, loadFactorySnapshot, parseBackupMeta, saveChunkedBackup } from './factorySnapshot.js';
 import { executeCommand, saveCommand } from './transactions.js';
 import { recordFilters, searchFactoryRecords } from './factoryRecordSearch.js';
 import { createEmptyFactoryData } from '../src/data/emptyFactoryData.js';
@@ -22,7 +17,20 @@ import {
   verifySignedValue,
 } from './auth.js';
 import { canManageUsers, canWriteFactoryState, filterFactoryStateForUser, normalizeRole } from './rbac.js';
-
+import { stateDelta } from '../src/utils/stateDelta.js';
+import { todayISO } from '../src/utils/plywoodMath.js';
+async function ready(db) {
+  try {
+    await db
+      .prepare(
+        'SELECT r.collection,r.record_id,r.data_json,r.sort_index,c.chunk_data,c.chunk_index,f.version,b.reason,i.number,u.role,s.token_hash,l.action,p.expires_at FROM factory_records r,factory_backup_chunks c,factory_state f,factory_backups b,inquiries i,users u,sessions s,audit_logs l,password_resets p LIMIT 0'
+      )
+      .all();
+    return true;
+  } catch {
+    return false;
+  }
+}
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
 
@@ -129,7 +137,28 @@ async function createSessionForUser(env, userId, isHttps) {
 }
 
 async function ensureFactoryState(env) {
-  return loadFactorySnapshot(env.DB);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const snapshot = await loadFactorySnapshot(env.DB);
+    const leads = [];
+    let cursor = 0;
+    for (;;) {
+      const { results = [] } = await env.DB.prepare(
+        'SELECT rowid AS cursor_id,* FROM inquiries WHERE rowid>? ORDER BY rowid LIMIT 250'
+      )
+        .bind(cursor)
+        .all();
+      for (const { cursor_id, ...row } of results) {
+        cursor = cursor_id;
+        leads.push(row);
+      }
+      if (results.length < 250) break;
+    }
+    const head = await env.DB.prepare("SELECT version FROM factory_state WHERE id='main'").first();
+    if (Number(head?.version) !== snapshot.version) continue;
+    snapshot.data.inquiries = mergeInquiries(snapshot.data.inquiries || [], leads.reverse());
+    return snapshot;
+  }
+  throw Error('Please retry after pending saves finish.');
 }
 
 async function sendResetEmailIfConfigured(env, email, name, resetCode) {
@@ -171,6 +200,8 @@ export default {
 
     try {
       if (url.pathname === '/api/health' && request.method === 'GET') {
+        if (!(await ready(env.DB)))
+          return json({ ok: false, error: 'Database not ready. Verify D1 migrations through 0002.' }, 503);
         return json({ ok: true, mode: 'cloudflare-d1', storage: 'd1-rows' });
       }
 
@@ -183,12 +214,13 @@ export default {
           .slice(-10);
         if (!name) return json({ error: 'Enter your name.' }, 400);
         if (!/^\d{10}$/.test(phone)) return json({ error: 'Enter a valid 10-digit mobile number.' }, 400);
-        const countRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM inquiries').first();
-        const number = `INQ-${101 + Number(countRow?.cnt || 0)}`;
+        if (!Number.isSafeInteger(Number(body.qty || 0)) || Number(body.qty || 0) < 0)
+          return json({ error: 'Enter a whole quantity.' }, 400);
+
         const entry = {
           id: crypto.randomUUID(),
-          number,
-          date: new Date().toISOString().slice(0, 10),
+          date: todayISO(),
+
           name,
           phone,
           city: String(body?.city || '').trim(),
@@ -199,12 +231,12 @@ export default {
           note: String(body?.note || '').trim(),
           status: 'NEW',
         };
-        await env.DB.prepare(
-          'INSERT INTO inquiries (id, number, date, name, phone, city, product, grade, size, qty, note, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        )
-          .bind(
+        await env.DB.batch([
+          env.DB.prepare(
+            "INSERT INTO inquiries (id, number, date, name, phone, city, product, grade, size, qty, note, status, created_at) SELECT ?, 'INQ-' || (101+COALESCE(MAX(rowid),0)), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM inquiries"
+          ).bind(
             entry.id,
-            entry.number,
+
             entry.date,
             entry.name,
             entry.phone,
@@ -216,8 +248,12 @@ export default {
             entry.note,
             entry.status,
             new Date().toISOString()
-          )
-          .run();
+          ),
+          env.DB.prepare("UPDATE factory_state SET version=version+1,updated_at=? WHERE id='main'").bind(
+            new Date().toISOString()
+          ),
+        ]);
+        entry.number = (await env.DB.prepare('SELECT number FROM inquiries WHERE id=?').bind(entry.id).first()).number;
         return json(
           { inquiry: { number: entry.number, date: entry.date, product: entry.product, qty: entry.qty, phone: entry.phone } },
           201
@@ -230,6 +266,7 @@ export default {
       }
 
       if (url.pathname === '/api/auth/setup' && request.method === 'POST') {
+        if (!(await ready(env.DB))) return json({ error: 'Database not ready. Apply D1 migrations before setup.' }, 503);
         const countRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM users').first();
         if (Number(countRow?.cnt || 0) > 0) {
           return json({ error: 'Owner account is already initialized. Please sign in.' }, 403);
@@ -247,25 +284,37 @@ export default {
         if (!name) return json({ error: 'Enter owner name.' }, 400);
         if (!/^\d{10}$/.test(phone)) return json({ error: 'Enter a valid 10-digit mobile number.' }, 400);
         if (password.length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
-        if (!env.SETUP_TOKEN || body?.setupKey !== env.SETUP_TOKEN) return json({ error: 'A private setup key is required.' }, 403);
+        if (!env.SETUP_TOKEN || body?.setupKey !== env.SETUP_TOKEN)
+          return json({ error: 'A private setup key is required.' }, 403);
         getSessionSecret(env);
 
         const { hash, salt } = await hashPassword(password);
         const id = crypto.randomUUID();
         const now = new Date().toISOString();
-        const inserted = await env.DB.prepare(
-          'INSERT INTO users (id, name, phone, email, password_hash, password_salt, role, contractor_id, is_active, must_reset_password, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)'
-        )
-          .bind(id, name, phone, email, hash, salt, 'OWNER', '', now, now)
-          .run();
+        await ensureFactoryState(env);
+        const rawToken = randomToken(32);
+        const tokenHash = await sha256Hex(rawToken);
+        const cookie = buildSessionCookie(await signValue(rawToken, getSessionSecret(env)), isHttps);
+        const [inserted] = await env.DB.batch([
+          env.DB.prepare(
+            'INSERT INTO users (id, name, phone, email, password_hash, password_salt, role, contractor_id, is_active, must_reset_password, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)'
+          ).bind(id, name, phone, email, hash, salt, 'OWNER', '', now, now),
+          env.DB.prepare(
+            'INSERT INTO sessions (id,user_id,token_hash,expires_at,created_at) SELECT ?,id,?,?,? FROM users WHERE id=?'
+          ).bind(crypto.randomUUID(), tokenHash, sessionExpiresAt(), now, id),
+          env.DB.prepare(
+            "INSERT INTO audit_logs(id,user_id,user_name,user_role,action,summary,ip,created_at) SELECT ?,id,name,role,'OWNER_SETUP','Initial owner account created',?,? FROM users WHERE id=?"
+          ).bind(crypto.randomUUID(), request.headers.get('CF-Connecting-IP') || '', now, id),
+        ]);
         if (!inserted.meta.changes) return json({ error: 'Owner already exists.' }, 409);
 
-        await ensureFactoryState(env);
-        const cookie = await createSessionForUser(env, id, isHttps);
-        await recordAudit(env, { id, name, role: 'OWNER' }, 'OWNER_SETUP', 'Initial owner account created', request);
-        return json({ user: { id, name, phone, email: email || '', role: 'OWNER', contractorId: '', mustResetPassword: false } }, 201, {
-          'Set-Cookie': cookie,
-        });
+        return json(
+          { user: { id, name, phone, email: email || '', role: 'OWNER', contractorId: '', mustResetPassword: false } },
+          201,
+          {
+            'Set-Cookie': cookie,
+          }
+        );
       }
 
       if (url.pathname === '/api/auth/signup') return json({ error: 'Public registration is closed.' }, 403);
@@ -277,7 +326,9 @@ export default {
         const cleanPhone = isEmailInput ? '' : identifier.replace(/\D/g, '').slice(-10);
         const cleanEmail = identifier.toLowerCase();
 
-        const user = await env.DB.prepare("SELECT * FROM users WHERE (LENGTH(?) = 10 AND phone = ?) OR (? != '' AND LOWER(email) = ?)")
+        const user = await env.DB.prepare(
+          "SELECT * FROM users WHERE (LENGTH(?) = 10 AND phone = ?) OR (? != '' AND LOWER(email) = ?)"
+        )
           .bind(cleanPhone, cleanPhone, cleanEmail, cleanEmail)
           .first();
 
@@ -301,8 +352,11 @@ export default {
         if (
           !user.is_active ||
           !normalizeRole(user.role) ||
-          (await env.DB.prepare('SELECT id FROM users WHERE role=? AND is_active=1 ORDER BY created_at,id LIMIT 1').bind(user.role).first())
-            ?.id !== user.id
+          (
+            await env.DB.prepare('SELECT id FROM users WHERE role=? AND is_active=1 ORDER BY created_at,id LIMIT 1')
+              .bind(user.role)
+              .first()
+          )?.id !== user.id
         ) {
           return json({ error: 'Your account is pending Owner approval or has been disabled.' }, 403);
         }
@@ -344,7 +398,7 @@ export default {
         const cleanPhone = isEmailInput ? '' : identifier.replace(/\D/g, '').slice(-10);
         const cleanEmail = identifier.toLowerCase();
         const user = await env.DB.prepare(
-          "SELECT id, name, email, is_active FROM users WHERE (LENGTH(?) = 10 AND phone = ?) OR (? != '' AND LOWER(email) = ?)"
+          "SELECT id, name, role, email, is_active FROM users WHERE (LENGTH(?) = 10 AND phone = ?) OR (? != '' AND LOWER(email) = ?)"
         )
           .bind(cleanPhone, cleanPhone, cleanEmail, cleanEmail)
           .first();
@@ -356,11 +410,24 @@ export default {
           )
             .bind(crypto.randomUUID(), user.id, tokenHash, resetExpiresAt(), 'self', new Date().toISOString())
             .run();
-          await sendResetEmailIfConfigured(env, user.email, user.name, resetCode);
+          let accepted = false;
+          try {
+            accepted = await sendResetEmailIfConfigured(env, user.email, user.name, resetCode);
+          } catch {
+            accepted = false;
+          }
+          await recordAudit(
+            env,
+            { id: user.id, name: user.name, role: user.role || 'USER' },
+            'RESET_EMAIL',
+            accepted ? 'Accepted by mail provider' : 'Delivery unconfirmed. Check email configuration or use Owner recovery.',
+            request
+          );
         }
         return json({
           ok: true,
-          message: 'If an account matches, a reset code has been sent to its registered email (or ask the Owner for a reset code).',
+          message:
+            'If eligible, check the registered inbox. Email delivery is not guaranteed. The Owner can issue an operator reset code.',
         });
       }
 
@@ -380,7 +447,8 @@ export default {
         const { hash, salt } = await hashPassword(newPassword);
         const now = new Date().toISOString();
         // Claim the unexpired reset and revoke all other codes in the same transaction.
-        const valid = " AND EXISTS (SELECT 1 FROM password_resets WHERE id=? AND user_id=? AND COALESCE(used_at,'')='' AND expires_at>?)";
+        const valid =
+          " AND EXISTS (SELECT 1 FROM password_resets WHERE id=? AND user_id=? AND COALESCE(used_at,'')='' AND expires_at>?)";
         const check = [row.id, row.user_id, Date.now()];
         const [updated] = await env.DB.batch([
           env.DB.prepare(
@@ -413,7 +481,8 @@ export default {
           const ok = await verifyPassword(String(body?.currentPassword || ''), dbUser.password_hash, dbUser.password_salt);
           if (!ok) return json({ error: 'Current password is incorrect.' }, 400);
         }
-        if (String(body?.newPassword || '').length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
+        if (String(body?.newPassword || '').length < 8)
+          return json({ error: 'Password must be at least 8 characters long.' }, 400);
         const { hash, salt } = await hashPassword(String(body?.newPassword || ''));
         const now = new Date().toISOString();
         await env.DB.batch([
@@ -489,7 +558,9 @@ export default {
       if (userMatch && request.method === 'PATCH') {
         if (!canManageUsers(user.role)) return json({ error: 'Forbidden.' }, 403);
         const targetId = userMatch[1];
-        const target = await env.DB.prepare('SELECT id, role, contractor_id, is_active FROM users WHERE id = ?').bind(targetId).first();
+        const target = await env.DB.prepare('SELECT id, role, contractor_id, is_active FROM users WHERE id = ?')
+          .bind(targetId)
+          .first();
         if (!target) return json({ error: 'User not found.' }, 404);
         const body = await readJson(request);
         if (target.role === 'OWNER' || body?.role !== 'OPERATOR' || typeof body.isActive !== 'boolean')
@@ -526,12 +597,8 @@ export default {
       }
       if (url.pathname === '/api/factory/state' && request.method === 'GET') {
         const snapshot = await ensureFactoryState(env);
-        const { results: dbInquiries } = await env.DB.prepare('SELECT * FROM inquiries ORDER BY created_at DESC LIMIT 200').all();
-        const merged = {
-          ...snapshot.data,
-          inquiries: mergeInquiries(snapshot.data.inquiries || [], dbInquiries || []),
-        };
-        const filtered = filterFactoryStateForUser(merged, user);
+        const filtered = filterFactoryStateForUser(snapshot.data, user);
+
         return json({
           state: filtered,
           version: snapshot.version,
@@ -545,12 +612,14 @@ export default {
         if (!body?.command || !Number.isSafeInteger(body.expectedVersion) || !/^[a-f0-9-]{36}$/.test(body.command.id || ''))
           return json({ error: 'Reload the application to use the current save format.' }, 400);
         const current = await ensureFactoryState(env);
-        const { results } = await env.DB.prepare('SELECT * FROM inquiries ORDER BY created_at DESC LIMIT 200').all();
-        current.data.inquiries = mergeInquiries(current.data.inquiries || [], results);
+
         const receipt = await env.DB.prepare('SELECT user_id FROM audit_logs WHERE id=?')
           .bind('op:' + body.command.id)
           .first();
-        if (receipt?.user_id === user.id) return json({ state: current.data, version: current.version });
+        if (receipt?.user_id === user.id)
+          return json(
+            body.compact ? { reload: true, version: current.version } : { state: current.data, version: current.version }
+          );
         if (receipt || body.expectedVersion !== current.version)
           return json({ error: 'Newer records exist. Review your saved draft before entering it again.' }, 409);
         let state;
@@ -561,17 +630,36 @@ export default {
         }
         const ok = await saveCommand(env.DB, current, state, user, body.command);
         if (!ok) return json({ error: 'Another user saved first. Review the pending change.' }, 409);
+        if (body.compact) {
+          if (['importBackupJSON', 'startEmptyFactory'].includes(body.command.name))
+            return json({ version: current.version + 1, reload: true });
+          const delta = stateDelta(current.data, state);
+          if (new TextEncoder().encode(JSON.stringify(delta)).byteLength > 96000)
+            return json({ version: current.version + 1, reload: true });
+          return json({ delta, baseVersion: current.version, version: current.version + 1 });
+        }
         return json({ state, version: current.version + 1 });
       }
 
+      if (url.pathname === '/api/factory/export' && request.method === 'POST') {
+        if (!canManageUsers(user.role)) return json({ error: 'Owner export only.' }, 403);
+        const snapshot = await ensureFactoryState(env);
+        await recordAudit(env, user, 'JSON_EXPORT', 'Factory export requested v' + snapshot.version, request);
+        return json({ state: snapshot.data, version: snapshot.version });
+      }
       if (url.pathname === '/api/backups' && request.method === 'GET') {
         if (!canManageUsers(user.role)) return json({ error: 'Forbidden.' }, 403);
+        const offset = Number(url.searchParams.get('offset') || 0);
+        if (!Number.isSafeInteger(offset) || offset < 0) return json({ error: 'Invalid page.' }, 400);
         const { results } = await env.DB.prepare(
           `SELECT id, version, created_by, reason, created_at, LENGTH(data_json) AS raw_len,
                   CASE WHEN data_json LIKE '{"__storage":"chunks"%' THEN data_json ELSE '' END AS meta_json
-           FROM factory_backups ORDER BY created_at DESC, version DESC, id DESC LIMIT 20`
-        ).all();
-        const backups = (results || []).map((r) => {
+FROM factory_backups ORDER BY created_at DESC,version DESC,id DESC LIMIT 21 OFFSET ?`
+        )
+          .bind(offset)
+          .all();
+
+        const backups = (results || []).slice(0, 20).map((r) => {
           const meta = parseBackupMeta(r);
           return {
             id: r.id,
@@ -583,7 +671,7 @@ export default {
             chunks: meta.chunks,
           };
         });
-        return json({ backups });
+        return json({ backups, hasMore: results.length > 20 });
       }
 
       if (url.pathname === '/api/backups' && request.method === 'POST') {
@@ -621,7 +709,10 @@ export default {
           args: [{ name: 'from ' + backup.id + ' v' + backup.version }],
         });
         if (!updated) {
-          return json({ error: 'Factory data was updated by another user. Reload and recheck the changes before retrying.' }, 409);
+          return json(
+            { error: 'Factory data was updated by another user. Reload and recheck the changes before retrying.' },
+            409
+          );
         }
         return json({ version: nextVersion, state: restored });
       }

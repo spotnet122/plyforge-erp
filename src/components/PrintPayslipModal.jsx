@@ -37,13 +37,15 @@ export default function PrintPayslipModal({ payout, settings, employees = [], on
                 const prev = document.title;
                 document.title = `Payslip-${payout.empName}-${payout.date}`;
                 window.print();
-                window.setTimeout(() => { document.title = prev; }, 500);
+                window.setTimeout(() => {
+                  document.title = prev;
+                }, 500);
               }}
               className="px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-amber-400 text-zinc-950 hover:bg-amber-300 flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" /> Print / PDF
             </button>
-            <button type="button" onClick={onClose} className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer">
+            <button aria-label="Close" type="button" onClick={onClose} className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -81,7 +83,9 @@ export default function PrintPayslipModal({ payout, settings, employees = [], on
 
           <div className="border border-zinc-300 rounded-xl overflow-hidden">
             <div className="flex justify-between px-4 py-2.5 border-b border-zinc-200">
-              <span>Attendance / Overtime ({payout.daysWorked} days • {payout.otHours} OT hrs)</span>
+              <span>
+                Attendance / Overtime ({payout.daysWorked} days • {payout.otHours} OT hrs)
+              </span>
               <strong className="font-mono text-zinc-900">{fmtINR(payout.grossEarned)}</strong>
             </div>
             <div className="flex justify-between px-4 py-2.5 border-b border-zinc-200 text-rose-700">
@@ -94,6 +98,12 @@ export default function PrintPayslipModal({ payout, settings, employees = [], on
             </div>
           </div>
 
+          {payout.corrections?.map((c) => (
+            <div key={c.id} className="text-xs">
+              Correction on {c.recordedOn} for {c.date} · {c.before.status} ({c.before.otHours}h) → {c.after.status} ({c.after.otHours}h) · {c.reason} ·
+              estimated difference {fmtINR(c.estimatedDifference)} · original payment unchanged
+            </div>
+          ))}
           <div className="grid grid-cols-2 gap-8 pt-6 text-[11px] text-zinc-600">
             <div className="border-t border-zinc-400 pt-1">Worker Thumb / Signature</div>
             <div className="border-t border-zinc-400 pt-1 text-right font-bold text-zinc-900">Authorized Munim / Owner</div>

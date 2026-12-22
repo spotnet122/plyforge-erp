@@ -4,13 +4,15 @@ import { validateNewContractorPayments } from '../src/utils/handover.js';
 import { canWriteFactoryState } from './rbac.js';
 
 export function executeCommand(data, cmd, user) {
-  if (!canWriteFactoryState(user.role) || !operations.includes(cmd.name) || !Array.isArray(cmd.args)) throw Error('Unknown operation.');
+  if (!canWriteFactoryState(user.role) || !operations.includes(cmd.name) || !Array.isArray(cmd.args))
+    throw Error('Unknown operation.');
   const owner = ['startEmptyFactory', 'importBackupJSON'].includes(cmd.name);
   if (owner && user.role !== 'OWNER') throw Error('Only the owner can restore or reset.');
   const store = new FactoryStore(null, { emptyOnInit: true });
   store.applyRemoteState(data);
   store.command = cmd;
-  store[cmd.name](...cmd.args);
+  if (cmd.name === 'voidBill') store.voidBill(cmd.args[0], cmd.args[1], user.name);
+  else store[cmd.name](...cmd.args);
   const next = store.data;
   if (!owner) validateNewContractorPayments(data, next);
   JSON.stringify(next, (_, v) => {
@@ -21,7 +23,11 @@ export function executeCommand(data, cmd, user) {
   if (Object.hasOwn(next, '__storage')) throw Error('This is not an exported backup.');
   return next;
 }
-
+function dataForReference(data, cmd) {
+  if (cmd.name !== 'voidBill') return '';
+  const bill = data.bills.find((b) => b.id === cmd.args[0]);
+  return bill ? [bill.billNumber, bill.id, bill.status + ' → VOID', String(cmd.args[1])].join(' ') : '';
+}
 // D1 executes the batch as a single atomic transaction. The CAS UPDATE on
 // factory_state runs first with a unique writeToken marker; every subsequent
 // record, audit receipt, inquiry, and chunked backup write checks that exact
@@ -36,29 +42,40 @@ export async function saveCommand(db, current, state, user, cmd) {
 
   const stmts = [
     db
-      .prepare("UPDATE factory_state SET data_json = ?, version = ?, updated_by = ?, updated_at = ? WHERE id = 'main' AND version = ?")
+      .prepare(
+        "UPDATE factory_state SET data_json = ?, version = ?, updated_by = ?, updated_at = ? WHERE id = 'main' AND version = ?"
+      )
       .bind(marker, next, user.id, now, v),
   ];
 
   const ref = cmd.args[0];
-  const label = typeof ref === 'object' && ref ? ref.jobId || ref.billId || ref.partyId || ref.name || ref.amount : '';
+  const before = dataForReference(current.data, cmd);
+  const label =
+    before || (typeof ref === 'object' && ref ? ref.jobId || ref.billId || ref.partyId || ref.name || ref.amount : ref);
   stmts.push(
     db
       .prepare(
         `INSERT INTO audit_logs(id, user_id, user_name, user_role, action, summary, ip, created_at)
          SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`
       )
-      .bind('op:' + cmd.id, user.id, user.name, user.role, cmd.name, ('v' + next + ' ' + (label || '')).slice(0, 160), '', now, next, marker)
+      .bind(
+        'op:' + cmd.id,
+        user.id,
+        user.name,
+        user.role,
+        cmd.name,
+        ('v' + next + ' ' + (label || '')).slice(0, 160),
+        '',
+        now,
+        next,
+        marker
+      )
   );
 
   if (cmd.name === 'updateInquiryStatus') {
     const row = state.inquiries.find((x) => x.id === ref);
     if (row) {
-      stmts.push(
-        db
-          .prepare(`UPDATE inquiries SET status = ? WHERE id = ? AND ${guard}`)
-          .bind(row.status, row.id, next, marker)
-      );
+      stmts.push(db.prepare(`UPDATE inquiries SET status = ? WHERE id = ? AND ${guard}`).bind(row.status, row.id, next, marker));
     }
   }
 
@@ -75,10 +92,10 @@ export async function saveCommand(db, current, state, user, cmd) {
   if (current.isLegacy || next === 2 || next % 5 === 0 || destructive) {
     const { statements: backupStmts } = buildChunkedBackupStatements(db, {
       id: crypto.randomUUID(),
-      version: destructive ? v : next,
+      version: destructive || current.isLegacy ? v : next,
       createdBy: user.name,
       reason: destructive ? 'Before ' + cmd.name : current.isLegacy ? 'Pre-Row-Upgrade Checkpoint' : 'Auto checkpoint',
-      stateData: destructive ? current.data : state,
+      stateData: destructive || current.isLegacy ? current.data : state,
       createdAt: now,
       guardVersion: next,
       guardMarker: marker,

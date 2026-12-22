@@ -1,3 +1,5 @@
+import { plannedDemand, jobPortion, allocatePress } from './registers.js';
+import { dailyActual } from './factoryCEO.js';
 import { purchaseComparables, receiptRates } from './purchasing.js';
 import { round2, todayISO, fmtINR } from './plywoodMath.js';
 import { analyzeFactory } from './factoryInsights.js';
@@ -11,7 +13,10 @@ const daysBetween = (from, to) => {
   if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
   return Math.floor((b - a) / DAY_MS);
 };
-const key = (v) => String(v ?? '').trim().toLowerCase();
+const key = (v) =>
+  String(v ?? '')
+    .trim()
+    .toLowerCase();
 
 export function getCEORules(settings = {}) {
   const positiveOr = (v, fallback) => {
@@ -45,9 +50,7 @@ export function analyzeSupplierComparison(purchaseBills = [], spec = {}, current
     return { ...bill, ...r, reference: bill.grnNumber || bill.id, party: bill.supplierName || 'Supplier' };
   };
 
-  const sameRows = comparable
-    .filter((b) => currentSupplierId && b.supplierId === currentSupplierId)
-    .map(enrich);
+  const sameRows = comparable.filter((b) => currentSupplierId && b.supplierId === currentSupplierId).map(enrich);
 
   const avgOf = (rows, field) => {
     const vals = rows.map((r) => r[field]).filter((v) => v !== null && v !== undefined && Number.isFinite(v));
@@ -56,7 +59,12 @@ export function analyzeSupplierComparison(purchaseBills = [], spec = {}, current
   };
 
   const lastSame = sameRows[0] || null;
-  const currentLanded = current.landed !== null && current.landed > 0 ? round2(current.landed) : n(currentInput.rate) > 0 ? round2(n(currentInput.rate)) : null;
+  const currentLanded =
+    current.landed !== null && current.landed > 0
+      ? round2(current.landed)
+      : n(currentInput.rate) > 0
+        ? round2(n(currentInput.rate))
+        : null;
   const sameSupplier = {
     count: sameRows.length,
     rows: sameRows,
@@ -81,7 +89,11 @@ export function analyzeSupplierComparison(purchaseBills = [], spec = {}, current
     if (currentSupplierId && bill.supplierId === currentSupplierId) continue;
     const sKey = bill.supplierId || key(bill.supplierName);
     if (!sKey) continue;
-    const item = byOther.get(sKey) || { supplierId: bill.supplierId || sKey, supplierName: bill.supplierName || 'Supplier', rows: [] };
+    const item = byOther.get(sKey) || {
+      supplierId: bill.supplierId || sKey,
+      supplierName: bill.supplierName || 'Supplier',
+      rows: [],
+    };
     item.rows.push(enrich(bill));
     byOther.set(sKey, item);
   }
@@ -314,29 +326,25 @@ export function analyzeManpowerAndDemand(data = {}, asOf = todayISO()) {
     const emp = empById.get(empId);
     const weight = status === 'P' ? 1 : 0.5;
     const ot = Math.max(0, n(rec?.otHours));
-    const dailyBase = emp
-      ? emp.payType === 'MONTHLY'
-        ? n(emp.basePay) / 30
-        : n(emp.basePay)
-      : 0;
+    const dailyBase = emp ? (emp.payType === 'MONTHLY' ? n(emp.basePay) / 30 : n(emp.basePay)) : 0;
     const otCost = emp ? ot * n(emp.otRatePerHr) : 0;
     const entry = ensureDay(dateStr);
     entry.workerDays += weight;
     entry.headcount += 1;
     entry.otHours += ot;
-    entry.wageCost += dailyBase * weight + otCost;
+    if (!emp?.inContract) entry.wageCost += dailyBase * weight + otCost;
     entry.hasAttendance = true;
   }
 
-  // Own press production outputs by date (skip runs already counted under linked contractor jobs)
-  const linkedJobIds = new Set(jobs.filter((j) => Array.isArray(j.pressRuns) && j.pressRuns.length).map((j) => j.id));
-  for (const batch of batches) {
-    const age = daysBetween(batch.date, asOf);
-    if (age === null || age < 0 || age >= 30) continue;
-    if (linkedJobIds.has(batch.jobId || batch.contractJobId)) continue;
-    const entry = ensureDay(batch.date);
-    entry.acceptedSheets += n(batch.aGradeSheets) + n(batch.bGradeSheets);
-    entry.rejectedSheets += n(batch.scrapSheets);
+  const dates = new Set([...batches.map((b) => b.date), ...jobs.map((j) => j.approvedOn || j.receivedOn || j.date)]);
+  for (const date of dates) {
+    const age = daysBetween(date, asOf);
+    if (age == null || age < 0 || age >= 30) continue;
+    const actual = dailyActual(data, date);
+    if (!actual.accepted && !actual.reject) continue;
+    const entry = ensureDay(date);
+    entry.acceptedSheets = actual.accepted;
+    entry.rejectedSheets = actual.reject;
     entry.hasOutput = true;
   }
 
@@ -351,17 +359,15 @@ export function analyzeManpowerAndDemand(data = {}, asOf = todayISO()) {
   const avgActiveWorkerDays = productiveDays.length
     ? round2(totalProdWorkerDays / productiveDays.length)
     : allDays.filter((d) => d.workerDays > 0).length
-    ? round2(
-        allDays.filter((d) => d.workerDays > 0).reduce((s, d) => s + d.workerDays, 0) /
-          allDays.filter((d) => d.workerDays > 0).length
-      )
-    : employees.length || 0;
+      ? round2(
+          allDays.filter((d) => d.workerDays > 0).reduce((s, d) => s + d.workerDays, 0) /
+            allDays.filter((d) => d.workerDays > 0).length
+        )
+      : employees.length || 0;
 
   // Benchmark: median of sheetsPerWorkerDay across productive days (resistant to one outlier day)
   const ratios = productiveDays.map((d) => d.acceptedSheets / d.workerDays).sort((a, b) => a - b);
-  const benchmarkSheetsPerWorkerDay = ratios.length
-    ? round2(ratios[Math.floor(ratios.length / 2)])
-    : null;
+  const benchmarkSheetsPerWorkerDay = ratios.length ? round2(ratios[Math.floor(ratios.length / 2)]) : null;
 
   // Latest active attendance day (prefer today if present)
   const todayEntry = dayStats.get(asOf) || null;
@@ -404,12 +410,8 @@ export function analyzeManpowerAndDemand(data = {}, asOf = todayISO()) {
 
   // Order demand vs 7-day & 14-day workforce capacity
   const openOrders = salesOrders.filter((o) => o.status === 'OPEN');
-  const openOrderQty = openOrders.reduce(
-    (s, o) => s + (o.items || []).reduce((isum, i) => isum + Math.max(0, n(i.qty) - n(i.billedQty || 0)), 0),
-    0
-  );
-  const restockQty = products.reduce((s, p) => s + Math.max(0, n(p.minStock) - n(p.sheetStock)), 0);
-  const totalDemand = Math.round(openOrderQty + restockQty);
+  const plan = plannedDemand(products, openOrders, jobs, asOf);
+  const { openOrderQty, restockQty, totalDemand } = plan;
 
   const weeklyCapacity =
     benchmarkSheetsPerWorkerDay && avgActiveWorkerDays > 0
@@ -429,30 +431,23 @@ export function analyzeManpowerAndDemand(data = {}, asOf = todayISO()) {
   }
 
   const extraWorkerDaysNeeded =
-    gap7d !== null && gap7d > 0 && benchmarkSheetsPerWorkerDay > 0
-      ? Math.ceil(gap7d / benchmarkSheetsPerWorkerDay)
-      : 0;
+    gap7d !== null && gap7d > 0 && benchmarkSheetsPerWorkerDay > 0 ? Math.ceil(gap7d / benchmarkSheetsPerWorkerDay) : 0;
 
   // Own press vs contractor true unit cost per accepted sheet
   const ownBySku = new Map();
   for (const batch of batches) {
-    const good = n(batch.aGradeSheets) + n(batch.bGradeSheets);
-    if (good <= 0) continue;
-    const row = ownBySku.get(batch.productId) || { cost: 0, qty: 0 };
-    row.cost += n(batch.totalBatchCost);
-    row.qty += good;
-    ownBySku.set(batch.productId, row);
+    allocatePress(ownBySku, batch);
   }
   const ctrBySku = new Map();
   for (const job of jobs.filter((j) => ['APPROVED', 'SETTLED'].includes(j.status))) {
     const totalGood = (job.outputs || []).reduce((s, o) => s + n(o.goodQty), 0);
     if (totalGood <= 0) continue;
-    const jobCost = n(job.rawCost) + n(job.charge);
+
     for (const o of job.outputs || []) {
       const g = n(o.goodQty);
       if (g <= 0) continue;
       const row = ctrBySku.get(o.productId) || { cost: 0, qty: 0 };
-      row.cost += (jobCost * g) / totalGood;
+      row.cost += jobPortion(job, o, products);
       row.qty += g;
       ctrBySku.set(o.productId, row);
     }
@@ -496,7 +491,7 @@ export function analyzeManpowerAndDemand(data = {}, asOf = todayISO()) {
       : null,
     lowOutputFlag,
     demandGap: {
-      openOrderQty,
+      ...plan,
       restockQty,
       totalDemand,
       weeklyCapacity,
@@ -531,9 +526,7 @@ export function analyzeEfficiencyAndTraps(data = {}, asOf = todayISO()) {
 
   let sheetsOnFuelDays = 0;
   const fuelDates = new Set(fuelLogs.map((f) => f.date));
-  for (const b of data.productionBatches || []) {
-    if (fuelDates.has(b.date)) sheetsOnFuelDays += n(b.aGradeSheets) + n(b.bGradeSheets);
-  }
+  for (const day of fuelDates) sheetsOnFuelDays += dailyActual(data, day).accepted;
   const costPer100Sheets = sheetsOnFuelDays > 0 ? round2((totalFuelCost / sheetsOnFuelDays) * 100) : null;
 
   const latestFuel = fuelLogs.at(-1) || null;
@@ -700,7 +693,8 @@ export function buildCEOPlaybook(data = {}, asOf = todayISO()) {
     const sku = (data.finishedProducts || []).find((p) => p.id === prod.productId);
     const costPerSqFt = n(sku?.prodCostPerSqFt);
     const sqft = n(sku?.sqftPerSheet) || 32;
-    const targetRev = costPerSqFt > 0 ? (costPerSqFt / (1 - Math.min(90, rules.targetMarginPct) / 100)) * sqft * prod.qty : prod.revenue;
+    const targetRev =
+      costPerSqFt > 0 ? (costPerSqFt / (1 - Math.min(90, rules.targetMarginPct) / 100)) * sqft * prod.qty : prod.revenue;
     const gap = Math.max(0, targetRev - prod.revenue);
     if (gap > 50) {
       push(
@@ -858,7 +852,9 @@ export function formatDailyCEOBrief(data = {}, asOf = todayISO()) {
     );
   }
   if (mp.demandGap.status === 'SHORT_STAFF') {
-    lines.push(`Capacity Alert: Demand ${mp.demandGap.totalDemand} vs ${mp.demandGap.weeklyCapacity}/wk (~${mp.demandGap.extraWorkerDaysNeeded} extra worker-days needed)`);
+    lines.push(
+      `Capacity Alert: Demand ${mp.demandGap.totalDemand} vs ${mp.demandGap.weeklyCapacity}/wk (~${mp.demandGap.extraWorkerDaysNeeded} extra worker-days needed)`
+    );
   }
 
   const top3 = playbook.rankedActions.slice(0, 3);

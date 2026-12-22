@@ -45,7 +45,7 @@ export default function DispatchPage({ data, theme = {}, showToast }) {
       {error && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800">{error}</p>}
       <section className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
         <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Create Dispatch</h3>
-        <select className={input + ' w-full'} value={billId} onChange={(event) => { setBillId(event.target.value); setQuantities({}); }}>
+        <select aria-label="Select sales bill" className={input + ' w-full'} value={billId} onChange={(event) => { setBillId(event.target.value); setQuantities({}); }}>
           <option value="">Select sales bill</option>
           {activeBills.map((item) => <option key={item.id} value={item.id}>{item.billNumber} · {item.partyName}</option>)}
         </select>
@@ -72,10 +72,10 @@ export default function DispatchPage({ data, theme = {}, showToast }) {
           </div>
           <div className="grid gap-2 sm:grid-cols-3">
             <label className={`text-[11px] font-bold ${t.textSoft}`}>Dispatch date<input className={input + ' mt-1 w-full'} type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} /></label>
-            <input className={input} placeholder="Vehicle number *" value={form.vehicleNo} onChange={(event) => setForm({ ...form, vehicleNo: event.target.value })} />
-            <input className={input} placeholder="Transporter / driver *" value={form.transporter} onChange={(event) => setForm({ ...form, transporter: event.target.value })} />
-            <input className={input} placeholder="LR / docket number" value={form.lrNumber} onChange={(event) => setForm({ ...form, lrNumber: event.target.value })} />
-            <input className={input + ' sm:col-span-2'} placeholder="Loading or dispatch note" value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} />
+            <input aria-label="Vehicle number *" className={input} placeholder="Vehicle number *" value={form.vehicleNo} onChange={(event) => setForm({ ...form, vehicleNo: event.target.value })} />
+            <input aria-label="Transporter / driver *" className={input} placeholder="Transporter / driver *" value={form.transporter} onChange={(event) => setForm({ ...form, transporter: event.target.value })} />
+            <input aria-label="LR / docket number" className={input} placeholder="LR / docket number" value={form.lrNumber} onChange={(event) => setForm({ ...form, lrNumber: event.target.value })} />
+            <input aria-label="Loading or dispatch note" className={input + ' sm:col-span-2'} placeholder="Loading or dispatch note" value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} />
           </div>
           <button
             type="button"
@@ -130,8 +130,8 @@ export default function DispatchPage({ data, theme = {}, showToast }) {
                   <div className="space-y-2 border-t border-stone-200/70 pt-2">
                     <div className="grid gap-2 sm:grid-cols-3">
                       <input className={input} type="date" aria-label="Delivery date" value={draft.date} onChange={(event) => setDeliveries({ ...deliveries, [shipment.id]: { ...draft, date: event.target.value } })} />
-                      <input className={input} placeholder="Received by *" value={draft.receivedBy} onChange={(event) => setDeliveries({ ...deliveries, [shipment.id]: { ...draft, receivedBy: event.target.value } })} />
-                      <input className={input} placeholder="Proof / delivery note" value={draft.proofNote} onChange={(event) => setDeliveries({ ...deliveries, [shipment.id]: { ...draft, proofNote: event.target.value } })} />
+                      <input aria-label="Received by *" className={input} placeholder="Received by *" value={draft.receivedBy} onChange={(event) => setDeliveries({ ...deliveries, [shipment.id]: { ...draft, receivedBy: event.target.value } })} />
+                      <input aria-label="Proof / delivery note" className={input} placeholder="Proof / delivery note" value={draft.proofNote} onChange={(event) => setDeliveries({ ...deliveries, [shipment.id]: { ...draft, proofNote: event.target.value } })} />
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button type="button" className={action} onClick={() => run(() => factoryStore.confirmDelivery({ billId: item.id, shipmentId: shipment.id, ...draft }), 'Delivery confirmed.')}>Confirm Delivery</button>

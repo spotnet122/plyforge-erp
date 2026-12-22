@@ -1,3 +1,4 @@
+import {dailyActual} from '../utils/factoryCEO.js'
 import React, { useMemo } from 'react';
 import {
   Layers,
@@ -41,9 +42,9 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
     const totalReceivable = data.parties.reduce((a, p) => a + Number(p.balance || 0), 0);
     const totalSupplierPayable = (data.suppliers || []).reduce((a, s) => a + Number(s.payableBalance || 0), 0);
     const outside=data.contractJobs.filter(j=>['APPROVED','SETTLED'].includes(j.status)).map(j=>({date:j.approvedOn,aGradeSheets:j.outputs.reduce((n,o)=>n+o.goodQty,0),bGradeSheets:0}))
-    const pressedToday = [...data.productionBatches,...outside]
-      .filter((b) => b.date === today)
-      .reduce((a, b) => a + Number(b.aGradeSheets || 0) + Number(b.bGradeSheets || 0), 0);
+const pressedToday=dailyActual(data,today).accepted
+
+
     const totalPressed = [...data.productionBatches,...outside].reduce((a, b) => a + Number(b.aGradeSheets || 0) + Number(b.bGradeSheets || 0), 0);
 
     const activeEmps = data.employees.filter((e) => e.active !== false);

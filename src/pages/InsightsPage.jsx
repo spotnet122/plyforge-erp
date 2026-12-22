@@ -1,3 +1,4 @@
+import { jobPortion, allocatePress } from '../utils/registers.js';
 import React, { useMemo, useState } from 'react';
 import { BarChart3, Download, TrendingUp } from 'lucide-react';
 import { analyzeFactory } from '../utils/factoryInsights';
@@ -38,24 +39,19 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
   for (const batch of data.productionBatches || []) {
     if (activePeriod.fromDate && batch.date < activePeriod.fromDate) continue;
     if (activePeriod.toDate && batch.date > activePeriod.toDate) continue;
-    const good = Number(batch.aGradeSheets || 0);
-    if (good > 0) {
-      const row = productionCost.get(batch.productId) || { cost: 0, qty: 0 };
-      row.cost += Number(batch.totalBatchCost || 0);
-      row.qty += good;
-      productionCost.set(batch.productId, row);
-    }
+    allocatePress(productionCost, batch);
   }
   const contractorCost = new Map();
   for (const job of data.contractJobs || []) {
-    if (activePeriod.fromDate && job.date < activePeriod.fromDate) continue;
-    if (activePeriod.toDate && job.date > activePeriod.toDate) continue;
+    if (activePeriod.fromDate && (job.approvedOn || job.receivedOn || job.date) < activePeriod.fromDate) continue;
+    if (activePeriod.toDate && (job.approvedOn || job.receivedOn || job.date) > activePeriod.toDate) continue;
+
     if (!['APPROVED', 'SETTLED'].includes(job.status)) continue;
     const totalGood = job.outputs.reduce((sum, item) => sum + Number(item.goodQty || 0), 0);
     if (!totalGood) continue;
     for (const output of job.outputs) {
       const row = contractorCost.get(output.productId) || { cost: 0, qty: 0 };
-      row.cost += (Number(job.rawCost || 0) + Number(job.charge || 0)) * Number(output.goodQty || 0) / totalGood;
+      row.cost += jobPortion(job, output, data.finishedProducts);
       row.qty += Number(output.goodQty || 0);
       contractorCost.set(output.productId, row);
     }
@@ -74,7 +70,9 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
     <div className="space-y-4 animate-enter">
       <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="p-2 rounded-xl bg-violet-100 text-violet-700 shrink-0"><BarChart3 className="w-4 h-4" /></span>
+          <span className="p-2 rounded-xl bg-violet-100 text-violet-700 shrink-0">
+            <BarChart3 className="w-4 h-4" />
+          </span>
           <div className="min-w-0">
             <h2 className={`text-base sm:text-lg font-black truncate ${t.textMain}`}>Factory Analytics &amp; Advisor</h2>
             <p className={`text-[11px] truncate ${t.textMuted}`}>Yield, cashflow, product margins, customer profit &amp; evidence-backed action alerts</p>
@@ -102,9 +100,21 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
           </div>
           {periodMode === 'CUSTOM' && (
             <div className="flex items-center gap-1.5">
-              <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={`px-2 py-1 rounded-lg font-mono text-[11px] ${t.inputBg}`} />
+              <input
+                aria-label="From Date"
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                className={`px-2 py-1 rounded-lg font-mono text-[11px] ${t.inputBg}`}
+              />
               <span className={t.textMuted}>to</span>
-              <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={`px-2 py-1 rounded-lg font-mono text-[11px] ${t.inputBg}`} />
+              <input
+                aria-label="To Date"
+                type="date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                className={`px-2 py-1 rounded-lg font-mono text-[11px] ${t.inputBg}`}
+              />
             </div>
           )}
         </div>
@@ -136,8 +146,15 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
             <TrendingUp className="w-4 h-4 text-violet-600" /> Advisor Findings &amp; Recommended Actions ({findings.length})
           </h3>
           <div className="flex gap-2">
-            <select className={`rounded-xl px-2.5 py-1.5 text-xs font-bold ${t.inputBg}`} value={area} onChange={(e) => setArea(e.target.value)} aria-label="Filter area">
-              {areas.map((item) => <option key={item}>{item}</option>)}
+            <select
+              className={`rounded-xl px-2.5 py-1.5 text-xs font-bold ${t.inputBg}`}
+              value={area}
+              onChange={(e) => setArea(e.target.value)}
+              aria-label="Filter area"
+            >
+              {areas.map((item) => (
+                <option key={item}>{item}</option>
+              ))}
             </select>
             <button
               type="button"
@@ -163,13 +180,17 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
               <article key={`${item.ref}-${item.area}-${index}`} className={`rounded-xl border border-stone-200/70 p-3 text-xs ${t.subtleBg}`}>
                 <div className="flex items-start justify-between gap-2">
                   <strong className={t.textMain}>{item.title}</strong>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-black shrink-0 ${item.severity === 'High' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-black shrink-0 ${item.severity === 'High' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}
+                  >
                     {item.severity}
                   </span>
                 </div>
                 <p className={`mt-1 ${t.textSoft}`}>{item.evidence}</p>
                 <p className="mt-1.5 font-semibold text-emerald-700">Next: {item.action}</p>
-                <p className={`mt-1 text-[10px] font-mono ${t.textMuted}`}>{item.area} · Ref: {item.ref}</p>
+                <p className={`mt-1 text-[10px] font-mono ${t.textMuted}`}>
+                  {item.area} · Ref: {item.ref}
+                </p>
               </article>
             ))}
           </div>
@@ -192,18 +213,28 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
               </thead>
               <tbody className={`divide-y ${t.divideCls}`}>
                 {report.products.length === 0 ? (
-                  <tr><td colSpan={5} className={`py-4 text-center ${t.textMuted}`}>No billed product sales in this period.</td></tr>
-                ) : report.products.map((item) => (
-                  <tr key={item.productId} className={t.tableRowHover}>
-                    <td className={`px-2 py-2 font-semibold ${t.textMain}`}>{item.name} ({item.size})</td>
-                    <td className="px-2 py-2 text-right font-mono">{item.qty}</td>
-                    <td className="px-2 py-2 text-right font-mono">{fmtINR(item.revenue)}</td>
-                    <td className="px-2 py-2 text-right font-mono">{item.marginPct === null ? 'Cost missing' : fmtINR(item.estimatedCost)}</td>
-                    <td className={`px-2 py-2 text-right font-mono font-bold ${item.marginPct !== null && item.marginPct < 10 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                      {item.marginPct === null ? 'N/A' : `${item.marginPct}%`}
+                  <tr>
+                    <td colSpan={5} className={`py-4 text-center ${t.textMuted}`}>
+                      No billed product sales in this period.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  report.products.map((item) => (
+                    <tr key={item.productId} className={t.tableRowHover}>
+                      <td className={`px-2 py-2 font-semibold ${t.textMain}`}>
+                        {item.name} ({item.size})
+                      </td>
+                      <td className="px-2 py-2 text-right font-mono">{item.qty}</td>
+                      <td className="px-2 py-2 text-right font-mono">{fmtINR(item.revenue)}</td>
+                      <td className="px-2 py-2 text-right font-mono">{item.marginPct === null ? 'Cost missing' : fmtINR(item.estimatedCost)}</td>
+                      <td
+                        className={`px-2 py-2 text-right font-mono font-bold ${item.marginPct !== null && item.marginPct < 10 ? 'text-rose-600' : 'text-emerald-600'}`}
+                      >
+                        {item.marginPct === null ? 'N/A' : `${item.marginPct}%`}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -224,18 +255,29 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
               </thead>
               <tbody className={`divide-y ${t.divideCls}`}>
                 {(report.customers || []).length === 0 ? (
-                  <tr><td colSpan={5} className={`py-4 text-center ${t.textMuted}`}>No customer billing in this period.</td></tr>
-                ) : report.customers.map((c) => (
-                  <tr key={c.partyId} className={t.tableRowHover}>
-                    <td className={`px-2 py-2 font-semibold ${t.textMain}`}>{c.name}{c.city ? ` (${c.city})` : ''}</td>
-                    <td className="px-2 py-2 text-right font-mono">{c.qty}</td>
-                    <td className="px-2 py-2 text-right font-mono">{fmtINR(c.revenue)}</td>
-                    <td className={`px-2 py-2 text-right font-mono font-bold ${c.estimatedProfit !== null && c.estimatedProfit < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                      {c.estimatedProfit === null ? 'Cost N/A' : `${fmtINR(c.estimatedProfit)} (${c.marginPct}%)`}
+                  <tr>
+                    <td colSpan={5} className={`py-4 text-center ${t.textMuted}`}>
+                      No customer billing in this period.
                     </td>
-                    <td className="px-2 py-2 text-right font-mono text-rose-600">{fmtINR(c.balance)}</td>
                   </tr>
-                ))}
+                ) : (
+                  report.customers.map((c) => (
+                    <tr key={c.partyId} className={t.tableRowHover}>
+                      <td className={`px-2 py-2 font-semibold ${t.textMain}`}>
+                        {c.name}
+                        {c.city ? ` (${c.city})` : ''}
+                      </td>
+                      <td className="px-2 py-2 text-right font-mono">{c.qty}</td>
+                      <td className="px-2 py-2 text-right font-mono">{fmtINR(c.revenue)}</td>
+                      <td
+                        className={`px-2 py-2 text-right font-mono font-bold ${c.estimatedProfit !== null && c.estimatedProfit < 0 ? 'text-rose-600' : 'text-emerald-600'}`}
+                      >
+                        {c.estimatedProfit === null ? 'Cost N/A' : `${fmtINR(c.estimatedProfit)} (${c.marginPct}%)`}
+                      </td>
+                      <td className="px-2 py-2 text-right font-mono text-rose-600">{fmtINR(c.balance)}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -250,15 +292,24 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className={t.tableHead}>
-                  <tr><th className="px-2 py-1.5">SKU</th><th className="px-2 py-1.5 text-right">Idle</th><th className="px-2 py-1.5 text-right">Locked ₹</th><th className="px-2 py-1.5 text-right">Clearance</th></tr>
+                  <tr>
+                    <th className="px-2 py-1.5">SKU</th>
+                    <th className="px-2 py-1.5 text-right">Idle</th>
+                    <th className="px-2 py-1.5 text-right">Locked ₹</th>
+                    <th className="px-2 py-1.5 text-right">Clearance</th>
+                  </tr>
                 </thead>
                 <tbody className={`divide-y ${t.divideCls}`}>
                   {traps.deadStock.map((d) => (
                     <tr key={d.productId} className={t.tableRowHover}>
-                      <td className={`px-2 py-1.5 font-semibold ${t.textMain}`}>{d.name} ({d.sheetStock} sh)</td>
+                      <td className={`px-2 py-1.5 font-semibold ${t.textMain}`}>
+                        {d.name} ({d.sheetStock} sh)
+                      </td>
                       <td className="px-2 py-1.5 text-right font-mono">{d.daysIdle}d</td>
                       <td className="px-2 py-1.5 text-right font-mono text-amber-700">{fmtINR(d.lockedValue)}</td>
-                      <td className="px-2 py-1.5 text-right font-mono">-{d.suggestedDiscountPct}% ({fmtINR(d.cashReleaseEstimate)})</td>
+                      <td className="px-2 py-1.5 text-right font-mono">
+                        -{d.suggestedDiscountPct}% ({fmtINR(d.cashReleaseEstimate)})
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -270,7 +321,8 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
         <section className={`rounded-2xl p-4 min-w-0 ${t.cardBg}`}>
           <h3 className={`mb-1 text-xs font-black uppercase tracking-wider ${t.textMain}`}>Contractor Waste &amp; Diesel Efficiency</h3>
           <p className={`mb-2 text-[11px] ${t.textMuted}`}>
-            Diesel: {traps.fuel.litresPerHour ?? '—'} L/hr · {traps.fuel.costPer100Sheets !== null ? fmtINR(traps.fuel.costPer100Sheets) + ' / 100 sh' : 'Log fuel & output'}
+            Diesel: {traps.fuel.litresPerHour ?? '—'} L/hr ·{' '}
+            {traps.fuel.costPer100Sheets !== null ? fmtINR(traps.fuel.costPer100Sheets) + ' / 100 sh' : 'Log fuel & output'}
             {traps.fuel.dieselSpike && <span className="ml-1 font-bold text-rose-600">(+{traps.fuel.dieselSpike.spikePct}% spike!)</span>}
           </p>
           {traps.contractorRanking.length === 0 ? (
@@ -279,7 +331,13 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className={t.tableHead}>
-                  <tr><th className="px-2 py-1.5">Contractor</th><th className="px-2 py-1.5 text-right">Jobs</th><th className="px-2 py-1.5 text-right">Waste %</th><th className="px-2 py-1.5 text-right">Reject %</th><th className="px-2 py-1.5 text-right">Waste ₹</th></tr>
+                  <tr>
+                    <th className="px-2 py-1.5">Contractor</th>
+                    <th className="px-2 py-1.5 text-right">Jobs</th>
+                    <th className="px-2 py-1.5 text-right">Waste %</th>
+                    <th className="px-2 py-1.5 text-right">Reject %</th>
+                    <th className="px-2 py-1.5 text-right">Waste ₹</th>
+                  </tr>
                 </thead>
                 <tbody className={`divide-y ${t.divideCls}`}>
                   {traps.contractorRanking.map((c) => (
@@ -317,8 +375,12 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
                   {comparison.map((item) => (
                     <tr key={item.name} className={t.tableRowHover}>
                       <td className={`px-2 py-2 font-bold ${t.textMain}`}>{item.name}</td>
-                      <td className="px-2 py-2 text-right font-mono">{fmtINR(item.own)} ({item.ownQty} Sh)</td>
-                      <td className="px-2 py-2 text-right font-mono">{fmtINR(item.contractor)} ({item.contractorQty} Sh)</td>
+                      <td className="px-2 py-2 text-right font-mono">
+                        {fmtINR(item.own)} ({item.ownQty} Sh)
+                      </td>
+                      <td className="px-2 py-2 text-right font-mono">
+                        {fmtINR(item.contractor)} ({item.contractorQty} Sh)
+                      </td>
                       <td className={`px-2 py-2 text-right font-mono font-bold ${item.contractor > item.own ? 'text-amber-600' : 'text-emerald-600'}`}>
                         {fmtINR(item.contractor - item.own)}
                       </td>

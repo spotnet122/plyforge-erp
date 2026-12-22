@@ -47,14 +47,23 @@ export function bookRows(d) {
   for (const r of d.partyPayments) post(r.date, r.mode, r.partyName + ' · ' + r.note, r.amount);
   for (const r of d.purchaseBills) post(r.date, r.paymentMode, r.grnNumber + ' · ' + r.supplierName, -r.paidAmt);
   for (const r of d.expenses) if (r.status !== 'VOID') post(r.date, r.mode, r.title, -r.amount);
-  for (const key of ['supplierPayments', 'customerRefunds', 'salaryPayouts', 'advances', 'contractorPayments', 'contractorAdvances'])
+  for (const key of [
+    'supplierPayments',
+    'customerRefunds',
+    'salaryPayouts',
+    'advances',
+    'contractorPayments',
+    'contractorAdvances',
+  ])
     for (const r of d[key] || [])
       if (r.type !== 'DEDUCTION')
         post(
           r.date,
           r.mode,
-          key + ' · ' + (r.empName || r.supplierName || d.contractors.find((c) => c.id === r.contractorId)?.name || r.partyName || r.id),
-          -Number(r.netPaid ?? r.amount)
+          key +
+            ' · ' +
+            (r.empName || r.supplierName || d.contractors.find((c) => c.id === r.contractorId)?.name || r.partyName || r.id),
+          (key === 'supplierPayments' && r.kind === 'REFUND' ? 1 : -1) * Number(r.netPaid ?? r.amount)
         );
   return ledger.sort((a, b) => String(b.date).localeCompare(String(a.date)));
 }
@@ -86,7 +95,8 @@ export function briefing(d, today = todayISO()) {
   ];
   if (!d.rawMaterials.length)
     alerts.push(['Set up raw stock', 'Add Fanthi, Core, Face or any purchase item under Raw Stock.', 'production']);
-  if (!d.finishedProducts.length) alerts.push(['Set up finished products', 'Enter a plywood size or a custom door variant.', 'stock']);
+  if (!d.finishedProducts.length)
+    alerts.push(['Set up finished products', 'Enter a plywood size or a custom door variant.', 'stock']);
   if (!d.contractors.length)
     alerts.push(['Register your contractor', 'Set the standard rate, then add work-specific rates.', 'contractor']);
   for (const p of d.parties) {
@@ -128,7 +138,9 @@ export function briefing(d, today = todayISO()) {
   if (view.known && view.gap > 0)
     alerts.push([
       'Funding gap · ' + fmtINR(view.gap),
-      'Next 7 days including open earlier commitments. Verify ' + fmtINR(view.expected) + ' expected receipts before promising payment.',
+      'Next 7 days including open earlier commitments. Verify ' +
+        fmtINR(view.expected) +
+        ' expected receipts before promising payment.',
       'accounts',
     ]);
   const pending = bills
@@ -174,7 +186,8 @@ export function briefing(d, today = todayISO()) {
         .slice(1)
         .find(
           (p) =>
-            p.purchaseDetails?.grade === last.purchaseDetails?.grade && p.purchaseDetails?.thickness === last.purchaseDetails?.thickness
+            p.purchaseDetails?.grade === last.purchaseDetails?.grade &&
+            p.purchaseDetails?.thickness === last.purchaseDetails?.thickness
         );
     if (prev?.rate > 0 && last.rate > prev.rate * 1.1)
       alerts.push([
@@ -196,7 +209,8 @@ export function briefing(d, today = todayISO()) {
       (recent +
         sum(
           d.productionBatches.filter((b) => age(b.date) < 30),
-          (b) => (b.coreId === m.id ? b.coreUsed : 0) + (b.faceId === m.id ? b.faceUsed : 0) + (b.glueId === m.id ? b.glueUsedKg : 0)
+          (b) =>
+            (b.coreId === m.id ? b.coreUsed : 0) + (b.faceId === m.id ? b.faceUsed : 0) + (b.glueId === m.id ? b.glueUsedKg : 0)
         )) /
       30;
     const onOrder = sum(
@@ -233,7 +247,8 @@ export function briefing(d, today = todayISO()) {
     ];
   });
   for (const p of d.finishedProducts) {
-    if (!p.sheetStock && p.minStock > 0) alerts.push([p.name + ' · out of stock', 'Compare current orders with the press plan.', 'stock']);
+    if (!p.sheetStock && p.minStock > 0)
+      alerts.push([p.name + ' · out of stock', 'Compare current orders with the press plan.', 'stock']);
     if (!p.sheetStock) continue;
     let sold = 0,
       last = Infinity;

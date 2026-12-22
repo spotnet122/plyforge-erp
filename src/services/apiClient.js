@@ -37,8 +37,10 @@ export const apiClient = {
   updateUser: (id, payload) => request(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   issueResetToken: (id) => request(`/api/users/${id}/reset-token`, { method: 'POST' }),
   getFactoryState: () => request('/api/factory/state'),
-  saveFactoryState: (payload, signal) => request('/api/factory/state', { signal, method: 'PUT', body: JSON.stringify(payload) }),
-  listBackups: () => request('/api/backups'),
+  saveFactoryState: (payload, signal) =>
+    request('/api/factory/state', { signal, method: 'PUT', body: JSON.stringify({ ...payload, compact: true }) }),
+  listBackups: (offset = 0) => request('/api/backups?offset=' + offset),
+  exportFactory: () => request('/api/factory/export', { method: 'POST' }),
   createBackup: () => request('/api/backups', { method: 'POST' }),
   restoreBackup: (backupId, expectedVersion) =>
     request('/api/backups/restore', { method: 'POST', body: JSON.stringify({ backupId, expectedVersion }) }),

@@ -2,15 +2,24 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FactoryStore } from '../src/services/factoryStore.js';
 import { todayISO } from '../src/utils/plywoodMath.js';
-
+import * as payroll from '../src/utils/reconciliation.js';
 test('payroll prevents duplicate periods and excessive advance deductions', () => {
   const store = new FactoryStore();
   const emp = store.getState().employees[0];
-  const input = { empId: emp.id, periodLabel: 'Test period', daysWorked: 6, otHours: 2,
-    grossEarned: 5000, advanceDeducted: 100 };
-  assert.throws(() => store.settlePayroll({ ...input, advanceDeducted: emp.advanceBalance + 1 }), /valid payroll/);
-  store.settlePayroll(input);
-  assert.throws(() => store.settlePayroll(input), /already been paid/);
+const date=todayISO()
+ const month=date.slice(0,7)
+ const from=month+'-01'
+ const to=new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).toISOString().slice(0,10)
+ const {wages}=payroll
+ const {days,otHours,gross}=wages(store.data,emp,from,to)
+ const input={empId:emp.id,periodLabel:'Test period',from,to,daysWorked:days,otHours,grossEarned:gross,advanceDeducted:0}
+ assert.throws(()=>store.settlePayroll({...input,advanceDeducted:emp.advanceBalance+1}),/valid payroll/)
+ store.settlePayroll(input)
+ assert.throws(()=>store.settlePayroll(input),/No unpaid|already been paid/)
+
+
+
+
   assert.throws(() => store.setAttendance({ empId: emp.id, date: todayISO(), status: 'P', otHours: 25 }), /overtime/);
 });
 

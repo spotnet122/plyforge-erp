@@ -92,6 +92,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
             <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Add Contractor</h3>
             <div className="grid gap-2 sm:grid-cols-3">
               <input
+                aria-label="Name"
                 required
                 className={field}
                 placeholder="Name"
@@ -99,6 +100,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                 onChange={(e) => setContractor({ ...contractor, name: e.target.value })}
               />
               <input
+                aria-label="Contractor mobile number"
                 required
                 className={field}
                 inputMode="numeric"
@@ -107,6 +109,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                 onChange={(e) => setContractor({ ...contractor, phone: e.target.value })}
               />
               <input
+                aria-label="Rate / sheet (₹)"
                 required
                 className={field}
                 type="number"
@@ -183,7 +186,12 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
               </form>
             }
             <div className="grid gap-2 sm:grid-cols-2">
-              <select className={field} value={issue.contractorId} onChange={(e) => setIssue({ ...issue, contractorId: e.target.value })}>
+              <select
+                aria-label="Select contractor"
+                className={field}
+                value={issue.contractorId}
+                onChange={(e) => setIssue({ ...issue, contractorId: e.target.value })}
+              >
                 <option value="">Select contractor</option>
                 {(data.contractors || []).map((item) => (
                   <option key={item.id} value={item.id}>
@@ -191,8 +199,28 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                   </option>
                 ))}
               </select>
-              <input className={field} type="date" value={issue.date} onChange={(e) => setIssue({ ...issue, date: e.target.value })} />
-              <select className={field} value={issue.rawId} onChange={(e) => setIssue({ ...issue, rawId: e.target.value, lotId: '' })}>
+              <input aria-label="Date" className={field} type="date" value={issue.date} onChange={(e) => setIssue({ ...issue, date: e.target.value })} />
+              <label className="text-xs">
+                Production route
+                <select className={field} value={issue.process || 'AUTO'} onChange={(e) => setIssue({ ...issue, process: e.target.value })}>
+                  <option value="AUTO">Press for dry lots, direct otherwise</option>
+                  <option value="PRESS">In-house press register</option>
+                  <option value="DIRECT">Direct job receipt</option>
+                </select>
+              </label>
+              <label className="text-xs">
+                Allocate costs by
+                <select className={field} value={issue.costBasis || 'AREA'} onChange={(e) => setIssue({ ...issue, costBasis: e.target.value })}>
+                  <option value="AREA">Finished area</option>
+                  <option value="PIECE">Accepted pieces</option>
+                </select>
+              </label>
+              <select
+                aria-label="Select raw material"
+                className={field}
+                value={issue.rawId}
+                onChange={(e) => setIssue({ ...issue, rawId: e.target.value, lotId: '' })}
+              >
                 <option value="">Select raw material</option>
                 {data.rawMaterials.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -201,12 +229,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                 ))}
               </select>
               {
-                <select
-                  aria-label="Drying lot"
-                  className={field}
-                  value={issue.lotId || ''}
-                  onChange={(e) => setIssue({ ...issue, lotId: e.target.value })}
-                >
+                <select aria-label="Drying lot" className={field} value={issue.lotId || ''} onChange={(e) => setIssue({ ...issue, lotId: e.target.value })}>
                   <option value="">Unallocated stock (legacy)</option>
                   {receipts
                     .filter((lot) => lot.rawId === issue.rawId && lot.drying?.remainingQty > 0)
@@ -218,6 +241,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                 </select>
               }
               <input
+                aria-label="Issue quantity"
                 className={field}
                 type="number"
                 min="0.01"
@@ -244,17 +268,14 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
               {materials.map((item, index) => (
                 <li key={index}>
                   {data.rawMaterials.find((raw) => raw.id === item.rawId)?.name} · {item.qty}{' '}
-                  <button
-                    type="button"
-                    className="text-rose-700"
-                    onClick={() => setMaterials(materials.filter((_, position) => position !== index))}
-                  >
+                  <button type="button" className="text-rose-700" onClick={() => setMaterials(materials.filter((_, position) => position !== index))}>
                     Remove
                   </button>
                 </li>
               ))}
             </ul>
             <input
+              aria-label="Job description"
               className={field + ' w-full'}
               placeholder="Job description"
               value={issue.note}
@@ -278,6 +299,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
         <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
           <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Receive Accepted and Rejected Goods by Size</h3>
           <select
+            aria-label="Select issued job"
             className={field + ' w-full'}
             value={receipt.jobId}
             onChange={(e) => {
@@ -370,8 +392,8 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                   <ul className="text-xs">
                     {(selectedJob.pressRuns || []).map((run) => (
                       <li key={run.id}>
-                        {run.machine} · {run.start.replace('T', ' ')} to {run.end.replace('T', ' ')} · {run.cycles} cycles · {run.sizeId} /{' '}
-                        {run.thickness} · Good {run.goodQty} · Reject {run.rejectedQty}
+                        {run.machine} · {run.start.replace('T', ' ')} to {run.end.replace('T', ' ')} · {run.cycles} cycles · {run.sizeId} / {run.thickness} ·
+                        Good {run.goodQty} · Reject {run.rejectedQty}
                       </li>
                     ))}
                   </ul>
@@ -380,6 +402,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                 <>
                   <div className="grid gap-2 sm:grid-cols-4">
                     <select
+                      aria-label="Product / size"
                       className={field}
                       value={receipt.productId}
                       onChange={(e) => setReceipt({ ...receipt, productId: e.target.value })}
@@ -392,6 +415,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                       ))}
                     </select>
                     <input
+                      aria-label="Accepted sheets"
                       className={field}
                       type="number"
                       min="0"
@@ -401,6 +425,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                       onChange={(e) => setReceipt({ ...receipt, goodQty: e.target.value })}
                     />
                     <input
+                      aria-label="Rejected sheets"
                       className={field}
                       type="number"
                       min="0"
@@ -434,8 +459,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                   <ul className="text-sm">
                     {outputs.map((item, index) => (
                       <li key={index}>
-                        {data.finishedProducts.find((product) => product.id === item.productId)?.name} · Accepted {item.goodQty} · Rejected{' '}
-                        {item.rejectedQty}
+                        {data.finishedProducts.find((product) => product.id === item.productId)?.name} · Accepted {item.goodQty} · Rejected {item.rejectedQty}
                       </li>
                     ))}
                   </ul>
@@ -461,12 +485,12 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                       />
                     </label>
                     <p className="font-semibold py-1">
-                      Still held ·{' '}
-                      {round2(item.qty - Number(returns[item.rawId] || 0) - Number(waste[item.rawId] || 0) - Number(used[item.rawId] || 0))}{' '}
+                      Still held · {round2(item.qty - Number(returns[item.rawId] || 0) - Number(waste[item.rawId] || 0) - Number(used[item.rawId] || 0))}{' '}
                       {item.unit}
                     </p>
                     <div className="flex gap-2">
                       <input
+                        aria-label="Unused returned"
                         className={field + ' w-1/2'}
                         type="number"
                         min="0"
@@ -476,6 +500,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                         onChange={(e) => setReturns({ ...returns, [item.rawId]: e.target.value })}
                       />
                       <input
+                        aria-label="Waste"
                         className={field + ' w-1/2'}
                         type="number"
                         min="0"
@@ -549,6 +574,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
           <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Advance &amp; Deduction Ledger</h3>
           <div className="grid gap-2 sm:grid-cols-2">
             <select
+              aria-label="Select contractor"
               className={field}
               value={adj.contractorId}
               onChange={(e) => setAdj({ ...adj, contractorId: e.target.value, jobId: '' })}
@@ -560,16 +586,11 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                 </option>
               ))}
             </select>
-            <select className={field} value={adj.type} onChange={(e) => setAdj({ ...adj, type: e.target.value })}>
+            <select aria-label="Contract adjustment type" className={field} value={adj.type} onChange={(e) => setAdj({ ...adj, type: e.target.value })}>
               <option value="ADVANCE">Cash / UPI Advance</option>
               <option value="DEDUCTION">Penalty / Shortage Deduction</option>
             </select>
-            <select
-              className={field}
-              aria-label="Apply adjustment to job"
-              value={adj.jobId}
-              onChange={(e) => setAdj({ ...adj, jobId: e.target.value })}
-            >
+            <select className={field} aria-label="Apply adjustment to job" value={adj.jobId} onChange={(e) => setAdj({ ...adj, jobId: e.target.value })}>
               <option value="">Unallocated advance / deduction</option>
               {(data.contractJobs || [])
                 .filter((job) => job.contractorId === adj.contractorId && job.status === 'APPROVED')
@@ -580,6 +601,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                 ))}
             </select>
             <input
+              aria-label="Amount (₹)"
               className={field}
               type="number"
               min="0.01"
@@ -590,6 +612,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
             />
             <Mode className={field} value={adj.mode} onChange={(e) => setAdj({ ...adj, mode: e.target.value })} />
             <input
+              aria-label="Note (e.g. weekly advance / shortage)"
               className={field}
               placeholder="Note (e.g. weekly advance / shortage)"
               value={adj.note}
@@ -642,9 +665,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                           {(data.contractJobs || [])
                             .filter(
                               (job) =>
-                                job.contractorId === entry.contractorId &&
-                                job.status === 'APPROVED' &&
-                                contractorSettlement(data, job).net >= entry.amount
+                                job.contractorId === entry.contractorId && job.status === 'APPROVED' && contractorSettlement(data, job).net >= entry.amount
                             )
                             .map((job) => (
                               <option key={job.id} value={job.id}>
@@ -725,9 +746,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                 {fmtINR(job.materials.reduce((sum, item) => sum + item.qty * item.unitCost, 0))}
               </p>
               <details className={`mt-2 rounded-xl p-3 ${t.cardBg}`}>
-                <summary className={`cursor-pointer font-bold ${t.textMain}`}>
-                  View material issue, reconciliation &amp; job details
-                </summary>
+                <summary className={`cursor-pointer font-bold ${t.textMain}`}>View material issue, reconciliation &amp; job details</summary>
                 {job.note && <p className={`mt-2 ${t.textSoft}`}>Work: {job.note}</p>}
                 <div className="mt-2 overflow-x-auto">
                   <table className="w-full min-w-[680px] text-left text-xs">
@@ -765,9 +784,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                 {!!job.outputs?.length && (
                   <p className={`mt-2 font-semibold ${t.textSoft}`}>
                     Finished goods:{' '}
-                    {job.outputs
-                      .map((item) => `${item.name} (${item.sizeId}) Accepted ${item.goodQty}, Rejected ${item.rejectedQty}`)
-                      .join(' · ')}
+                    {job.outputs.map((item) => `${item.name} (${item.sizeId}) Accepted ${item.goodQty}, Rejected ${item.rejectedQty}`).join(' · ')}
                   </p>
                 )}
               </details>
@@ -782,12 +799,9 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
               <JobBalance {...{ job, field, button, run }} />
               {job.status === 'APPROVED' && (
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Mode
-                    className={field}
-                    value={modes[job.id] || 'Bank'}
-                    onChange={(e) => setModes({ ...modes, [job.id]: e.target.value })}
-                  />
+                  <Mode className={field} value={modes[job.id] || 'Bank'} onChange={(e) => setModes({ ...modes, [job.id]: e.target.value })} />
                   <input
+                    aria-label={job.number + ' payment'}
                     className={field}
                     type="number"
                     min="0.01"
@@ -822,7 +836,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
         <p className={`text-xs ${t.textMuted}`}>
           Classify each rejected size as scrap or rework. Only recovered sheets enter saleable stock after rework is closed.
         </p>
-        <div className="grid gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-1 min-w-0 gap-2 sm:grid-cols-4">
           <select
             className={field}
             value={quality.target}
@@ -840,11 +854,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                       .filter((item) => item.jobId === job.id && item.productId === output.productId)
                       .reduce((sum, item) => sum + item.qty, 0);
                     return (
-                      <option
-                        key={`${job.id}:${output.productId}`}
-                        value={`${job.id}:${output.productId}`}
-                        disabled={classified >= output.rejectedQty}
-                      >
+                      <option key={`${job.id}:${output.productId}`} value={`${job.id}:${output.productId}`} disabled={classified >= output.rejectedQty}>
                         {job.number} · {output.name} ({output.sizeId}) · {output.rejectedQty - classified} unclassified
                       </option>
                     );
@@ -852,6 +862,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
               )}
           </select>
           <input
+            aria-label="Rejected sheets"
             className={field}
             type="number"
             min="1"
@@ -860,11 +871,17 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
             value={quality.qty}
             onChange={(event) => setQuality({ ...quality, qty: event.target.value })}
           />
-          <select className={field} value={quality.outcome} onChange={(event) => setQuality({ ...quality, outcome: event.target.value })}>
+          <select
+            aria-label="Reject decision"
+            className={field}
+            value={quality.outcome}
+            onChange={(event) => setQuality({ ...quality, outcome: event.target.value })}
+          >
             <option value="REWORK">Send to rework</option>
             <option value="SCRAP">Scrap</option>
           </select>
           <input
+            aria-label="Quality reason *"
             className={field}
             placeholder="Quality reason *"
             value={quality.reason}
@@ -911,6 +928,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                 <div className="mt-2 space-y-2">
                   <div className="grid gap-2 sm:grid-cols-4">
                     <input
+                      aria-label="Recovered sheets"
                       className={field}
                       type="number"
                       min="0"
@@ -920,6 +938,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                       onChange={(event) => setRework({ ...rework, [record.id]: { ...draft, recoveredQty: event.target.value } })}
                     />
                     <input
+                      aria-label="Scrapped sheets"
                       className={field}
                       type="number"
                       min="0"
@@ -929,6 +948,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                       onChange={(event) => setRework({ ...rework, [record.id]: { ...draft, scrapQty: event.target.value } })}
                     />
                     <input
+                      aria-label="Extra cost ₹"
                       className={field}
                       type="number"
                       min="0"
@@ -938,6 +958,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                       onChange={(event) => setRework({ ...rework, [record.id]: { ...draft, additionalCost: event.target.value } })}
                     />
                     <input
+                      aria-label="Completion note"
                       className={field}
                       placeholder="Completion note"
                       value={draft.note}
@@ -947,12 +968,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                   <button
                     type="button"
                     className={button}
-                    onClick={() =>
-                      run(
-                        () => factoryStore.completeRework({ dispositionId: record.id, ...draft }),
-                        'Rework closed and recovered stock updated.'
-                      )
-                    }
+                    onClick={() => run(() => factoryStore.completeRework({ dispositionId: record.id, ...draft }), 'Rework closed and recovered stock updated.')}
                   >
                     Close Rework
                   </button>

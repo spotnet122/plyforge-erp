@@ -265,6 +265,14 @@ export function diffRecordMaps(prevMap, nextMap, { forceWriteAll = false } = {})
  * - legacy `_pfPages` page-based snapshots.
  */
 export async function loadFactorySnapshot(db, { collections = null } = {}) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const snapshot = await readSnapshot(db, collections);
+    const verify = await db.prepare('SELECT version FROM factory_state WHERE id=?').bind('main').first();
+    if (verify && Number(verify.version) === snapshot.version) return snapshot;
+  }
+  throw Error('Factory changed during read. Please retry.');
+}
+async function readSnapshot(db, collections) {
   const row = await db.prepare('SELECT id, data_json, version, updated_at FROM factory_state WHERE id = ?').bind('main').first();
 
   if (!row) {
@@ -282,7 +290,9 @@ export async function loadFactorySnapshot(db, { collections = null } = {}) {
       for (const [recordId, entry] of colMap) {
         statements.push(
           db
-            .prepare('INSERT OR REPLACE INTO factory_records (collection, record_id, sort_index, data_json, updated_at) VALUES (?, ?, ?, ?, ?)')
+            .prepare(
+              'INSERT OR REPLACE INTO factory_records (collection, record_id, sort_index, data_json, updated_at) VALUES (?, ?, ?, ?, ?)'
+            )
             .bind(collection, recordId, entry.sortIndex, entry.dataJson, now)
         );
       }
@@ -308,7 +318,9 @@ export async function loadFactorySnapshot(db, { collections = null } = {}) {
   if (Array.isArray(collections) && collections.length > 0) {
     const placeholders = collections.map(() => '?').join(', ');
     ({ results } = await db
-      .prepare(`SELECT collection, record_id, sort_index, data_json FROM factory_records WHERE collection IN (${placeholders}) ORDER BY collection ASC, sort_index ASC`)
+      .prepare(
+        `SELECT collection, record_id, sort_index, data_json FROM factory_records WHERE collection IN (${placeholders}) ORDER BY collection ASC, sort_index ASC`
+      )
       .bind(...collections)
       .all());
   } else {
@@ -331,10 +343,7 @@ export async function loadFactorySnapshot(db, { collections = null } = {}) {
  * Builds guarded row-level diff statements to execute inside a single D1 transaction
  * after `UPDATE factory_state SET data_json = marker, version = nextVersion ...`.
  */
-export function buildRowDiffStatements(
-  db,
-  { prevSnapshot, nextState, nextVersion, marker, timestamp, replaceAll = false }
-) {
+export function buildRowDiffStatements(db, { prevSnapshot, nextState, nextVersion, marker, timestamp, replaceAll = false }) {
   const nextMap = flattenFactoryState(nextState, prevSnapshot?.isLegacy ? null : prevSnapshot?.recordMap);
   const fullReplace = Boolean(prevSnapshot?.isLegacy || replaceAll);
   const { upserts, deletes } = diffRecordMaps(prevSnapshot?.recordMap, nextMap, { forceWriteAll: fullReplace });
@@ -419,9 +428,7 @@ export function buildChunkedBackupStatements(
   });
 
   const hasGuard = guardVersion !== null && guardMarker !== null;
-  const guardSql = hasGuard
-    ? "EXISTS (SELECT 1 FROM factory_state WHERE id = 'main' AND version = ? AND data_json = ?)"
-    : '';
+  const guardSql = hasGuard ? "EXISTS (SELECT 1 FROM factory_state WHERE id = 'main' AND version = ? AND data_json = ?)" : '';
   const guardArgs = hasGuard ? [guardVersion, guardMarker] : [];
 
   const statements = [
@@ -433,7 +440,9 @@ export function buildChunkedBackupStatements(
           )
           .bind(id, version, createdBy, reason, marker, createdAt, ...guardArgs)
       : db
-          .prepare('INSERT INTO factory_backups (id, version, created_by, reason, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+          .prepare(
+            'INSERT INTO factory_backups (id, version, created_by, reason, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+          )
           .bind(id, version, createdBy, reason, marker, createdAt),
   ];
 
@@ -480,9 +489,7 @@ export function buildChunkedBackupStatements(
         .bind(MAX_CLOUD_BACKUPS, ...guardArgs)
     );
     statements.push(
-      db
-        .prepare(`DELETE FROM factory_backups WHERE id NOT IN (${keep})${whereGuard}`)
-        .bind(MAX_CLOUD_BACKUPS, ...guardArgs)
+      db.prepare(`DELETE FROM factory_backups WHERE id NOT IN (${keep})${whereGuard}`).bind(MAX_CLOUD_BACKUPS, ...guardArgs)
     );
   }
 
