@@ -7,12 +7,53 @@ import { calcBillTotals, calcItemTotals, round2, todayISO } from '../utils/plywo
 import { orderStatus, purchaseValue } from '../utils/purchasing.js';
 import { dispatchLines, validateMovementDate } from '../utils/dispatch.js';
 import { checkedWages, paidShift, restoreLots, productKey, businessDay } from '../utils/reconciliation.js';
+import { assertStockAvailableOnDate } from '../utils/registers.js';
+import { snapshotInvoiceIssuer, missingInvoiceIssuerFields } from '../utils/invoicePrint.js';
 const STORAGE_KEY = 'plyforge_factory_erp_v1';
 
 export class FactoryStorageError extends Error {}
 const ratePrecision = (n) => Math.round(n * 1e8) / 1e8;
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isRecordList = (value) => Array.isArray(value) && value.every(isRecord);
+const normalizeReference = (value) => String(value || '').trim().toLowerCase();
+const normalizeMachine = (value) => String(value || '').trim().toLowerCase();
+function sameReference(data, value) {
+  const ref = normalizeReference(value);
+  return ref && ((data.productionBatches || []).some((b) => normalizeReference(b.productionReference) === ref) ||
+    (data.contractJobs || []).some((j) => (j.pressRuns || []).some((r) => normalizeReference(r.productionReference) === ref)));
+}
+function validateProductionReview(data, reference, reason, warnings) {
+  if (sameReference(data, reference)) throw Error('This production reference is already recorded. Reopen the existing production record.');
+  if (warnings.length && (!normalizeReference(reference) || !String(reason || '').trim()))
+    throw Error('Possible overlapping direct and contractor production. Enter a distinct production reference and explain the difference.');
+}
+// A worker's recorded assignment time and overtime must fit within the same business day.
+function validateWorkerHours(data, empId, date, otHours, additionalHours = 0) {
+  const assigned = sum(data.assignments, (row) => row.empId === empId && row.date === date ? row.hours : 0);
+  if (round2(assigned + Number(otHours || 0) + additionalHours) > 24)
+    throw Error('Assigned work and overtime together cannot exceed 24 hours per day.');
+}
+function restoreFinishedValue(product, lines) {
+  if (!lines.length) return product;
+  const oldQty = Number(product.sheetStock || 0);
+  const oldArea = Number(product.sqftPerSheet || 32);
+  const oldRate = Number(product.prodCostPerSqFt || 0);
+  const qty = sum(lines, (line) => line.qty);
+  const value = lines.reduce((total, line) => total + Number(line.stockRestoreValue), 0);
+  return { ...product, sheetStock: oldQty + qty,
+    prodCostPerSqFt: ratePrecision((oldQty * oldArea * oldRate + value) / ((oldQty + qty) * oldArea)) };
+}
+function valuedReturnLines(data, lines) {
+  return lines.map((line) => {
+    const product = data.finishedProducts.find((p) => p.id === line.productId);
+    if (!product) throw Error('Returned product is missing from stock. Reconcile the product first.');
+    const known = line.unitCostAtSale != null && line.unitCostAtSale !== '' &&
+      Number.isFinite(Number(line.unitCostAtSale)) && Number(line.unitCostAtSale) >= 0;
+    const rate = known ? Number(line.unitCostAtSale) : Number(product.prodCostPerSqFt || 0);
+    return { ...line, stockRestoreValue: ratePrecision(Number(line.qty) * Number(line.sqftPerSheet || product.sqftPerSheet || 32) * rate),
+      stockRestoreBasis: known ? 'ORIGINAL_INVOICE_COST' : 'CURRENT_COST_LEGACY_ESTIMATE' };
+  });
+}
 
 // Only new master entries are normalized. Older documents keep their original contact details.
 function mobileDigits(value) {
@@ -340,6 +381,7 @@ export class FactoryStore {
     date,
     purchaseOrderId,
     expectedReceived,
+    earlyReceiptReason = '',
     purchaseDetails,
     supplierId,
   }) {
@@ -357,6 +399,9 @@ export class FactoryStore {
       throw new Error('Receipt exceeds the open purchase order quantity.');
     }
     if (line && expectedReceived !== line.receivedQty) throw new Error('Receipt quantity has changed. Reopen this order line.');
+    const receiptDate = date || todayISO();
+    if (order && receiptDate < order.date && !String(earlyReceiptReason || '').trim())
+      throw Error('Receipt date is before the purchase order date. Confirm the actual date and record a reason for early receipt.');
 
     const rawMaterials =
       qty > 0
@@ -426,7 +471,8 @@ export class FactoryStore {
         : {}),
       purchaseOrderId: order?.id || '',
       orderNumber: order?.orderNumber || '',
-      date: date || todayISO(),
+      ...(order && receiptDate < order.date ? { earlyReceiptReason: String(earlyReceiptReason).trim() } : {}),
+      date: receiptDate,
       supplierId: supObj?.id || '',
       supplierName: supObj?.name || matchedRaw.supplier || 'Local Supplier',
       rawId: id,
@@ -531,6 +577,36 @@ export class FactoryStore {
   }
 
   // ── Production Batches ──
+  productionBatchReview({ date = todayISO(), machine = 'Hot Press #1', productId, bGradeProductId }) {
+    const products = [productId, bGradeProductId].filter(Boolean);
+    const press = normalizeMachine(machine || 'Hot Press #1');
+    const batchDate = date || todayISO();
+    if (!press || !products.length) return [];
+    const warnings = [];
+    for (const job of this.data.contractJobs || []) {
+      for (const run of job.pressRuns || []) {
+        if (press !== normalizeMachine(run.machine) || !products.includes(run.productId)) continue;
+        let from, to;
+        try { from = businessDay(run.start); to = businessDay(run.end); }
+        catch { warnings.push('Review an older press run with missing dates in contractor job ' + (job.number || 'press run') + '.'); continue; }
+        if (batchDate >= from && batchDate <= to)
+          warnings.push('Same machine, product and date appear in contractor job ' + (job.number || 'press run') + '.');
+      }
+    }
+    return warnings;
+  }
+
+  contractPressReview({ machine, start, end, productId }) {
+    let from, to;
+    try { from = businessDay(start); to = businessDay(end); } catch { return []; }
+    const press = normalizeMachine(machine);
+    if (!press || !productId) return [];
+    return (this.data.productionBatches || []).filter((b) =>
+      press === normalizeMachine(b.machine) &&
+      (b.productId === productId || b.bGradeProductId === productId) && b.date >= from && b.date <= to
+    ).map((b) => 'Same machine, product and date appear in direct batch ' + (b.batchNo || 'production') + '.');
+  }
+
   logProductionBatch(batch) {
     const aGrade = Number(batch.aGradeSheets ?? 0);
     const bGrade = Number(batch.bGradeSheets ?? 0);
@@ -578,6 +654,8 @@ export class FactoryStore {
     if (!usage.size) throw Error('Record material consumption before posting finished stock.');
     if (!aGrade && !routeBGrade) throw Error('Choose a B-grade product for this output.');
     validateMovementDate(batch.date || todayISO(), '2000-01-01');
+    const overlapWarnings = this.productionBatchReview({ ...batch, bGradeProductId: routeBGrade ? batch.bGradeProductId : '' });
+    validateProductionReview(this.data, batch.productionReference, batch.duplicateReviewReason, overlapWarnings);
     let rawCost = 0;
     const rawMaterials = this.data.rawMaterials.map((rm) => {
       const deduct = usage.get(rm.id);
@@ -652,6 +730,9 @@ export class FactoryStore {
       glueUsedKg,
       otherCost,
       machine: batch.machine || 'Hot Press #1',
+      ...(batch.productionReference ? { productionReference: String(batch.productionReference).trim() } : {}),
+      ...(overlapWarnings.length ? { duplicateReview: { warnings: overlapWarnings,
+        reason: String(batch.duplicateReviewReason).trim(), reviewedOn: todayISO() } } : {}),
       powerFuelCost: Number(batch.powerFuelCost || 0),
       labourOtCost: Number(batch.labourOtCost || 0),
       totalBatchCost,
@@ -692,15 +773,18 @@ export class FactoryStore {
   }
 
   recordLotDrying({ lotId, dryQty, workerHours, date, note = '' }) {
-    if (this.data.purchaseReturns?.some((r) => r.purchaseId === lotId))
-      throw Error('A returned lot cannot be booked for drying.');
     const lot = (this.data.purchaseBills || []).find((item) => item.id === lotId);
     if (!lot || lot.drying) throw new Error('Select a purchase receipt not yet registered for drying.');
     validateMovementDate(date || todayISO(), lot.date || '2000-01-01');
     const raw = this.data.rawMaterials.find((item) => item.id === lot.rawId);
     const dry = purchaseValue(dryQty, 'usable dry quantity');
     const hours = purchaseValue(workerHours, 'factory worker hours', 0.01);
-    const wet = Number(lot.qty);
+    // A partial supplier return reduces this lot's wet quantity, not its eligibility for drying.
+    const alreadyReturned = sum(this.data.purchaseReturns, (r) => r.purchaseId === lot.id ? r.qty : 0);
+    const wet = round2(Number(lot.qty) - alreadyReturned);
+    for (const returned of this.data.purchaseReturns || []) {
+      if (returned.purchaseId === lotId) validateMovementDate(date || todayISO(), returned.date || lot.date);
+    }
     const loss = round2(wet - dry);
     const reserved = (this.data.purchaseBills || [])
       .filter((item) => item.rawId === lot.rawId)
@@ -713,6 +797,9 @@ export class FactoryStore {
       dryQty: dry,
       remainingQty: dry,
       lossQty: loss,
+      lossUnitCost: Number(raw.avgCost || 0),
+      lossCost: round2(loss * Number(raw.avgCost || 0)),
+      costTreatment: 'INVENTORY_LOSS',
       workerHours: hours,
       note: String(note).trim(),
     };
@@ -726,7 +813,7 @@ export class FactoryStore {
     return drying;
   }
 
-  recordContractPressRun({ jobId, machine, start, end, cycles, productId, goodQty, rejectedQty }) {
+  recordContractPressRun({ jobId, machine, start, end, cycles, productId, goodQty, rejectedQty, productionReference = '', duplicateReviewReason = '' }) {
     const job = (this.data.contractJobs || []).find(
       (item) => item.id === jobId && item.status === 'ISSUED' && item.workflow === 'SAME_SITE'
     );
@@ -763,9 +850,13 @@ export class FactoryStore {
       )
     )
       throw new Error('A run for this machine overlaps the selected time.');
+    const overlapWarnings = this.contractPressReview({ machine: press, start, end, productId });
+    validateProductionReview(this.data, productionReference, duplicateReviewReason, overlapWarnings);
     const run = {
       id: this._id(),
       machine: press,
+      ...(productionReference ? { productionReference: String(productionReference).trim() } : {}),
+      ...(overlapWarnings.length ? { duplicateReview: { warnings: overlapWarnings, reason: String(duplicateReviewReason).trim(), reviewedOn: todayISO() } } : {}),
       start,
       end,
       durationMinutes: duration,
@@ -951,13 +1042,50 @@ export class FactoryStore {
     return updated;
   }
 
-  approveContractJob(jobId) {
+  contractJobReview(jobId) {
+    const job = this.data.contractJobs.find((j) => j.id === jobId);
+    if (!job || job.status !== 'RECEIVED') return [];
+    const warnings = [];
+    const expected = new Map();
+    for (const output of job.outputs || []) {
+      if (!Number(output.goodQty || 0)) continue;
+      const recipe = this.data.bomRecipes?.[output.productId];
+      if (!recipe) {
+        warnings.push('No material consumption standard is configured for ' + (output.name || 'this product') + '.');
+        continue;
+      }
+      for (const [perSheet, rawId] of [['corePerSheet', 'coreId'], ['facePerSheet', 'faceId'], ['glueKgPerSheet', 'glueId']]) {
+        const required = Number(recipe[perSheet] || 0) * Number(output.goodQty || 0);
+        if (!required) continue;
+        if (!recipe[rawId]) {
+          warnings.push('A material in the standard for ' + (output.name || 'this product') + ' is not linked to stock.');
+          continue;
+        }
+        expected.set(recipe[rawId], (expected.get(recipe[rawId]) || 0) + required);
+      }
+    }
+    for (const [rawId, qty] of expected) {
+      const actual = Number(job.rawReturns?.find((r) => r.rawId === rawId)?.usedQty || 0);
+      if (round2(actual) !== round2(qty)) {
+        const item = this.data.rawMaterials.find((r) => r.id === rawId);
+        warnings.push((item?.name || 'Material') + ': ' + actual + ' used vs ' + round2(qty) + ' for accepted output under the configured standard.');
+      }
+    }
+    return [...new Set(warnings)];
+  }
+
+  approveContractJob(jobId, { reviewReason = '' } = {}) {
     const job = (this.data.contractJobs || []).find((item) => item.id === jobId);
     if (!job || job.status !== 'RECEIVED') throw new Error('Select a received job for approval.');
     if (job.rawReturns.some((r) => r.pendingQty > 0)) throw Error('Reconcile outstanding material before approval.');
     if (job.outputs.some((o) => o.goodQty > 0) && !job.rawReturns.some((r) => r.usedQty > 0))
       throw Error('No raw material used. Check returned quantities before approval.');
     if (job.receivedOn > todayISO()) throw Error('Approval cannot predate receipt.');
+    const warnings = this.contractJobReview(jobId);
+    // Real application and API commands must obtain an explicit review. Older direct-store
+    // imports/test fixtures can still be reconstructed, but visibly retain an unconfirmed review.
+    if (warnings.length && this.command && !String(reviewReason || '').trim())
+      throw Error('Review the material consumption warnings and enter an owner confirmation reason before approval.');
     const additions = new Map();
     for (const output of job.outputs) {
       additions.set(output.productId, (additions.get(output.productId) || 0) + output.goodQty);
@@ -999,6 +1127,11 @@ export class FactoryStore {
       status: contractorSettlement(this.data, job).net === 0 ? 'SETTLED' : 'APPROVED',
       approvedOn: todayISO(),
       rawCost: round2(rawCost),
+      ...(warnings.length ? { productionReview: {
+        warnings, reason: String(reviewReason || '').trim(),
+        status: String(reviewReason || '').trim() ? 'CONFIRMED' : 'UNCONFIRMED',
+        ...(String(reviewReason || '').trim() ? { reviewedOn: todayISO() } : {})
+      } } : {}),
     };
     this._save({
       ...this.data,
@@ -1090,9 +1223,15 @@ export class FactoryStore {
     if (!/^\d{10}$/.test(cleanPhone)) throw new Error('Enter a valid 10-digit mobile number.');
     const existing = this.data.inquiries || [];
     const id = this._id();
+    let sequence = existing.reduce((max, inq) => {
+      const match = /^INQ-S-(\d+)$/.exec(String(inq.number || ''));
+      const n = Number(match?.[1]);
+      return Number.isSafeInteger(n) && n > max ? n : max;
+    }, 0) + 1;
+    while (existing.some((inq) => inq.number === 'INQ-S-' + sequence)) sequence++;
     const entry = {
       id,
-      number: 'INQ-S-' + id,
+      number: 'INQ-S-' + sequence,
 
       date: todayISO(),
       name: cleanName,
@@ -1110,6 +1249,14 @@ export class FactoryStore {
   }
 
   updateInquiryStatus(id, status, quotationId = '') {
+    const inquiry = (this.data.inquiries || []).find((row) => row.id === id);
+    if (!inquiry) throw Error('Choose an existing enquiry.');
+    if (status === 'QUOTED') {
+      const quote = (this.data.quotations || []).find((q) => q.id === (quotationId || inquiry.quotationId));
+      if (!quote || quote.sourceInquiryId !== inquiry.id || (inquiry.quotationId && inquiry.quotationId !== quote.id))
+        throw Error('Save the linked quotation before marking the enquiry as quoted.');
+      quotationId = quote.id;
+    }
     const inquiries = (this.data.inquiries || []).map((inq) =>
       inq.id === id ? { ...inq, status, ...(quotationId ? { quotationId } : {}) } : inq
     );
@@ -1272,8 +1419,10 @@ export class FactoryStore {
   }
 
   updateFinishedRate(productId, ratePerSqFt) {
+    const rate = checkNumber(ratePerSqFt, 'selling rate', 0.01);
+    if (!this.data.finishedProducts.some((item) => item.id === productId)) throw Error('Choose an existing product.');
     const finishedProducts = this.data.finishedProducts.map((fp) =>
-      fp.id === productId ? { ...fp, ratePerSqFt: Math.max(0, Number(ratePerSqFt || 0)) } : fp
+      fp.id === productId ? { ...fp, ratePerSqFt: rate } : fp
     );
     this._save({ ...this.data, finishedProducts });
   }
@@ -1329,7 +1478,7 @@ export class FactoryStore {
     const items = input.items.map((line) => {
       const product = this.data.finishedProducts.find((item) => item.id === line.productId);
       const qty = Number(line.qty);
-      const rate = Number(line.ratePerSqFt);
+      const rate = line.ratePerSqFt == null || String(line.ratePerSqFt).trim() === '' ? NaN : Number(line.ratePerSqFt);
       const discount = Number(line.discountPct || 0);
       if (
         !product ||
@@ -1346,6 +1495,7 @@ export class FactoryStore {
       return {
         productId: product.id,
         unitCostAtSale: Number(product.prodCostPerSqFt || 0),
+        productType: /DOOR/i.test(String(product.grade || '')) ? 'Door' : 'Plywood',
         name: [
           product.name,
           product.thickness,
@@ -1371,6 +1521,9 @@ export class FactoryStore {
         ...calcItemTotals({ sheets: qty, sqftPerSheet: product.sqftPerSheet, ratePerSqFt: rate, discountPct: discount }),
       };
     });
+    const freeGoodsReason = String(input.freeGoodsReason || '').trim();
+    if (items.some((line) => line.taxable === 0) && !freeGoodsReason)
+      throw Error('Enter the reason for any free or fully discounted product.');
     const loadingCharges = Number(input.loadingCharges || 0);
     const freightCharges = Number(input.freightCharges || 0);
     const gstRate = type === 'NON_GST' ? 0 : Number(input.gstRate ?? this.data.settings.defaultGstRate);
@@ -1398,6 +1551,9 @@ export class FactoryStore {
       paymentMode: input.paymentMode,
       sourceQuoteId: input.sourceQuoteId,
       sourceOrderId: input.sourceOrderId,
+      issuer: snapshotInvoiceIssuer(this.data.settings),
+      issuerProfileWarnings: missingInvoiceIssuerFields(this.data.settings, type !== 'NON_GST'),
+      ...(freeGoodsReason ? { freeGoodsReason } : {}),
       billType: type,
       partyId: party.id,
       partyName: party.name,
@@ -1415,6 +1571,15 @@ export class FactoryStore {
 
   createQuotation(quoteInput) {
     const normalized = this._normalizeSalesDocument(quoteInput, 'QUOTE');
+    const sourceInquiryId = quoteInput.sourceInquiryId;
+    const inquiry = (this.data.inquiries || []).find((row) => row.id === sourceInquiryId);
+    if (sourceInquiryId) {
+      if (!inquiry || inquiry.quotationId || this.data.quotations.some((q) => q.sourceInquiryId === sourceInquiryId))
+        throw Error('This enquiry already has a quotation or is no longer available.');
+      const party = this.data.parties.find((p) => p.id === normalized.partyId);
+      if (mobileDigits(party?.phone) !== mobileDigits(inquiry.phone))
+        throw Error('The enquiry belongs to a different customer. Choose its registered customer.');
+    }
     const settings = { ...this.data.settings };
     let seq = checkNumber(settings.nextQuoteNum || 301, 'quote sequence', 1);
     if (!Number.isSafeInteger(seq)) throw Error('Use a whole quotation sequence.');
@@ -1427,6 +1592,7 @@ export class FactoryStore {
       id: this._id(),
       billType: 'QUOTE',
       billNumber,
+      ...(sourceInquiryId ? { sourceInquiryId } : {}),
       paidAmount: 0,
       status: 'OPEN',
     };
@@ -1435,6 +1601,10 @@ export class FactoryStore {
       ...this.data,
       settings,
       quotations: [newQuote, ...(this.data.quotations || [])],
+      inquiries: inquiry
+        ? (this.data.inquiries || []).map((entry) => entry.id === inquiry.id
+          ? { ...entry, status: 'QUOTED', quotationId: newQuote.id, quotationNumber: newQuote.billNumber } : entry)
+        : this.data.inquiries,
     });
     return newQuote;
   }
@@ -1498,6 +1668,8 @@ export class FactoryStore {
       quoteId: quote.id,
       quoteNumber: quote.billNumber,
       orderNumber: number,
+      issuer: snapshotInvoiceIssuer(this.data.settings),
+      issuerProfileWarnings: missingInvoiceIssuerFields(this.data.settings, true),
       date: todayISO(),
       deliveryDate,
       note: String(note || '').trim(),
@@ -1579,6 +1751,7 @@ export class FactoryStore {
       }
     }
 
+    assertStockAvailableOnDate(this.data, normalized.date, qtyByProd);
     const isGst = billInput.billType === 'GST';
     const settings = { ...this.data.settings };
     let seq = Number(isGst ? settings.nextGstNum : settings.nextNonGstNum);
@@ -1763,7 +1936,7 @@ export class FactoryStore {
       }
     }
 
-    const returnItems = returnLines(bill, this.data.creditNotes, returnQtyByProduct);
+    const returnItems = valuedReturnLines(this.data, returnLines(bill, this.data.creditNotes, returnQtyByProduct));
     const priorNotes = this.data.creditNotes.filter((n) => n.origBillNumber === bill.billNumber);
     const addCharges = includeCharges ? round2(Number(bill.freightCharges || 0) + Number(bill.loadingCharges || 0)) : 0;
     if (includeCharges && (priorNotes.some((n) => n.returnedCharges > 0) || !addCharges))
@@ -1775,23 +1948,30 @@ export class FactoryStore {
     const isGst = bill.billType === 'GST';
     const oldNotes = this.data.creditNotes.filter((n) => n.origBillNumber === bill.billNumber);
     const totalBase = round2(sum(oldNotes, (n) => n.subTaxable) + subTaxable);
-    const totalTaxAmt = isGst
-      ? round2(round2((totalBase * Number(bill.gstRate ?? 18)) / 100) - sum(oldNotes, (n) => n.totalTaxAmt))
-      : 0;
-    const cgst = isGst && bill.taxMode !== 'INTER' ? round2(totalTaxAmt / 2) : 0;
-    const sgst = isGst && bill.taxMode !== 'INTER' ? round2(totalTaxAmt - cgst) : 0;
-    const igst = isGst && bill.taxMode === 'INTER' ? totalTaxAmt : 0;
-    const cumulative = Math.round(round2(totalBase + round2((totalBase * (isGst ? Number(bill.gstRate ?? 18) : 0)) / 100)));
+    // Round each component cumulatively using the original invoice's split, so five part returns
+    // settle exactly the original CGST, SGST and IGST rather than rounding each half again.
+    const cumulativeTax = isGst ? round2((totalBase * Number(bill.gstRate ?? 18)) / 100) : 0;
+    const fullBase = round2(Number(bill.subTaxable || 0) + Number(bill.freightCharges || 0) + Number(bill.loadingCharges || 0));
+    const fullyCreditedBase = totalBase === fullBase;
+    const targetCgst = isGst && bill.taxMode !== 'INTER'
+      ? (fullyCreditedBase && bill.cgst != null ? round2(bill.cgst) : round2(cumulativeTax / 2)) : 0;
+    const targetSgst = isGst && bill.taxMode !== 'INTER'
+      ? (fullyCreditedBase && bill.sgst != null ? round2(bill.sgst) : round2(cumulativeTax - targetCgst)) : 0;
+    const targetIgst = isGst && bill.taxMode === 'INTER'
+      ? (fullyCreditedBase && bill.igst != null ? round2(bill.igst) : cumulativeTax) : 0;
+    const cgst = round2(targetCgst - sum(oldNotes, (n) => n.cgst));
+    const sgst = round2(targetSgst - sum(oldNotes, (n) => n.sgst));
+    const igst = round2(targetIgst - sum(oldNotes, (n) => n.igst));
+    const totalTaxAmt = round2(cgst + sgst + igst);
+    if ([cgst, sgst, igst].some((tax) => tax < 0))
+      throw Error('Previous tax return rounding needs reconciliation before issuing this credit note.');
+    const cumulative = fullyCreditedBase ? Number(bill.grandTotal) : Math.round(round2(totalBase + targetCgst + targetSgst + targetIgst));
     const creditTotal = round2(Math.min(bill.grandTotal, cumulative) - sum(oldNotes, (n) => n.grandTotal));
     if (creditTotal < 0) throw Error('Existing credit exceeds invoice. Reconcile first.');
 
-    // Restore returned sheets to Godown
-    const restoreMap = {};
-    returnItems.forEach((it) => {
-      restoreMap[it.productId] = (restoreMap[it.productId] || 0) + it.qty;
-    });
+    // Restore the returned stock at its recorded invoice cost, not today's average.
     const finishedProducts = this.data.finishedProducts.map((fp) =>
-      restoreMap[fp.id] ? { ...fp, sheetStock: Number(fp.sheetStock || 0) + restoreMap[fp.id] } : fp
+      restoreFinishedValue(fp, returnItems.filter((line) => line.productId === fp.id))
     );
 
     const priorCredit = (this.data.creditNotes || [])
@@ -1820,6 +2000,7 @@ export class FactoryStore {
       billType: 'CREDIT_NOTE',
       origBillNumber: bill.billNumber,
       origBillType: bill.billType,
+      issuer: bill.issuer || null,
       returnedCharges: addCharges,
       date: todayISO(),
       partyId: bill.partyId,
@@ -1900,8 +2081,9 @@ export class FactoryStore {
       }
     }
 
+    const restoredLines = valuedReturnLines(this.data, returnLines(target, this.data.creditNotes, restoreByProd));
     const finishedProducts = this.data.finishedProducts.map((fp) =>
-      restoreByProd[fp.id] ? { ...fp, sheetStock: Number(fp.sheetStock || 0) + restoreByProd[fp.id] } : fp
+      restoreFinishedValue(fp, restoredLines.filter((line) => line.productId === fp.id))
     );
 
     const credited = (this.data.creditNotes || [])
@@ -1929,10 +2111,10 @@ export class FactoryStore {
       rows = this.data.assignments || [];
     const job = this.data.contractJobs.find((j) => j.id === jobId);
     if (!worker || !task?.trim() || (jobId && !job)) throw Error('Choose a worker and a task.');
+    if (job) validateMovementDate(date, job.date);
     if (['A', 'L'].includes(this.data.attendance?.[empId + '__' + date]?.status))
       throw Error('Absent or leave day. Correct attendance before assigning work.');
-    if (round2(sum(rows, (r) => (r.empId === empId && r.date === date ? r.hours : 0)) + qty) > 24)
-      throw Error('A worker cannot exceed 24 hours per day.');
+    validateWorkerHours(this.data, empId, date, this.data.attendance?.[empId + '__' + date]?.otHours, qty);
     const entry = {
       id: this._id(),
       empId,
@@ -2011,6 +2193,7 @@ export class FactoryStore {
       !purpose?.trim()
     )
       throw Error('Check recipient, destination, vehicle and available pieces.');
+    assertStockAvailableOnDate(this.data, date, { [productId]: count });
     const list = this.data.challans || [];
     const row = {
       id: this._id(),
@@ -2178,6 +2361,7 @@ export class FactoryStore {
     validateMovementDate(date, '2000-01-01');
     const hours = Number(otHours || 0);
     if (!Number.isFinite(hours) || hours < 0 || hours > 24) throw new Error('Enter overtime between 0 and 24 hours.');
+    validateWorkerHours(this.data, empId, date, hours);
     const key = `${empId}__${date}`;
     if (paidShift(this.data, empId, date))
       throw Error('This day belongs to a paid period. Preserve the original slip and record a correction separately.');
@@ -2293,6 +2477,7 @@ export class FactoryStore {
       hours > 24
     )
       throw Error('Select a paid shift and enter the correction details.');
+    validateWorkerHours(this.data, slip.empId, date, hours);
     const key = slip.empId + '__' + date;
     const before = this.data.attendance[key];
     if (!before || (before.status === status && Number(before.otHours || 0) === hours))
@@ -2316,6 +2501,7 @@ export class FactoryStore {
           (hours - Number(before.otHours || 0)) * slip.otRate
       ),
     };
+    correction.settlementStatus = correction.estimatedDifference === 0 ? 'NO_DIFFERENCE' : 'PENDING';
     const updated = { ...slip, corrections: [...(slip.corrections || []), correction] };
     this._save({
       ...this.data,
@@ -2323,6 +2509,29 @@ export class FactoryStore {
       salaryPayouts: this.data.salaryPayouts.map((p) => (p === slip ? updated : p)),
     });
   }
+  settlePayrollCorrection({ payoutId, correctionId, mode = '', reference, kind }) {
+    const slip = this.data.salaryPayouts.find((p) => p.id === payoutId);
+    const correction = slip?.corrections?.find((row) => row.id === correctionId);
+    const difference = Number(correction?.estimatedDifference || 0);
+    if (!correction || !difference || correction.settlement || !String(reference || '').trim())
+      throw Error('Choose an unsettled correction and enter the actual settlement reference.');
+    if (kind !== 'ADJUSTED' && !(difference > 0 ? kind === 'PAID' : kind === 'RECOVERED'))
+      throw Error('Select the appropriate settlement direction for this correction.');
+    if (kind !== 'ADJUSTED' && !['Cash', 'Bank', 'UPI', 'Cheque'].includes(mode))
+      throw Error('Choose the actual recorded settlement payment mode.');
+    const settlement = {
+      kind, amount: Math.abs(difference), mode: kind === 'ADJUSTED' ? '' : mode,
+      date: todayISO(), reference: String(reference).trim()
+    };
+    const updated = { ...correction, settlementStatus: kind, settlement };
+    this._save({
+      ...this.data,
+      salaryPayouts: this.data.salaryPayouts.map((p) => p === slip
+        ? { ...p, corrections: slip.corrections.map((row) => row === correction ? updated : row) } : p)
+    });
+    return updated;
+  }
+
   saveCEOAction(input) {
     const row = normalizeCEOAction(input, todayISO(), this._id());
     const previous = this.data.ceoActions || [];
@@ -2460,6 +2669,7 @@ export const operations = [
   'recordAdvance',
   'settlePayroll',
   'correctPaidShift',
+  'settlePayrollCorrection',
   'saveCEOAction',
   'saveCEOOperations',
   'addExpense',

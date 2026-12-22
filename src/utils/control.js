@@ -1,6 +1,6 @@
 import { dispatchLines } from './dispatch.js';
 import { round2, todayISO, fmtINR } from './plywoodMath.js';
-import { sum, dueFor } from './finance.js';
+import { sum, dueFor, documentSales, supplierBalances, payrollCorrectionPayments } from './finance.js';
 
 export function custody(d) {
   return d.contractJobs.flatMap((j) =>
@@ -65,6 +65,10 @@ export function bookRows(d) {
             (r.empName || r.supplierName || d.contractors.find((c) => c.id === r.contractorId)?.name || r.partyName || r.id),
           (key === 'supplierPayments' && r.kind === 'REFUND' ? 1 : -1) * Number(r.netPaid ?? r.amount)
         );
+  for (const r of payrollCorrectionPayments(d.salaryPayouts)) {
+    post(r.date, r.mode, 'Payroll correction · ' + (r.empName || 'Worker') + ' · ' + r.shiftDate +
+      (r.reference ? ' · ' + r.reference : ''), (r.kind === 'RECOVERED' ? 1 : -1) * r.amount);
+  }
   return ledger.sort((a, b) => String(b.date).localeCompare(String(a.date)));
 }
 export function forecast(d, today = todayISO()) {
@@ -84,14 +88,18 @@ export function briefing(d, today = todayISO()) {
     held = custody(d),
     age = (x) => Math.floor((Date.parse(today) - Date.parse(x)) / 86400000);
   const bills = d.bills.filter((b) => b.status !== 'VOID');
-  const sales = sum(bills, (b) => (b.date === today ? b.grandTotal : 0));
+  const sales = documentSales(bills, d.creditNotes, { fromDate: today, toDate: today });
+  const supplierPosition = supplierBalances(d.suppliers);
   const purchases = sum(d.purchaseBills, (p) => (p.date === today ? p.totalAmt : 0));
   const approved = d.contractJobs.filter((j) => ['APPROVED', 'SETTLED'].includes(j.status));
   const metrics = [
-    ['Billed today', fmtINR(sales)],
+    ['Gross bills today', fmtINR(sales.gross)],
+    ['Credits today', fmtINR(sales.credits)],
+    ['Net bills today', fmtINR(sales.net)],
     ['Purchased today', fmtINR(purchases)],
     ['With contractors', fmtINR(sum(held, (x) => x.value))],
-    ['Supplier balance', fmtINR(sum(d.suppliers, (s) => s.payableBalance))],
+    ['Supplier payables', fmtINR(supplierPosition.payable)],
+    ['Due back from suppliers', fmtINR(supplierPosition.receivable)],
   ];
   if (!d.rawMaterials.length)
     alerts.push(['Set up raw stock', 'Add Fanthi, Core, Face or any purchase item under Raw Stock.', 'production']);

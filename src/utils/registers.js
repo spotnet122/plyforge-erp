@@ -1,5 +1,5 @@
 import { round2 } from './plywoodMath.js';
-export function stockRegister(data, from, to) {
+function stockMovements(data) {
   const events = new Map();
   function add(id, date, kind, qty) {
     if (!id || !Number(qty)) return;
@@ -37,6 +37,43 @@ export function stockRegister(data, from, to) {
       }
     if (b.status === 'VOID') for (const [id, qty] of left) add(id, b.voidedOn || b.date, 'returned', qty);
   }
+  return events;
+}
+
+const netMovement = (x) => x.kind === 'dispatched' ? -x.qty : x.qty;
+
+// Evaluate the proposed outgoing quantity against each day's closing balance,
+// not just the present quantity. A later receipt cannot fund an earlier sale.
+export function assertStockAvailableOnDate(data, date, quantities) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || !Number.isFinite(Date.parse(date)) || new Date(Date.parse(date)).toISOString().slice(0, 10) !== date) {
+    throw Error('Choose a valid stock movement date.');
+  }
+  const events = stockMovements(data);
+  for (const product of data.finishedProducts || []) {
+    const required = Number(quantities[product.id] || 0);
+    if (!required) continue;
+    const movements = events.get(product.id) || [];
+    const dayChanges = new Map();
+    // Legacy stock has no dated opening entry; infer only the undated opening balance.
+    let balance = product.openingStock == null ? Number(product.sheetStock || 0) - movements.reduce((sum, x) => sum + netMovement(x), 0) : 0;
+    const add = (day, delta) => {
+      if (!day) { balance += delta; return; }
+      dayChanges.set(day, (dayChanges.get(day) || 0) + delta);
+    };
+    if (product.openingStock != null) add(product.createdOn, Number(product.openingStock));
+    for (const movement of movements) add(movement.date, netMovement(movement));
+    add(date, 0);
+    for (const day of [...dayChanges.keys()].sort()) {
+      balance += dayChanges.get(day);
+      if (day >= date && balance + 1e-9 < required) {
+        throw Error(product.name + ' has only ' + Math.max(0, round2(balance)) + ' available on ' + day + '. Choose the correct date or record the earlier stock receipt first.');
+      }
+    }
+  }
+}
+
+export function stockRegister(data, from, to) {
+  const events = stockMovements(data);
   return data.finishedProducts.map((p) => {
     const list = events.get(p.id) || [];
     const net = (x) => (x.kind === 'dispatched' ? -x.qty : x.qty);

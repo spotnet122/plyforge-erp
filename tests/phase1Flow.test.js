@@ -15,8 +15,16 @@ test('public inquiries validate 10-digit mobile and convert to quoted status', (
   });
   assert.match(inq.number, /^INQ-/);
   assert.equal(inq.status, 'NEW');
-  store.updateInquiryStatus(inq.id, 'QUOTED');
+  assert.throws(() => store.updateInquiryStatus(inq.id, 'QUOTED'), /linked quotation/);
+  const customer = store.addParty({ name: inq.name, phone: inq.phone, city: inq.city });
+  const product = store.getState().finishedProducts[0];
+  const quote = store.createQuotation({
+    sourceInquiryId: inq.id, partyId: customer.id,
+    items: [{ productId: product.id, qty: inq.qty, ratePerSqFt: 85 }],
+  });
   assert.equal(store.getState().inquiries[0].status, 'QUOTED');
+  assert.equal(store.getState().inquiries[0].quotationId, quote.id);
+  assert.equal(quote.sourceInquiryId, inq.id);
 });
 
 test('purchase order partial delivery and rejected purchase goods keep stock and payable accurate', () => {

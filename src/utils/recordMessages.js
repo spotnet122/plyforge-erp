@@ -47,6 +47,7 @@ const entries = {
   setAttendance: 'Attendance',
   recordAdvance: 'Staff advance',
   settlePayroll: 'Salary payment',
+  settlePayrollCorrection: 'Salary correction settlement',
   correctPaidShift: 'Attendance correction after payment',
   saveCEOAction: 'Follow-up',
   saveCEOOperations: 'Factory operations',

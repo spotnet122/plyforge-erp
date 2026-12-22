@@ -658,7 +658,7 @@ export function Briefing({ data, theme, go, compact = false }) {
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {metrics.map(([label, value], i) => (
-          <article key={label} className={['bg-emerald-700', 'bg-indigo-700', 'bg-sky-800', 'bg-amber-800'][i] + ' text-white rounded-xl py-2 px-3'}>
+          <article key={label} className={['bg-emerald-700', 'bg-indigo-700', 'bg-sky-800', 'bg-amber-800'][i % 4] + ' text-white rounded-xl py-2 px-3'}>
             <p>{label}</p>
             <strong className="text-base break-words">{value}</strong>
           </article>

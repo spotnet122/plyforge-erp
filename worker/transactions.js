@@ -11,6 +11,10 @@ export function executeCommand(data, cmd, user) {
   const store = new FactoryStore(null, { emptyOnInit: true });
   store.applyRemoteState(data);
   store.command = cmd;
+  if (cmd.name === 'approveContractJob' && store.contractJobReview(cmd.args[0]).length && user.role !== 'OWNER')
+    throw Error('Only the owner can review and approve production with a warning.');
+  if (cmd.name === 'settlePayrollCorrection' && user.role !== 'OWNER')
+    throw Error('Only the owner can record a payroll correction settlement.');
   if (cmd.name === 'voidBill') store.voidBill(cmd.args[0], cmd.args[1], user.name);
   else store[cmd.name](...cmd.args);
   const next = store.data;
@@ -72,10 +76,14 @@ export async function saveCommand(db, current, state, user, cmd) {
       )
   );
 
-  if (cmd.name === 'updateInquiryStatus') {
-    const row = state.inquiries.find((x) => x.id === ref);
-    if (row) {
-      stmts.push(db.prepare(`UPDATE inquiries SET status = ? WHERE id = ? AND ${guard}`).bind(row.status, row.id, next, marker));
+  // Public enquiries also live in the public-intake table. Keep that status in
+  // sync when a quote is successfully saved, in the same guarded transaction.
+  if (['updateInquiryStatus', 'createQuotation'].includes(cmd.name)) {
+    const previousInquiries = new Map((current.data.inquiries || []).map((row) => [row.id, row.status]));
+    for (const row of state.inquiries || []) {
+      if (previousInquiries.has(row.id) && previousInquiries.get(row.id) !== row.status) {
+        stmts.push(db.prepare(`UPDATE inquiries SET status = ? WHERE id = ? AND ${guard}`).bind(row.status, row.id, next, marker));
+      }
     }
   }
 

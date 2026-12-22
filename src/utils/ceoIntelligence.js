@@ -351,11 +351,31 @@ export function analyzeManpowerAndDemand(data = {}, asOf = todayISO()) {
   const allDays = [...dayStats.values()].sort((a, b) => a.date.localeCompare(b.date));
   const productiveDays = allDays.filter((d) => d.workerDays > 0 && d.acceptedSheets > 0);
   const totalProdWorkerDays = productiveDays.reduce((s, d) => s + d.workerDays, 0);
-  const totalProdSheets = productiveDays.reduce((s, d) => s + d.acceptedSheets, 0);
+  // Output belongs to the recorded production/approval date even when attendance
+  // was marked on a different date. Keep full totals separate from matched
+  // samples used to calculate productivity/wages.
+  const totalProdSheets = allDays.reduce((s, d) => s + d.acceptedSheets, 0);
+  const matchedProdSheets = productiveDays.reduce((s, d) => s + d.acceptedSheets, 0);
   const totalProdWages = productiveDays.reduce((s, d) => s + d.wageCost, 0);
+  const unmatchedOutputDays = allDays.filter((d) => d.hasOutput && !d.hasAttendance);
+  const unmatchedAttendanceDays = allDays.filter((d) => d.hasAttendance && !d.hasOutput);
+  const unmatchedOutputQty = unmatchedOutputDays.reduce((s, d) => s + d.acceptedSheets, 0);
+  const approvedJobs = jobs.filter((job) => {
+    const age = daysBetween(job.approvedOn || job.receivedOn || job.date, asOf);
+    return ['APPROVED', 'SETTLED'].includes(job.status) && age !== null && age >= 0 && age < 30;
+  });
+  // Work assigned to an approved job may have occurred before approval. Do not
+  // fabricate a daily headcount; report the recorded job hours separately so
+  // staff can reconcile work allocation with the approval-date production.
+  const approvedJobHours = approvedJobs.map((job) => ({
+    jobId: job.id,
+    hours: (data.assignments || []).filter((a) => a.jobId === job.id && a.date >= job.date && a.date <= (job.approvedOn || job.receivedOn || job.date))
+      .reduce((sum, a) => sum + Math.max(0, n(a.hours)), 0),
+  }));
+  const incompleteProductivity = unmatchedOutputDays.length > 0 || unmatchedAttendanceDays.length > 0 || productiveDays.length === 0;
 
-  const avgSheetsPerWorkerDay = totalProdWorkerDays > 0 ? round2(totalProdSheets / totalProdWorkerDays) : null;
-  const avgWagePerSheet = totalProdSheets > 0 ? round2(totalProdWages / totalProdSheets) : null;
+  const avgSheetsPerWorkerDay = totalProdWorkerDays > 0 ? round2(matchedProdSheets / totalProdWorkerDays) : null;
+  const avgWagePerSheet = matchedProdSheets > 0 ? round2(totalProdWages / matchedProdSheets) : null;
   const avgActiveWorkerDays = productiveDays.length
     ? round2(totalProdWorkerDays / productiveDays.length)
     : allDays.filter((d) => d.workerDays > 0).length
@@ -374,10 +394,10 @@ export function analyzeManpowerAndDemand(data = {}, asOf = todayISO()) {
   const latestDay =
     todayEntry && (todayEntry.hasAttendance || todayEntry.hasOutput)
       ? todayEntry
-      : [...allDays].reverse().find((d) => d.hasAttendance) || allDays.at(-1) || null;
+      : allDays.at(-1) || null;
 
   let lowOutputFlag = null;
-  if (latestDay && latestDay.workerDays > 0 && benchmarkSheetsPerWorkerDay && productiveDays.length >= 2) {
+  if (latestDay?.hasOutput && latestDay.workerDays > 0 && benchmarkSheetsPerWorkerDay && productiveDays.length >= 2) {
     const actualRatio = latestDay.acceptedSheets / latestDay.workerDays;
     const expectedSheets = Math.round(latestDay.workerDays * benchmarkSheetsPerWorkerDay);
     if (actualRatio < benchmarkSheetsPerWorkerDay * 0.85) {
@@ -395,7 +415,7 @@ export function analyzeManpowerAndDemand(data = {}, asOf = todayISO()) {
         estimatedWageLoss,
       };
     }
-  } else if (latestDay && latestDay.workerDays > 0 && latestDay.acceptedSheets === 0 && latestDay.wageCost > 0) {
+  } else if (latestDay?.hasOutput && latestDay.workerDays > 0 && latestDay.acceptedSheets === 0 && latestDay.wageCost > 0) {
     lowOutputFlag = {
       date: latestDay.date,
       workerDays: round2(latestDay.workerDays),
@@ -480,13 +500,24 @@ export function analyzeManpowerAndDemand(data = {}, asOf = todayISO()) {
     benchmarkSheetsPerWorkerDay,
     avgWagePerSheet,
     totalProdSheets30d: totalProdSheets,
+    matchedProdSheets30d: matchedProdSheets,
+    productivityCoverage: {
+      incomplete: incompleteProductivity,
+      matchedDays: productiveDays.length,
+      unmatchedOutputDays: unmatchedOutputDays.length,
+      unmatchedAttendanceDays: unmatchedAttendanceDays.length,
+      unmatchedOutputQty,
+      approvedJobs: approvedJobHours.length,
+      jobsWithRecordedHours: approvedJobHours.filter((job) => job.hours > 0).length,
+      recordedJobHours: round2(approvedJobHours.reduce((sum, job) => sum + job.hours, 0)),
+    },
     totalProdWages30d: round2(totalProdWages),
     latestDay: latestDay
       ? {
           ...latestDay,
           wageCost: round2(latestDay.wageCost),
-          sheetsPerWorkerDay: latestDay.workerDays > 0 ? round2(latestDay.acceptedSheets / latestDay.workerDays) : null,
-          wagePerSheet: latestDay.acceptedSheets > 0 ? round2(latestDay.wageCost / latestDay.acceptedSheets) : null,
+          sheetsPerWorkerDay: latestDay.hasOutput && latestDay.workerDays > 0 ? round2(latestDay.acceptedSheets / latestDay.workerDays) : null,
+          wagePerSheet: latestDay.hasAttendance && latestDay.acceptedSheets > 0 ? round2(latestDay.wageCost / latestDay.acceptedSheets) : null,
         }
       : null,
     lowOutputFlag,
@@ -507,7 +538,7 @@ export function analyzeManpowerAndDemand(data = {}, asOf = todayISO()) {
       workerDays: round2(d.workerDays),
       acceptedSheets: d.acceptedSheets,
       wageCost: round2(d.wageCost),
-      sheetsPerWorkerDay: d.workerDays > 0 ? round2(d.acceptedSheets / d.workerDays) : null,
+      sheetsPerWorkerDay: d.hasOutput && d.workerDays > 0 ? round2(d.acceptedSheets / d.workerDays) : null,
     })),
   };
 }
@@ -839,9 +870,10 @@ export function formatDailyCEOBrief(data = {}, asOf = todayISO()) {
   const mp = playbook.manpower;
   const lines = [
     `*${factoryName} — Daily CEO Brief (${asOf})*`,
-    `Sales (Ex-Tax): ${fmtINR(todayInsights.metrics.salesExTax)} | Est. Margin: ${fmtINR(todayInsights.metrics.estimatedGrossMargin)}`,
+    `Gross bills (before tax): ${fmtINR(todayInsights.metrics.documentSales.grossBeforeTax)} | Credits: ${fmtINR(todayInsights.metrics.documentSales.creditsBeforeTax)} | Net: ${fmtINR(todayInsights.metrics.documentSales.netBeforeTax)}`,
+    `Est. margin (today’s invoices, including linked returns): ${fmtINR(todayInsights.metrics.estimatedGrossMargin)}`,
     `Cash In: ${fmtINR(todayInsights.metrics.cashIn)} | Cash Out: ${fmtINR(todayInsights.metrics.cashOut)}`,
-    `Receivables: ${fmtINR(todayInsights.metrics.receivables)} | Payables: ${fmtINR(todayInsights.metrics.supplierDues + todayInsights.metrics.contractorDues)}`,
+    `Customer dues: ${fmtINR(todayInsights.metrics.receivables)} | Pay suppliers: ${fmtINR(todayInsights.metrics.supplierDues)} | Pay contractors: ${fmtINR(todayInsights.metrics.contractorDues)} | Due back from suppliers: ${fmtINR(todayInsights.metrics.supplierRefundsDue)}`,
     `Yield: ${todayInsights.metrics.yieldPct}% | Reject: ${todayInsights.metrics.rejectionPct}%`,
   ];
 
@@ -850,6 +882,9 @@ export function formatDailyCEOBrief(data = {}, asOf = todayISO()) {
       `Manpower (${mp.latestDay.date}): ${mp.latestDay.workerDays} worker-days, ${mp.latestDay.acceptedSheets} sheets` +
         (mp.latestDay.sheetsPerWorkerDay !== null ? ` (${mp.latestDay.sheetsPerWorkerDay}/worker-day)` : '')
     );
+  }
+  if (mp.productivityCoverage.incomplete) {
+    lines.push(`Productivity coverage: ${mp.totalProdSheets30d} units in 30d; ${mp.matchedProdSheets30d} units matched to attendance by date. Match job hours before judging unmatched work.`);
   }
   if (mp.demandGap.status === 'SHORT_STAFF') {
     lines.push(

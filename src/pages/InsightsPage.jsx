@@ -59,7 +59,7 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
   const comparison = [...productionCost]
     .filter(([id]) => contractorCost.has(id))
     .map(([id, own]) => ({
-      name: data.finishedProducts.find((item) => item.id === id)?.name || id,
+      name: data.finishedProducts.find((item) => item.id === id)?.name || 'Unlisted product',
       own: own.qty ? own.cost / own.qty : 0,
       contractor: contractorCost.get(id).cost / contractorCost.get(id).qty,
       ownQty: own.qty,
@@ -120,13 +120,15 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
         </div>
       </header>
 
-      <div className="grid gap-3 grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4 2xl:grid-cols-6">
         {[
-          ['Sales before tax', fmtINR(metrics.invoiced.total)],
-          ['Est. Gross Margin', fmtINR(metrics.estimatedGrossMargin)],
+          ['Net sales before tax', fmtINR(metrics.documentSales.netBeforeTax)],
+          ['Est. Invoice Margin', fmtINR(metrics.estimatedGrossMargin)],
           ['Net Cashflow', fmtINR(metrics.netCashflow)],
           ['Yield / Rejection', `${metrics.yieldPct}% / ${metrics.rejectionPct}%`],
-          ['Dues (Cust / Sup+Ctr)', `${fmtINR(metrics.receivables)} / ${fmtINR(metrics.supplierDues + metrics.contractorDues)}`],
+          ['Customer dues', fmtINR(metrics.receivables)],
+          ['Pay suppliers / contractors', `${fmtINR(metrics.supplierDues)} / ${fmtINR(metrics.contractorDues)}`],
+          ['Due back from suppliers', fmtINR(metrics.supplierRefundsDue)],
           ['Cash In / Out', `${fmtINR(metrics.cashIn)} / ${fmtINR(metrics.cashOut)}`],
           ['Raw Stock Value', fmtINR(metrics.rawStockValue)],
           ['Finished Stock Value', fmtINR(metrics.finishedStockValue)],
@@ -134,16 +136,26 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
           ['Advisor Alerts', String(report.findings.length)],
         ].map(([label, value]) => (
           <div key={label} className={`rounded-2xl p-3.5 min-w-0 ${t.cardBg}`}>
-            <p className={`text-[10px] font-bold uppercase tracking-wider truncate ${t.textMuted}`}>{label}</p>
-            <p className={`mt-1 text-sm sm:text-base font-black font-mono truncate ${t.textMain}`}>{value}</p>
-            {label === 'Sales before tax' && (
+            <p className={`text-[10px] font-bold uppercase tracking-wider leading-tight ${t.textMuted}`}>{label}</p>
+            <p className={`mt-1 text-sm sm:text-base font-black font-mono break-words ${t.textMain}`}>{value}</p>
+            {label === 'Raw Stock Value' && (
               <p className={`mt-1 text-[11px] ${t.textMuted}`}>
-                Goods {fmtINR(metrics.invoiced.goods)} · Loading &amp; freight {fmtINR(metrics.invoiced.charges)}
+                Drying inventory loss (period): {fmtINR(metrics.dryingLossValue)}
+                {metrics.dryingLossUnknown > 0 && ` · ${metrics.dryingLossUnknown} older lot(s) with value unrecorded`}
+                <span className="block">Not an additional cash expense.</span>
+              </p>
+            )}
+            {label === 'Net sales before tax' && (
+              <p className={`mt-1 text-[11px] ${t.textMuted}`}>
+                Gross {fmtINR(metrics.documentSales.grossBeforeTax)} · Credits {fmtINR(metrics.documentSales.creditsBeforeTax)}
+                <span className="block">Goods {fmtINR(metrics.documentSales.goods)} · Loading &amp; freight {fmtINR(metrics.documentSales.charges)}</span>
               </p>
             )}
           </div>
         ))}
       </div>
+
+      <p className={`text-[11px] px-1 ${t.textMuted}`}>Net sales uses each invoice and credit note’s own date. Product/customer margin tables instead track invoices issued in the selected period with their linked returns; they may differ. Dues and stock balances are current values.</p>
 
       <section className={`rounded-2xl p-4 space-y-3 ${t.cardBg}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -204,7 +216,7 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
 
       <div className="grid gap-4 xl:grid-cols-2 min-w-0">
         <section className={`rounded-2xl p-4 min-w-0 ${t.cardBg}`}>
-          <h3 className={`mb-2 text-xs font-black uppercase tracking-wider ${t.textMain}`}>Product Sales &amp; Indicative Margins</h3>
+          <h3 className={`mb-2 text-xs font-black uppercase tracking-wider ${t.textMain}`}>Billed Product Sales &amp; Indicative Margins</h3>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[480px] text-left text-xs">
               <thead className={t.tableHead}>
@@ -246,7 +258,7 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
         </section>
 
         <section className={`rounded-2xl p-4 min-w-0 ${t.cardBg}`}>
-          <h3 className={`mb-2 text-xs font-black uppercase tracking-wider ${t.textMain}`}>Customer-Wise Profit &amp; Margin</h3>
+          <h3 className={`mb-2 text-xs font-black uppercase tracking-wider ${t.textMain}`}>Billed Customer Profit &amp; Margin</h3>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[480px] text-left text-xs">
               <thead className={t.tableHead}>

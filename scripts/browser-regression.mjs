@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 // Run after building. All HTTP is intercepted and only the local fixture receives writes.
-import { chromium } from 'playwright-core';
+import { createRequire } from 'node:module';
+import { existsSync } from 'node:fs';
+const { chromium } = createRequire(import.meta.url)('playwright-core');
 
 import { makeEnv, client } from '../tests/localD1.js';
 import worker from '../worker/index.js';
@@ -40,8 +42,15 @@ const long = {
   items: Array.from({ length: 70 }, (_, i) => ({ ...first.items[0], name: 'Piece ' + i })),
 };
 SEED_FACTORY_DATA.bills.unshift(copy, long);
+const inquiryCase = {
+  id: 'audit-inquiry-conversion', number: 'INQ-S-995', status: 'NEW', date: previous,
+  name: 'Fixture Office Order', phone: SEED_FACTORY_DATA.parties[1].phone, city: 'Test city',
+  product: 'Commercial Plywood (MR)', size: '8x4 · 18mm', qty: 4,
+};
+SEED_FACTORY_DATA.inquiries.unshift(inquiryCase);
 env.sql.prepare("UPDATE factory_state SET data_json=? WHERE id='main'").run(JSON.stringify(SEED_FACTORY_DATA));
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const executablePath = process.env.PLYFORGE_CHROMIUM || (existsSync('/usr/lib/chromium/chromium') ? '/usr/bin/chromium' : existsSync(chromium.executablePath()) ? chromium.executablePath() : undefined);
+const browser = await chromium.launch(executablePath ? { executablePath, headless: true, args: ['--no-sandbox'] } : { channel: 'chrome', headless: true });
 try {
   for (const phone of ['9000000002', '9000000001']) {
     const page = await browser.newPage({ viewport: { width: 1366, height: 850 } });
@@ -320,6 +329,64 @@ try {
       await refresh();
       await go('Sales & Billing');
 
+      // Audit: decline replacing the old draft and prove no stale item/fee/date survives conversion.
+      await main.getByLabel('Select product', { exact: true }).selectOption('fp8');
+      await main.getByLabel('Sheets', { exact: true }).fill('2');
+      await main.getByLabel('Loading ₹', { exact: true }).fill('500');
+      await main.getByLabel('Date', { exact: true }).fill(previous);
+      await main.getByText('Add Item', { exact: true }).click();
+      const openInquiry = async (accept) => {
+        await main.getByRole('button', { name: /^Inquiries / }).click();
+        let prompt = '';
+        page.once('dialog', async (dialog) => {
+          prompt = dialog.message();
+          if (accept) await dialog.accept(); else await dialog.dismiss();
+        });
+        await main.locator('div').filter({ hasText: 'Fixture Office Order' }).filter({
+          has: page.getByRole('button', { name: 'Convert to Quote', exact: true }),
+        }).last().getByRole('button', { name: 'Convert to Quote', exact: true }).click();
+        assert.match(prompt, /unsaved draft/);
+      };
+      await openInquiry(false);
+      await main.getByRole('button', { name: '+ Create', exact: true }).click();
+      assert.equal(await main.getByLabel('Loading ₹', { exact: true }).inputValue(), '500');
+      assert.equal(await main.getByLabel('Date', { exact: true }).inputValue(), previous);
+      assert.equal(await main.getByRole('button', { name: 'Remove', exact: true }).count(), 1);
+      assert.ok(await main.locator('tbody').filter({ hasText: 'Balaji Heavy Pine Flush Door' }).count() > 0);
+      await openInquiry(true);
+      assert.equal(await main.getByLabel('Loading ₹', { exact: true }).inputValue(), '0');
+      assert.equal(await main.getByLabel('Date', { exact: true }).inputValue(), now);
+      assert.equal(await main.getByLabel('Customer', { exact: true }).inputValue(), 'pt2');
+      assert.equal(await main.getByLabel('Select product', { exact: true }).inputValue(), 'fp5');
+      assert.equal(await main.getByLabel('Sheets', { exact: true }).inputValue(), '4');
+      assert.equal(await main.getByRole('button', { name: 'Remove', exact: true }).count(), 0);
+      let inquiryState = (await owner('factory/state')).state;
+      assert.equal(inquiryState.inquiries.find((i) => i.id === inquiryCase.id).status, 'NEW');
+      await main.getByText('Add Item', { exact: true }).click();
+      assert.equal(await main.getByLabel('Sheets', { exact: true }).inputValue(), '');
+      await main.getByLabel('I have checked the products, dimensions and quantities against this inquiry.').check();
+      await main.getByLabel('Date', { exact: true }).fill(previous);
+      await main.getByRole('button', { name: 'Save & Print Quotation', exact: true }).click();
+      await page.locator('.print-only-sheet').waitFor();
+      await page.locator('[inert]').waitFor({ state: 'detached' });
+      inquiryState = (await owner('factory/state')).state;
+      const savedQuote = inquiryState.quotations.find((q) => q.sourceInquiryId === inquiryCase.id);
+      const savedInquiry = inquiryState.inquiries.find((i) => i.id === inquiryCase.id);
+      assert.equal(savedInquiry.status, 'QUOTED');
+      assert.equal(savedInquiry.quotationId, savedQuote.id);
+      assert.equal(savedQuote.partyId, 'pt2');
+      assert.equal(savedQuote.loadingCharges, 0);
+      assert.equal(savedQuote.date, previous);
+      assert.deepEqual(savedQuote.items.map((item) => [item.productId, item.qty]), [['fp5', 4]]);
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      assert.equal(await main.getByLabel('Date', { exact: true }).inputValue(), now);
+      await main.getByRole('button', { name: /^Inquiries / }).click();
+      assert.ok(await main.getByText(savedQuote.billNumber, { exact: false }).count() > 0);
+      checks.inquiryQuote = savedQuote.billNumber;
+      console.log('Verified enquiry draft clearing, confirmation, linked quote, and next date reset:', checks.inquiryQuote);
+      await refresh();
+      await go('Sales & Billing');
+
       await main.getByLabel('Select product', { exact: true }).first().selectOption(SEED_FACTORY_DATA.finishedProducts[0].id);
       await page.locator('main input[type=number][min="1"]').first().fill('25');
       await main.getByLabel('Loading ₹', { exact: true }).fill('500');
@@ -330,7 +397,13 @@ try {
         .first()
         .selectOption({ label: 'Credit' });
       await main.getByText('Save & Print GST Bill', { exact: false }).first().scrollIntoViewIfNeeded();
+      let profileWarning = '';
+      page.once('dialog', async (dialog) => {
+        profileWarning = dialog.message();
+        await dialog.accept();
+      });
       await main.getByText('Save & Print GST Bill', { exact: false }).first().click();
+      assert.match(profileWarning, /Factory profile is incomplete/);
       await page.locator('.print-only-sheet').waitFor();
       await page.locator('[inert]').waitFor({ state: 'detached' });
       const state = (await owner('factory/state')).state;

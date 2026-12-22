@@ -2,6 +2,7 @@ import React from 'react';
 import { X, Printer, Wallet, Send } from 'lucide-react';
 import { fmtINR } from '../utils/plywoodMath';
 import { whatsappLink } from '../utils/sharing';
+import { correctionState } from '../utils/workforceAudit.js';
 
 export default function PrintPayslipModal({ payout, settings, employees = [], onClose }) {
   if (!payout) return null;
@@ -101,7 +102,8 @@ export default function PrintPayslipModal({ payout, settings, employees = [], on
           {payout.corrections?.map((c) => (
             <div key={c.id} className="text-xs">
               Correction on {c.recordedOn} for {c.date} · {c.before.status} ({c.before.otHours}h) → {c.after.status} ({c.after.otHours}h) · {c.reason} ·
-              estimated difference {fmtINR(c.estimatedDifference)} · original payment unchanged
+              estimated difference {fmtINR(c.estimatedDifference)} · {correctionState(c).label} · original payment unchanged
+              {c.settlement && ` · Settled ${c.settlement.date} · ${c.settlement.mode || 'noncash'} · Ref ${c.settlement.reference}`}
             </div>
           ))}
           <div className="grid grid-cols-2 gap-8 pt-6 text-[11px] text-zinc-600">

@@ -15,6 +15,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { fmtINR, todayISO } from '../utils/plywoodMath';
+import { documentSales, supplierBalances } from '../utils/finance.js';
 
 export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNavigate, onStartBill }) {
   const today = todayISO();
@@ -29,7 +30,8 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
     const gross=(list,key)=>list.reduce((a,b)=>a+Number(b[key]||0)-data.creditNotes.filter(c=>c.origBillNumber===b.billNumber).reduce((n,c)=>n+Number(c[key]||0),0),0)
     const gstSales = gross(gstBills,'grandTotal');
     const nonGstSales = gross(nonGstBills,'grandTotal');
-    const totalSales = gstSales + nonGstSales;
+    const billing = documentSales(data.bills, data.creditNotes);
+    const totalSales = billing.net;
     const totalGstCollected = gross(gstBills,'totalTaxAmt');
 
     const totalSheets = data.finishedProducts.reduce((a, p) => a + Number(p.sheetStock || 0), 0);
@@ -40,7 +42,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
     );
 
     const totalReceivable = data.parties.reduce((a, p) => a + Number(p.balance || 0), 0);
-    const totalSupplierPayable = (data.suppliers || []).reduce((a, s) => a + Number(s.payableBalance || 0), 0);
+    const supplierPosition = supplierBalances(data.suppliers);
     const todayOutput = productionOutput(data, today);
     const allOutput = productionOutput(data);
 
@@ -57,6 +59,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
 
     return {
       totalSales,
+      billing,
       gstSales,
       nonGstSales,
       gstCount: gstBills.length,
@@ -66,7 +69,8 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
       totalSqFt,
       stockValuation,
       totalReceivable,
-      totalSupplierPayable,
+      totalSupplierPayable: supplierPosition.payable,
+      totalSupplierRefundDue: supplierPosition.receivable,
       todayOutput,
       allOutput,
       activeEmpCount: activeEmps.length,
@@ -147,12 +151,13 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
             className={`${theme.cardBg} rounded-2xl p-3.5 border-t-4 border-t-indigo-600 cursor-pointer hover:shadow-md transition min-w-0`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Net billing</span>
+              <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Net billing · all time</span>
               <span className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
                 <Receipt className="w-4 h-4" />
               </span>
             </div>
             <div className={`text-lg sm:text-xl font-black font-mono mt-1.5 truncate ${theme.textMain}`}>{fmtINR(stats.totalSales)}</div>
+            <div className={`text-[10px] leading-relaxed mt-1 ${theme.textMuted}`}>Gross {fmtINR(stats.billing.gross)} · Credits {fmtINR(stats.billing.credits)}</div>
             <div className="flex items-center gap-1.5 mt-1.5 text-[10px] font-bold overflow-hidden">
               <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 whitespace-nowrap">GST {stats.gstCount}</span>
               <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 whitespace-nowrap">Non-GST {stats.nonGstCount}</span>
@@ -269,8 +274,9 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
                 <div className="text-xs sm:text-sm font-black font-mono text-rose-600 truncate mt-0.5">{fmtINR(stats.totalReceivable)}</div>
               </div>
               <div className={`${theme.subtleBg} rounded-xl p-2.5 min-w-0`}>
-                <span className={`text-[9px] font-bold uppercase block truncate ${theme.textMuted}`}>Supplier Due</span>
+                <span className={`text-[9px] font-bold uppercase block truncate ${theme.textMuted}`}>Pay suppliers</span>
                 <div className="text-xs sm:text-sm font-black font-mono text-orange-600 truncate mt-0.5">{fmtINR(stats.totalSupplierPayable)}</div>
+                <div className={`text-[10px] font-semibold mt-1 ${theme.textMuted}`}>Due back: <strong className="font-mono text-emerald-600">{fmtINR(stats.totalSupplierRefundDue)}</strong></div>
               </div>
               <div className={`${theme.subtleBg} rounded-xl p-2.5 min-w-0`}>
                 <span className={`text-[9px] font-bold uppercase block truncate ${theme.textMuted}`}>Expenses</span>
@@ -337,14 +343,15 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className={`px-1.5 py-0.5 rounded text-[9px] font-black shrink-0 ${b.billType === 'GST' ? 'bg-indigo-100 text-indigo-800' : 'bg-amber-100 text-amber-900'}`}>
-                      {b.billType === 'GST' ? 'GST' : 'CH'}
+                      {b.billType === 'GST' ? 'GST' : 'Non-GST'}
                     </span>
                     <span className={`font-mono font-bold shrink-0 ${theme.textMain}`}>{b.billNumber}</span>
+                    {b.status === 'VOID' && <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[9px] font-black shrink-0">VOIDED</span>}
                     <span className={`truncate font-semibold ${theme.textSoft}`}>{b.partyName}</span>
                   </div>
                 </div>
                 <div className="text-right shrink-0 whitespace-nowrap">
-                  <span className={`font-mono font-black ${theme.textMain}`}>{!showCommercial ? `${(b.items || []).reduce((s, it) => s + Number(it.qty || 0), 0)} Sh` : fmtINR(b.grandTotal)}</span>
+                  <span className={`font-mono font-black ${b.status === 'VOID' ? 'line-through text-stone-400' : theme.textMain}`}>{!showCommercial ? `${(b.items || []).reduce((s, it) => s + Number(it.qty || 0), 0)} Sh` : fmtINR(b.grandTotal)}</span>
                 </div>
               </div>
             ))}

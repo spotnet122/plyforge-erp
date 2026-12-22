@@ -216,6 +216,13 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
             <Users className="w-4 h-4 text-cyan-600" />
             <h3 className={`text-xs font-black uppercase tracking-wider ${main}`}>Manpower vs Demand &amp; Own vs Contractor</h3>
           </div>
+          {mp.productivityCoverage.incomplete && (
+            <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950">
+              Incomplete productivity data: {mp.matchedProdSheets30d} of {mp.totalProdSheets30d} accepted units match attendance dates over 30 days.
+              {mp.productivityCoverage.approvedJobs > 0 && ` Linked work: ${mp.productivityCoverage.recordedJobHours}h across ${mp.productivityCoverage.jobsWithRecordedHours} of ${mp.productivityCoverage.approvedJobs} approved jobs.`}
+              {' '}Match job work hours before assessing unmatched shifts. The production total includes all accepted output.
+            </div>
+          )}
           {mp.lowOutputFlag && (
             <div className="rounded-xl border border-rose-300 bg-rose-50 p-2.5 text-xs text-rose-950">
               <strong>Low Output Flag ({mp.lowOutputFlag.date}):</strong> {mp.lowOutputFlag.workerDays} worker-days produced{' '}

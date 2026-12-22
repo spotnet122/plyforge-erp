@@ -342,6 +342,15 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
     return () => window.clearTimeout(timer);
   }, [toast, saving]);
   const [previewBill, setPreviewBill] = useState(null);
+  // A print preview can remain open while later receipts/refunds arrive.
+  // Reload the saved invoice or credit note without disturbing commercial
+  // quotation/order print views with their intentionally transformed type.
+  const currentPreviewBill = !previewBill ? null
+    : previewBill.billType === 'CREDIT_NOTE'
+      ? data.creditNotes.find((note) => note.id === previewBill.id) || previewBill
+      : ['GST', 'NON_GST'].includes(previewBill.billType)
+        ? data.bills.find((bill) => bill.id === previewBill.id) || previewBill
+        : previewBill;
   const [previewPayslip, setPreviewPayslip] = useState(null);
   const [previewPassbookParty, setPreviewPassbookParty] = useState(null);
 
@@ -574,7 +583,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                   <DispatchPage data={data} theme={theme} showToast={showToast} />
                 </>
               )}
-              {activeNav === 'workforce' && <WorkforcePage data={data} theme={theme} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />}
+              {activeNav === 'workforce' && <WorkforcePage data={data} theme={theme} activeRole={activeRole} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />}
               {activeNav === 'accounts' && (
                 <>
                   <Books data={data} theme={theme} showToast={showToast} />
@@ -611,8 +620,9 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
       </div>
 
       <PrintBillModal
-        bill={previewBill ? { ...previewBill, adjustedDue: dueFor(data, previewBill) } : null}
+        bill={currentPreviewBill ? { ...currentPreviewBill, adjustedDue: dueFor(data, currentPreviewBill) } : null}
         settings={data.settings}
+        creditNotes={data.creditNotes}
         onClose={() => setPreviewBill(null)}
       />
       <PrintPayslipModal payout={previewPayslip} settings={data.settings} employees={data.employees} onClose={() => setPreviewPayslip(null)} />

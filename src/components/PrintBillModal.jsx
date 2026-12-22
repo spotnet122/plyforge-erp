@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { X, Printer, EyeOff, Eye, Truck, FileText, Receipt } from 'lucide-react';
 import { fmtINR } from '../utils/plywoodMath';
+import { resolveInvoiceIssuer, missingInvoiceIssuerFields, invoiceItemUnit, invoiceQuantityUnit, invoiceDescription, invoiceCreditSummary } from '../utils/invoicePrint.js';
 
-export default function PrintBillModal({ bill, settings, onClose }) {
+export default function PrintBillModal({ bill, settings, creditNotes = [], onClose }) {
   const [hideRatesForLoader, setHideRatesForLoader] = useState(false);
   const [printFormat, setPrintFormat] = useState('A4'); // 'A4' | 'THERMAL'
 
@@ -14,8 +15,18 @@ export default function PrintBillModal({ bill, settings, onClose }) {
   const isCreditNote = bill.billType === 'CREDIT_NOTE';
   const cancelled = bill.status === 'VOID';
   const taxDoc = isGst || (isCreditNote && bill.origBillType === 'GST');
+  const { issuer, isLegacyIssuer } = resolveInvoiceIssuer(bill, settings);
+  const missingFields = missingInvoiceIssuerFields(issuer, taxDoc);
+  const credit = invoiceCreditSummary(bill, creditNotes);
+  const items = bill.items || [];
+  const quantityUnit = invoiceQuantityUnit(items);
+  const totalQty = items.reduce((a, b) => a + Number(b.qty || 0), 0);
+  const printWarnings = [
+    isLegacyIssuer && 'Original issuer details were not stored with this document. The current profile is shown for reference only; verify against the original.',
+    missingFields.length > 0 && `Incomplete invoice profile: ${missingFields.join(', ')}. Verify these details before use.`,
+  ].filter(Boolean);
   const showPrices = !(hideRatesForLoader && !isGst && !isCreditNote);
-  const due = bill.adjustedDue ?? Math.max(0, Number(bill.grandTotal || 0) - Number(bill.paidAmount || 0));
+  const due = cancelled ? 0 : bill.adjustedDue ?? Math.max(0, Number(bill.grandTotal || 0) - Number(bill.paidAmount || 0) - credit.creditTotal);
 
   const docTitle = cancelled
     ? 'CANCELLED · record copy'
@@ -76,6 +87,7 @@ export default function PrintBillModal({ bill, settings, onClose }) {
             <button
               type="button"
               onClick={() => {
+                if (printWarnings.length && !window.confirm(printWarnings.join('\n') + '\n\nPrint this record copy anyway?')) return;
                 const prev = document.title;
                 document.title = bill.billNumber || 'Document';
                 window.print();
@@ -93,6 +105,11 @@ export default function PrintBillModal({ bill, settings, onClose }) {
           </div>
         </div>
 
+        {printWarnings.length > 0 && (
+          <div role="alert" className="mx-3 mt-3 p-2.5 rounded-lg border border-amber-500 bg-amber-50 text-amber-950 text-[11px] space-y-1">
+            {printWarnings.map((warning) => <p key={warning}>{warning}</p>)}
+          </div>
+        )}
         {cancelled && (
           <>
             <div className="cancel-watermark" aria-label="Cancelled">
@@ -106,8 +123,8 @@ export default function PrintBillModal({ bill, settings, onClose }) {
         {printFormat === 'THERMAL' ? (
           <div className="print-body p-4 font-mono text-[11px] space-y-2.5 text-zinc-950">
             <div className="text-center border-b border-dashed border-zinc-400 pb-2">
-              <div className="font-black text-xs uppercase">{settings.factoryName}</div>
-              <div className="text-[10px] text-zinc-600">Ph: {settings.phone}</div>
+              <div className="font-black text-xs uppercase">{issuer.factoryName}</div>
+              <div className="text-[10px] text-zinc-600">Ph: {issuer.phone}</div>
               <div className="mt-1 inline-block px-2 py-0.5 bg-zinc-900 text-white text-[9px] font-bold uppercase">{docTitle}</div>
             </div>
 
@@ -136,17 +153,17 @@ export default function PrintBillModal({ bill, settings, onClose }) {
 
             <div className="space-y-1 border-b border-dashed border-zinc-400 pb-2">
               <div className="flex justify-between font-bold text-[10px]">
-                <span>PLYWOOD ITEM</span>
-                <span>SH {showPrices ? '/ AMT' : ''}</span>
+                <span>{invoiceDescription(items).replace(' Description & Size', ' ITEM')}</span>
+                <span>QTY {showPrices ? '/ AMT' : ''}</span>
               </div>
               {(bill.items || []).map((it, idx) => (
                 <div key={idx} className="text-[10px]">
                   <div className="font-bold">
-                    {idx + 1}. {it.name} {it.skuCode} {taxDoc && it.hsnCode ? 'HSN ' + it.hsnCode : ''} ({it.sizeId.replace('x', '×')})
+                    {idx + 1}. {it.name} {it.skuCode} {taxDoc && it.hsnCode ? 'HSN ' + it.hsnCode : ''} ({String(it.sizeId || '').replace('x', '×')})
                   </div>
                   <div className="flex justify-between text-zinc-700">
                     <span>
-                      {it.qty} Sh × {it.sqftPerSheet}sf = {it.totalSqFt}sf
+                      {it.qty} {invoiceItemUnit(it)}{Number(it.qty) === 1 ? '' : 's'} × {it.sqftPerSheet}sf = {it.totalSqFt}sf
                     </span>
                     {showPrices && <strong>{fmtINR(it.taxable)}</strong>}
                   </div>
@@ -155,9 +172,18 @@ export default function PrintBillModal({ bill, settings, onClose }) {
             </div>
 
             <div className="flex justify-between font-black text-xs">
-              <span>TOTAL SHEETS: {(bill.items || []).reduce((a, b) => a + Number(b.qty || 0), 0)}</span>
+              <span>TOTAL {quantityUnit.toUpperCase()}{totalQty === 1 ? '' : 'S'}: {totalQty}</span>
               {showPrices && <span>{fmtINR(bill.grandTotal)}</span>}
             </div>
+            {showPrices && (!isQuote) && (
+              <div className="space-y-1 border-t border-dashed border-zinc-400 pt-2 text-[10px]">
+                {!isCreditNote && <>
+                  <div className="flex justify-between"><span>Receipts paid (before refunds):</span><strong>{fmtINR(bill.paidAmount)}</strong></div>
+                  <div className="flex justify-between"><span>Current balance due:</span><strong>{fmtINR(due)}</strong></div>
+                </>}
+                <CreditDetails credit={credit} />
+              </div>
+            )}
 
             <div className="pt-5 flex justify-between text-[9px] text-zinc-600 border-t border-dashed border-zinc-300">
               <span>Gatekeeper</span>
@@ -192,16 +218,16 @@ export default function PrintBillModal({ bill, settings, onClose }) {
                 >
                   {docTitle}
                 </span>
-                <h1 className="text-lg sm:text-xl font-black text-zinc-950">{settings.factoryName}</h1>
-                <p className="text-[11px] text-zinc-600 max-w-md">{settings.address}</p>
+                <h1 className="text-lg sm:text-xl font-black text-zinc-950">{issuer.factoryName}</h1>
+                <p className="text-[11px] text-zinc-600 max-w-md">{issuer.address}</p>
                 <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-1 text-[11px] font-semibold text-zinc-800">
-                  <span>Ph: {settings.phone}</span>
+                  <span>Ph: {issuer.phone}</span>
                   {taxDoc && (
                     <span>
-                      GSTIN: <strong className="font-mono">{settings.gstin}</strong>
+                      GSTIN: <strong className="font-mono">{issuer.gstin}</strong>
                     </span>
                   )}
-                  <span>State: {settings.stateCode}</span>
+                  <span>State: {issuer.stateCode}</span>
                 </div>
               </div>
 
@@ -213,7 +239,7 @@ export default function PrintBillModal({ bill, settings, onClose }) {
                 {bill.origBillNumber && <div className="text-[11px] text-rose-700 font-bold">Against Bill: {bill.origBillNumber}</div>}
                 {taxDoc && (
                   <div className="text-[11px] text-indigo-800 font-bold">
-                    HSN: {[...new Set((bill.items || []).map((i) => i.hsnCode || bill.hsnCode || settings.hsnCode).filter(Boolean))].join(', ')}
+                    HSN: {[...new Set((bill.items || []).map((i) => i.hsnCode || bill.hsnCode || issuer.hsnCode).filter(Boolean))].join(', ')}
                   </div>
                 )}
               </div>
@@ -255,8 +281,8 @@ export default function PrintBillModal({ bill, settings, onClose }) {
                 <thead>
                   <tr className="bg-zinc-900 text-white text-[10px] uppercase tracking-wider">
                     <th className="py-2 px-3">#</th>
-                    <th className="py-2 px-3">Plywood Description &amp; Size</th>
-                    <th className="py-2 px-3 text-right">Sheets</th>
+                    <th className="py-2 px-3">{invoiceDescription(items)}</th>
+                    <th className="py-2 px-3 text-right">{quantityUnit === 'Piece' ? 'Qty' : `${quantityUnit}s`}</th>
                     <th className="py-2 px-3 text-right">Sq.Ft</th>
                     {showPrices && (
                       <>
@@ -279,10 +305,10 @@ export default function PrintBillModal({ bill, settings, onClose }) {
                           </small>
                         </div>
                         <div className="text-[10px] text-zinc-500">
-                          Size: {String(it.sizeId || '').replace('x', '×')} ({it.sqftPerSheet} Sq.Ft/Sheet)
+                          Size: {String(it.sizeId || '').replace('x', '×')} ({it.sqftPerSheet} Sq.Ft/{invoiceItemUnit(it)})
                         </div>
                       </td>
-                      <td className="py-2 px-3 text-right font-mono font-bold text-zinc-900">{it.qty}</td>
+                      <td className="py-2 px-3 text-right font-mono font-bold text-zinc-900">{it.qty} {invoiceItemUnit(it)}{Number(it.qty) === 1 ? '' : 's'}</td>
                       <td className="py-2 px-3 text-right font-mono text-zinc-700">{it.totalSqFt}</td>
                       {showPrices && (
                         <>
@@ -299,7 +325,7 @@ export default function PrintBillModal({ bill, settings, onClose }) {
                     <td colSpan={2} className="py-2 px-3">
                       Total Quantity
                     </td>
-                    <td className="py-2 px-3 text-right font-mono">{(bill.items || []).reduce((a, b) => a + Number(b.qty || 0), 0)} Sheets</td>
+                    <td className="py-2 px-3 text-right font-mono">{totalQty} {quantityUnit}{totalQty === 1 ? '' : 's'}</td>
                     <td className="py-2 px-3 text-right font-mono">{(bill.items || []).reduce((a, b) => a + Number(b.totalSqFt || 0), 0).toFixed(2)} Sq.Ft</td>
                     {showPrices && <td colSpan={3} />}
                   </tr>
@@ -315,21 +341,22 @@ export default function PrintBillModal({ bill, settings, onClose }) {
                   </div>
                   {(isGst || isQuote) && (
                     <div>
-                      Bank: <strong>{settings.bankName}</strong> • A/C: <strong className="font-mono">{settings.accountNo}</strong> • IFSC:{' '}
-                      <strong className="font-mono">{settings.ifsc}</strong>
+                      Bank: <strong>{issuer.bankName}</strong> • A/C: <strong className="font-mono">{issuer.accountNo}</strong> • IFSC:{' '}
+                      <strong className="font-mono">{issuer.ifsc}</strong>
                     </div>
                   )}
                   {!isQuote && !isCreditNote && (
                     <div className="pt-0.5 flex flex-wrap gap-3 text-[11px]">
                       <span>
-                        Paid: <strong className="text-emerald-700 font-mono">{fmtINR(bill.paidAmount)}</strong>
+                        Receipts paid (before refunds): <strong className="text-emerald-700 font-mono">{fmtINR(bill.paidAmount)}</strong>
                       </span>
                       <span>
-                        Balance Due: <strong className="text-rose-700 font-mono">{fmtINR(due)}</strong>
+                        Current balance due: <strong className="text-rose-700 font-mono">{fmtINR(due)}</strong>
                       </span>
                     </div>
                   )}
-                  {settings.invoiceTerms && <div className="pt-1 text-[9.5px] text-zinc-500 border-t border-zinc-200">{settings.invoiceTerms}</div>}
+                  {!isQuote && <CreditDetails credit={credit} />}
+                  {issuer.invoiceTerms && <div className="pt-1 text-[9.5px] text-zinc-500 border-t border-zinc-200">{issuer.invoiceTerms}</div>}
                 </div>
 
                 <div className="p-3.5 rounded-xl border border-zinc-300 bg-zinc-50 space-y-1.5 text-[11px]">
@@ -369,17 +396,41 @@ export default function PrintBillModal({ bill, settings, onClose }) {
               </div>
             ) : (
               <div className="p-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 text-amber-900 font-semibold text-center">
-                Gatekeeper / Loader Copy — Sheet count verification only. Rates hidden.
+                Gatekeeper / Loader Copy — Quantity verification only. Rates hidden.
               </div>
             )}
 
             <div className="grid grid-cols-2 gap-8 pt-6 text-[11px] text-zinc-600">
               <div className="border-t border-zinc-400 pt-1.5">Receiver / Driver Signature</div>
-              <div className="border-t border-zinc-400 pt-1.5 text-right font-bold text-zinc-900">For {settings.factoryName}</div>
+              <div className="border-t border-zinc-400 pt-1.5 text-right font-bold text-zinc-900">For {issuer.factoryName}</div>
             </div>
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function CreditDetails({ credit }) {
+  if (!credit.entries.length) return null;
+  const amount = (value) => value == null ? 'Not recorded' : fmtINR(value);
+  return (
+    <div className="pt-1 mt-1 border-t border-zinc-200 space-y-1 text-[10px]">
+      <div className="flex justify-between gap-2 font-bold">
+        <span>Credit notes total:</span><span>{fmtINR(credit.creditTotal)}</span>
+      </div>
+      {credit.entries.map((entry, index) => (
+        <div key={`${entry.number}-${index}`} className="space-y-0.5">
+          <div className="flex justify-between gap-2 font-semibold">
+            <span>{entry.number} {entry.date && `· ${entry.date}`}</span><span>{fmtINR(entry.value)}</span>
+          </div>
+          <div className="flex justify-between gap-2"><span>Applied to balance</span><span>{amount(entry.applied)}</span></div>
+          <div className="flex justify-between gap-2"><span>Refund total</span><span>{amount(entry.refundDue)}</span></div>
+          <div className="flex justify-between gap-2"><span>Refund paid</span><span>{amount(entry.refundPaid)}</span></div>
+          <div className="flex justify-between gap-2"><span>Refund pending</span><span>{amount(entry.pending)}</span></div>
+        </div>
+      ))}
+      {!credit.allDetailed && <p className="text-amber-800">Some older credit notes lack adjustment details; check the original records.</p>}
     </div>
   );
 }

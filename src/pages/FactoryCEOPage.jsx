@@ -290,7 +290,7 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
         <h3 className="font-black">Margin is not cash</h3>
         <p className="text-sm">
           Cash in {fmtINR(insights.metrics.cashIn)} · Cash out {fmtINR(insights.metrics.cashOut)} · Customer dues {fmtINR(insights.metrics.receivables)} ·
-          Supplier dues {fmtINR(insights.metrics.supplierDues)}
+          Pay suppliers {fmtINR(insights.metrics.supplierDues)} · Due back from suppliers {fmtINR(insights.metrics.supplierRefundsDue)}
         </p>
         <p className="text-xs">Margins use current recorded SKU cost, not an audited historical lot cost. Missing cost is not treated as profit.</p>
         <div className="overflow-auto">

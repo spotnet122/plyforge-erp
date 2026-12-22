@@ -3,6 +3,53 @@ import React, { useMemo, useState } from 'react';
 import { Layers, Plus, Search, Download, Minus } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
 import { PLYWOOD_GRADES, GRADE_MAP, SHEET_SIZES, THICKNESS_LIST, getSizeSqFt, fmtINR, exportRowsToCSV } from '../utils/plywoodMath';
+import { confirmedStockRate } from '../utils/stockRateEntry';
+
+// Rate changes are drafts until the user explicitly saves. Keep the old rate
+// available to other billing screens while the input is being edited.
+function StockRateEditor({ product, theme }) {
+  const [edit, setEdit] = useState(null);
+  const [error, setError] = useState('');
+  const save = (e) => {
+    e.preventDefault();
+    if (!edit) return;
+    try {
+      const rate = confirmedStockRate(edit.value, edit.base, product.ratePerSqFt);
+      if (rate !== Number(product.ratePerSqFt)) factoryStore.updateFinishedRate(product.id, rate);
+      setEdit(null);
+      setError('');
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  return (
+    <form onSubmit={save} className="inline-flex flex-col items-end gap-1">
+      <input
+        aria-label="Rate Per Sq Ft"
+        type="number"
+        min="0.01"
+        step="0.01"
+        required
+        value={edit?.value ?? product.ratePerSqFt ?? ''}
+        onChange={(e) => {
+          setEdit({ base: edit?.base ?? product.ratePerSqFt, value: e.target.value });
+          setError('');
+        }}
+        className={`w-20 px-2 py-1 rounded-lg text-right font-mono font-bold text-xs ${theme.inputBg}`}
+      />
+      {edit && (
+        <>
+          <span className={`text-[10px] ${theme.textMuted}`}>Saved: {fmtINR(product.ratePerSqFt)}</span>
+          <div className="flex gap-1">
+            <button type="submit" aria-label={`Save rate for ${product.name}`} className="rounded bg-blue-600 px-2 py-1 text-[10px] font-bold text-white">Save</button>
+            <button type="button" aria-label={`Cancel rate for ${product.name}`} onClick={() => { setEdit(null); setError(''); }} className={`rounded px-2 py-1 text-[10px] font-bold ${theme.subtleBg}`}>Cancel</button>
+          </div>
+        </>
+      )}
+      {error && <span role="alert" className="max-w-[160px] whitespace-normal text-[10px] text-rose-700">{error}</span>}
+    </form>
+  );
+}
 
 export default function StockPage({ data, theme, showToast }) {
   const [search, setSearch] = useState('');
@@ -54,8 +101,10 @@ export default function StockPage({ data, theme, showToast }) {
     try {
       const [h, w, ...extra] = newSku.sizeId.toLowerCase().split(/[x×]/).map(Number);
       if (!(h > 0 && w > 0) || extra.length || !Number.isFinite(h * w)) throw Error('Enter size as height x width in feet.');
+      const ratePerSqFt = confirmedStockRate(newSku.ratePerSqFt);
       factoryStore.addFinishedProduct({
         ...newSku,
+        ratePerSqFt,
         grade: newSku.family === 'Door' ? 'DOOR' : newSku.grade,
         doorType: newSku.family === 'Door' ? newSku.doorType : '',
         sizeId: h + 'x' + w,
@@ -268,14 +317,7 @@ export default function StockPage({ data, theme, showToast }) {
                       <div className={`text-[10px] ${theme.textMuted}`}>{totalArea.toLocaleString('en-IN')} sf</div>
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                      <input
-                        aria-label="Rate Per Sq Ft"
-                        type="number"
-                        min="0"
-                        value={p.ratePerSqFt}
-                        onChange={(e) => factoryStore.updateFinishedRate(p.id, e.target.value)}
-                        className={`w-16 px-2 py-1 rounded-lg text-right font-mono font-bold text-xs ${theme.inputBg}`}
-                      />
+                      <StockRateEditor product={p} theme={theme} />
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono">
                       <div className={`font-black ${theme.textMain}`}>{fmtINR(perSheetRate)}</div>
@@ -516,7 +558,7 @@ export default function StockPage({ data, theme, showToast }) {
               Rate / sq ft ₹
               <input
                 step="0.01"
-                min="0"
+                min="0.01"
                 type="number"
                 placeholder="Rate / Sq.Ft ₹"
                 value={newSku.ratePerSqFt}

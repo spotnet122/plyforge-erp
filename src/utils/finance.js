@@ -137,3 +137,48 @@ export function salesBreakdown(bills, creditNotes = []) {
   );
   return { total, charges, goods: round2(total - charges) };
 }
+
+// A negative supplier balance is money owed to the factory, not a reduction
+// of another supplier's debt. Keep the totals separate across counterparties.
+export function supplierBalances(suppliers = []) {
+  const payable = sum(suppliers, s => Math.max(0, Number(s.payableBalance || 0)));
+  const receivable = sum(suppliers, s => Math.max(0, -Number(s.payableBalance || 0)));
+  return { payable, receivable, netPayable: round2(payable - receivable) };
+}
+
+// Transaction-date view: invoices and credit notes count when each document
+// was issued, even when the credit belongs to an earlier sales month.
+// salesBreakdown remains the original-invoice cohort view for margin analysis.
+export function documentSales(bills = [], creditNotes = [], period = {}) {
+  const active = bills.filter(b => b.status !== 'VOID');
+  const activeNumbers = new Set(active.map(b => b.billNumber));
+  const within = date => date
+    ? (!period.fromDate || date >= period.fromDate) && (!period.toDate || date <= period.toDate)
+    : !period.fromDate && !period.toDate;
+  const issued = active.filter(b => within(b.date));
+  const returned = creditNotes.filter(c => activeNumbers.has(c.origBillNumber) && within(c.date));
+  const gross = sum(issued, b => b.grandTotal);
+  const credits = sum(returned, c => c.grandTotal);
+  const grossBeforeTax = sum(issued, invoiceBeforeTax);
+  const creditsBeforeTax = sum(returned, c => Number(c.subTaxable || 0));
+  const charges = round2(
+    sum(issued, b => Number(b.loadingCharges || 0) + Number(b.freightCharges || 0)) -
+    sum(returned, c => Number(c.returnedCharges || 0))
+  );
+  const netBeforeTax = round2(grossBeforeTax - creditsBeforeTax);
+  return {
+    gross, credits, net: round2(gross - credits),
+    grossBeforeTax, creditsBeforeTax, netBeforeTax,
+    charges, goods: round2(netBeforeTax - charges),
+  };
+}
+
+// The original paid slip stays intact. Each correction settlement contributes
+// only its actual cash movement on the settlement date; adjustments are noncash.
+export function payrollCorrectionPayments(payouts = []) {
+  return payouts.flatMap(p => (p.corrections || []).flatMap(c => {
+    const s = c.settlement;
+    if (!s || !['PAID', 'RECOVERED'].includes(s.kind) || !Number.isFinite(Number(s.amount)) || Number(s.amount) <= 0) return [];
+    return [{ ...s, amount: Number(s.amount), correctionId: c.id, empName: p.empName, shiftDate: c.date }];
+  }));
+}

@@ -6,8 +6,9 @@ import { Users, CheckCircle2, HandCoins, Wallet, Plus, Printer, Calendar } from 
 import { factoryStore } from '../services/factoryStore';
 import { currentMonthISO, fmtINR, todayISO } from '../utils/plywoodMath';
 import { analyzeManpowerAndDemand } from '../utils/ceoIntelligence';
+import { correctionState } from '../utils/workforceAudit.js';
 
-export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast }) {
+export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', onPreviewPayslip, showToast }) {
   const [subTab, setSubTab] = useState('haziri');
   const [attDate, setAttDate] = useState(todayISO());
   const [payFilter, setPayFilter] = useState('ALL');
@@ -216,15 +217,15 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
         <div className={`${theme.cardBg} rounded-xl p-2.5`}>
           <div className={`text-[10px] font-bold uppercase ${theme.textMuted}`}>Avg Wage / Sheet</div>
           <div className={`text-base font-black font-mono ${theme.textMain}`}>{manpower.avgWagePerSheet !== null ? fmtINR(manpower.avgWagePerSheet) : '—'}</div>
-          <div className={`text-[10px] ${theme.textMuted}`}>{manpower.totalProdSheets30d} sheets (30d)</div>
+          <div className={`text-[10px] ${theme.textMuted}`}>{manpower.totalProdSheets30d} accepted units (30d)</div>
         </div>
         <div className={`rounded-xl p-2.5 border ${manpower.lowOutputFlag ? 'border-rose-400 bg-rose-50 text-rose-950' : `${theme.cardBg}`}`}>
           <div className="text-[10px] font-bold uppercase">Shift Output Flag</div>
           <div className="text-xs font-black mt-0.5">
-            {manpower.lowOutputFlag ? `−${manpower.lowOutputFlag.pctDrop}% (${fmtINR(manpower.lowOutputFlag.estimatedWageLoss)} loss)` : 'On track'}
+            {manpower.lowOutputFlag ? `−${manpower.lowOutputFlag.pctDrop}% (${fmtINR(manpower.lowOutputFlag.estimatedWageLoss)} loss)` : manpower.productivityCoverage.incomplete ? 'Incomplete data' : 'On track'}
           </div>
           <div className="text-[10px]">
-            {manpower.lowOutputFlag ? `${manpower.lowOutputFlag.date}: ${manpower.lowOutputFlag.actualSheets} sh` : 'No low-output flag'}
+            {manpower.lowOutputFlag ? `${manpower.lowOutputFlag.date}: ${manpower.lowOutputFlag.actualSheets} sh` : manpower.productivityCoverage.incomplete ? 'Match output and attendance' : 'No low-output flag'}
           </div>
         </div>
         <div
@@ -241,6 +242,16 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
           <div className="text-[10px]">Cap: {manpower.demandGap.weeklyCapacity ?? '—'}/wk</div>
         </div>
       </div>
+
+      {manpower.productivityCoverage.incomplete && (
+        <p role="status" className="rounded-xl bg-amber-50 border border-amber-300 p-2 text-[11px] text-amber-950">
+          Incomplete productivity data: {manpower.matchedProdSheets30d} of {manpower.totalProdSheets30d} accepted units match attendance by date.
+          {manpower.productivityCoverage.unmatchedOutputDays > 0 && ` ${manpower.productivityCoverage.unmatchedOutputDays} output day(s) have no matching attendance.`}
+          {manpower.productivityCoverage.unmatchedAttendanceDays > 0 && ` ${manpower.productivityCoverage.unmatchedAttendanceDays} attendance day(s) have no recorded output.`}
+          {manpower.productivityCoverage.approvedJobs > 0 && ` Recorded linked work: ${manpower.productivityCoverage.recordedJobHours}h across ${manpower.productivityCoverage.jobsWithRecordedHours} of ${manpower.productivityCoverage.approvedJobs} approved jobs.`}
+          {' '}Match the job work hours before assessing those shifts; 30-day total production includes all accepted output.
+        </p>
+      )}
 
       {/* Consolidated Compact Control Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -380,7 +391,10 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
                           step="0.5"
                           value={rec.otHours || 0}
                           onChange={(e) =>
-                            attempt(() => factoryStore.setAttendance({ empId: emp.id, date: attDate, status: rec.status || 'P', otHours: e.target.value }))
+                            attempt(() => {
+                              if (Number(e.target.value) > 12) throw Error('Review overtime above 12 hours before recording; a day cannot contain over 24 hours of work.');
+                              factoryStore.setAttendance({ empId: emp.id, date: attDate, status: rec.status || 'P', otHours: e.target.value });
+                            })
                           }
                           className={`w-14 px-2 py-1 rounded-lg text-center font-mono font-bold ${theme.inputBg}`}
                         />
@@ -507,6 +521,9 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
       {subTab === 'payroll' && (
         <div className="space-y-4">
           <p className="text-xs">
+            Paid attendance corrections leave the original slip unchanged. A separate status shows whether a worker is owed money or a recovery is pending.
+          </p>
+          <p className="text-xs">
             Only unpaid attendance is included. Daily wages use the 7 days ending on the date above. Monthly staff use the selected month. Check older slips
             without linked days before making any correction.
           </p>{' '}
@@ -556,6 +573,7 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
             </div>
             <div className={`divide-y ${theme.divideCls}`}>
               {data.salaryPayouts.map((p) => (
+
                 <div key={p.id} className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${theme.tableRowHover}`}>
                   <div className="min-w-0">
                     <div className={`font-extrabold truncate ${theme.textMain}`}>
@@ -567,11 +585,43 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
                     {p.shifts?.length > 0 && (
                       <details className="mt-1">
                         <summary className="cursor-pointer">Paid days and corrections</summary>
-                        {(p.corrections || []).map((c) => (
-                          <p key={c.id} className="break-words">
-                            {c.date} · {c.before.status} to {c.after.status} · {c.reason} · difference {fmtINR(c.estimatedDifference)}
-                          </p>
-                        ))}
+                        {(p.corrections || []).map((c) => {
+                          const state = correctionState(c);
+                          return (
+                            <div key={c.id} className="break-words my-2 border rounded-lg p-2 space-y-1">
+                              <p>
+                                {c.date} · {c.before.status} to {c.after.status} · {c.reason} · difference {fmtINR(state.difference)}{' '}
+                                <strong className={state.pending ? 'text-amber-700' : 'text-emerald-700'}>{state.label}</strong>
+                                {c.settlement && ` · ${c.settlement.date} ${c.settlement.mode || 'noncash'} · Ref ${c.settlement.reference}`}
+                              </p>
+                              {state.pending && activeRole === 'OWNER' && (
+                                <form className="grid gap-1.5" onSubmit={(event) => {
+                                  event.preventDefault();
+                                  const f = event.currentTarget;
+                                  attempt(() => {
+                                    factoryStore.settlePayrollCorrection({ payoutId: p.id, correctionId: c.id, ...Object.fromEntries(new FormData(f)) });
+                                    f.reset();
+                                    showToast('Correction settlement recorded.');
+                                  });
+                                }}>
+                                  <select name="kind" required aria-label="Actual correction settlement type" className={theme.inputBg}>
+                                    <option value="">Choose actual settlement</option>
+                                    <option value={state.difference > 0 ? 'PAID' : 'RECOVERED'}>{state.difference > 0 ? 'Paid to worker' : 'Recovered from worker'}</option>
+                                    <option value="ADJUSTED">Adjusted without cash movement</option>
+                                  </select>
+                                  <select name="mode" aria-label="Actual settlement payment mode" className={theme.inputBg}>
+                                    <option value="">No payment mode (only noncash)</option>
+                                    {['Cash','Bank','UPI','Cheque'].map((mode) => <option key={mode}>{mode}</option>)}
+                                  </select>
+                                  <input required name="reference" aria-label="Settlement reference" className={theme.inputBg} placeholder="Transaction / adjustment reference" />
+                                  <small>Record only an actual settlement. This does not initiate a payment.</small>
+                                  <button type="submit" className="font-bold border rounded-lg p-1">Record settlement</button>
+                                </form>
+                              )}
+                              {state.pending && activeRole !== 'OWNER' && <small>Owner must record the actual settlement.</small>}
+                            </div>
+                          );
+                        })}
                         <form
                           className="grid gap-2 py-2"
                           onSubmit={(e) => {
@@ -602,7 +652,7 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
                           <input
                             type="number"
                             min="0"
-                            max="24"
+                            max="12"
                             step="0.5"
                             aria-label="Corrected overtime"
                             name="otHours"
@@ -611,7 +661,7 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
                             placeholder="Corrected OT hours"
                           />
                           <input required name="reason" aria-label="Correction reason" className={theme.inputBg} placeholder="Correction reason" />
-                          <small>The original amount stays paid. Reconcile any difference separately.</small>
+                          <small>The original amount stays paid. Keep overtime and assigned work within the same 24-hour day. Any difference is tracked separately; a correction does not itself pay or collect money.</small>
                           <button className="font-bold border rounded-lg p-1">Record correction</button>
                         </form>
                       </details>

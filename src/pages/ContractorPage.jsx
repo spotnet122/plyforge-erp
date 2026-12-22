@@ -1,11 +1,12 @@
 import { JobLedger, JobRates, JobBalance, Mode } from '../components/Operations.jsx';
 import { contractorSettlement } from '../utils/handover.js';
+import { contractorAccountSummary, undriedReceiptQty } from '../utils/workforceAudit.js';
 import React, { useState } from 'react';
 import { Hammer, Wallet, AlertTriangle, CheckCircle2, Lock } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
 import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
 
-export default function ContractorPage({ data, theme = {}, showToast }) {
+export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER', showToast }) {
   const [used, setUsed] = useState({}),
     [lines, setLines] = useState([]),
     [costs, setCosts] = useState([]),
@@ -34,7 +35,8 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
   const [issue, setIssue] = useState({ contractorId: '', rawId: '', qty: '', date: todayISO(), note: '' });
   const [materials, setMaterials] = useState([]);
   const [drying, setDrying] = useState({ lotId: '', dryQty: '', workerHours: '', note: '' });
-  const [press, setPress] = useState({ machine: '', start: '', end: '', cycles: '', productId: '', goodQty: '', rejectedQty: '' });
+  const [press, setPress] = useState({ machine: '', start: '', end: '', cycles: '', productId: '', goodQty: '', rejectedQty: '', productionReference: '', duplicateReviewReason: '' });
+  const [ownerReview, setOwnerReview] = useState({});
   const receipts = data.purchaseBills || [];
   const lotLabel = (lot) => `${lot.purchaseDetails?.lotReference || lot.grnNumber} · ${lot.rawName}`;
   const [receipt, setReceipt] = useState({ jobId: '', productId: '', goodQty: '', rejectedQty: '' });
@@ -48,8 +50,8 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
   const [rework, setRework] = useState({});
   const selectedJob = (data.contractJobs || []).find((job) => job.id === receipt.jobId);
 
-  const contractorAdjTotal = (contractorId) =>
-    round2((data.contractorAdvances || []).filter((a) => a.contractorId === contractorId).reduce((s, a) => s + Number(a.amount || 0), 0));
+  const pressOverlap = factoryStore.contractPressReview?.(press) || [];
+  const availableDryingQty = (lot) => undriedReceiptQty(data, lot);
 
   const run = (action, message, report = setError) => {
     try {
@@ -152,10 +154,10 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                 >
                   <option value="">Choose receipt lot</option>
                   {receipts
-                    .filter((lot) => !lot.drying && Number(lot.qty) > 0)
+                    .filter((lot) => !lot.drying && availableDryingQty(lot) > 0)
                     .map((lot) => (
                       <option value={lot.id} key={lot.id}>
-                        {lotLabel(lot)} · {lot.qty} {lot.unit}
+                        {lotLabel(lot)} · {availableDryingQty(lot)} {lot.unit} available
                       </option>
                     ))}
                 </select>
@@ -165,6 +167,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                   min="0"
                   step="0.01"
                   aria-label="Usable dry quantity"
+                  max={drying.lotId ? availableDryingQty(receipts.find((l) => l.id === drying.lotId) || {}) : undefined}
                   placeholder="Usable quantity (same unit)"
                   className={field}
                   value={drying.dryQty}
@@ -189,6 +192,12 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                   onChange={(e) => setDrying({ ...drying, note: e.target.value })}
                 />
                 <button className={button}>Record drying</button>
+                <p className={`col-span-full text-[11px] ${t.textMuted}`}>Returned material is excluded. Drying loss is recorded as inventory loss, not a second cash expense.</p>
+                {receipts.filter((lot) => lot.drying).map((lot) => (
+                  <p key={lot.id} className={`col-span-full text-[11px] ${t.textSoft}`}>
+                    {lotLabel(lot)}: dry {lot.drying.dryQty} {lot.unit} · loss {lot.drying.lossQty || 0} {lot.unit} · {lot.drying.lossCost == null ? 'Historical loss value not recorded' : `Inventory loss value ${fmtINR(lot.drying.lossCost)}`}
+                  </p>
+                ))}
               </form>
             }
             <div className="grid gap-2 sm:grid-cols-2">
@@ -346,7 +355,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                       e.preventDefault();
                       run(() => {
                         factoryStore.recordContractPressRun({ ...press, jobId: selectedJob.id });
-                        setPress({ machine: press.machine, start: '', end: '', cycles: '', productId: '', goodQty: '', rejectedQty: '' });
+                        setPress({ machine: press.machine, start: '', end: '', cycles: '', productId: '', goodQty: '', rejectedQty: '', productionReference: '', duplicateReviewReason: '' });
                       }, 'Press run recorded. Stock posts only after QC.');
                     }}
                   >
@@ -357,7 +366,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                       className={field}
                       placeholder="Machine"
                       value={press.machine}
-                      onChange={(e) => setPress({ ...press, machine: e.target.value })}
+                      onChange={(e) => setPress({ ...press, machine: e.target.value, productionReference: '', duplicateReviewReason: '' })}
                     />
                     {['start', 'end'].map((key) => (
                       <input
@@ -367,7 +376,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                         type="datetime-local"
                         className={field}
                         value={press[key]}
-                        onChange={(e) => setPress({ ...press, [key]: e.target.value })}
+                        onChange={(e) => setPress({ ...press, [key]: e.target.value, productionReference: '', duplicateReviewReason: '' })}
                       />
                     ))}
                     <select
@@ -375,7 +384,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                       aria-label="Press product"
                       className={field}
                       value={press.productId}
-                      onChange={(e) => setPress({ ...press, productId: e.target.value })}
+                      onChange={(e) => setPress({ ...press, productId: e.target.value, productionReference: '', duplicateReviewReason: '' })}
                     >
                       <option value="">Product / size / thickness</option>
                       {data.finishedProducts.map((item) => (
@@ -399,9 +408,16 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                         min={key === 'cycles' ? 1 : 0}
                         placeholder={label}
                         value={press[key]}
-                        onChange={(e) => setPress({ ...press, [key]: e.target.value })}
+                        onChange={(e) => setPress({ ...press, [key]: e.target.value, productionReference: '', duplicateReviewReason: '' })}
                       />
                     ))}
+                    {pressOverlap.length > 0 && (
+                      <div className="col-span-full space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">
+                        <p role="alert" className="font-semibold">Possible double count: {pressOverlap.join(' ')} If this is the same work do not record it again.</p>
+                        <input required className={field} aria-label="Separate production reference" placeholder="Distinct batch / lot / shift reference" value={press.productionReference} onChange={(e) => setPress({ ...press, productionReference: e.target.value })} />
+                        <input required className={field} aria-label="Duplicate review reason" placeholder="Explain how this work is separate" value={press.duplicateReviewReason} onChange={(e) => setPress({ ...press, duplicateReviewReason: e.target.value })} />
+                      </div>
+                    )}
                     <button className={button}>Record press run</button>
                   </form>
                   <ul className="text-xs">
@@ -409,6 +425,8 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                       <li key={run.id}>
                         {run.machine} · {run.start.replace('T', ' ')} to {run.end.replace('T', ' ')} · {run.cycles} cycles · {run.sizeId} / {run.thickness} ·
                         Good {run.goodQty} · Reject {run.rejectedQty}
+                        {run.productionReference && <span> · Ref {run.productionReference}</span>}
+                        {run.duplicateReview?.reason && <span> · Reviewed: {run.duplicateReview.reason}</span>}
                       </li>
                     ))}
                   </ul>
@@ -563,8 +581,8 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
           </h3>
           <div className="grid gap-2 sm:grid-cols-2">
             {(data.contractors || []).map((c) => {
-              const adjTotal = contractorAdjTotal(c.id);
-              const netPayable = round2(Number(c.balance || 0) - adjTotal);
+              const account = contractorAccountSummary(data, c);
+              const netPayable = account.net;
               return (
                 <div key={c.id} className={`rounded-xl p-3 text-xs ${t.subtleBg}`}>
                   <div className="flex items-center justify-between gap-2">
@@ -572,12 +590,16 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                     <span className="font-mono text-[10px] text-amber-700 font-bold">{fmtINR(c.ratePerSheet)}/sh</span>
                   </div>
                   <div className={`text-[10px] ${t.textMuted}`}>📞 {c.phone}</div>
-                  <div className="mt-2 flex items-center justify-between text-[11px]">
-                    <span className={t.textSoft}>Approved: {fmtINR(c.balance || 0)}</span>
-                    <span className="text-rose-600 font-semibold">Adv/Ded: -{fmtINR(adjTotal)}</span>
+                  <div className="mt-2 grid grid-cols-2 gap-1 text-[11px]">
+                    <span className={t.textSoft}>Approved work: {fmtINR(account.approved)}</span>
+                    <span className="text-emerald-700 font-semibold">Payments: {fmtINR(account.paid)}</span>
+                    <span className="text-rose-600 font-semibold">Advances: {fmtINR(account.advances)}</span>
+                    <span className="text-rose-600 font-semibold">Deductions: {fmtINR(account.deductions)}</span>
+                    {account.openingDifference !== 0 && <span className={t.textMuted}>Opening / prior balance: {fmtINR(account.openingDifference)}</span>}
+                    {account.unallocated > 0 && <span className={t.textMuted}>Unallocated: {fmtINR(account.unallocated)}</span>}
                   </div>
                   <div className={`mt-1 text-sm font-black font-mono ${netPayable > 0 ? 'text-emerald-600' : 'text-amber-600'}`}>
-                    Net Payable: {fmtINR(netPayable)}
+                    {netPayable < 0 ? 'Credit / advance balance' : 'Net payable'}: {fmtINR(Math.abs(netPayable))}
                   </div>
                 </div>
               );
@@ -723,6 +745,7 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
             0
           );
           const wastePct = totalIssued > 0 ? round2((totalWaste / totalIssued) * 100) : 0;
+          const productionWarnings = job.status === 'RECEIVED' ? (factoryStore.contractJobReview?.(job.id) || []) : [];
           return (
             <div key={job.id} className={`rounded-xl border border-stone-200/70 p-3.5 text-xs ${t.subtleBg}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -803,13 +826,34 @@ export default function ContractorPage({ data, theme = {}, showToast }) {
                   </p>
                 )}
               </details>
+              {job.productionReview?.warnings?.length > 0 && (
+                <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">
+                  <strong>Production review</strong>
+                  <ul className="list-disc pl-4">{job.productionReview.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>
+                  <p>{job.productionReview.reason ? `Confirmed: ${job.productionReview.reason}` : 'Owner review pending'}</p>
+                </div>
+              )}
               {job.status === 'RECEIVED' && (
-                <button
-                  className={`${button} mt-2`}
-                  onClick={() => run(() => factoryStore.approveContractJob(job.id), 'Approved goods added to finished stock.')}
-                >
-                  Approve after Inspection
-                </button>
+                <>
+                  {productionWarnings.length > 0 && (
+                    <div className="mt-2 space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">
+                      <strong>Owner confirmation required before adding stock</strong>
+                      <ul className="list-disc pl-4">{productionWarnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>
+                      <p>Confirm actual material use against the job and product size. No estimated consumption ratio is assumed.</p>
+                      {activeRole === 'OWNER' && (
+                        <input aria-label={job.number + ' production review reason'} className={field + ' w-full'} placeholder="Record checked material and owner confirmation" value={ownerReview[job.id] || ''} onChange={(e) => setOwnerReview({ ...ownerReview, [job.id]: e.target.value })} />
+                      )}
+                      {activeRole !== 'OWNER' && <p>Ask the owner to complete this review.</p>}
+                    </div>
+                  )}
+                  <button
+                    className={`${button} mt-2 disabled:opacity-50 disabled:cursor-not-allowed`}
+                    disabled={productionWarnings.length > 0 && (activeRole !== 'OWNER' || !ownerReview[job.id]?.trim())}
+                    onClick={() => run(() => factoryStore.approveContractJob(job.id, { reviewReason: ownerReview[job.id] || '' }), 'Approved goods added to finished stock.')}
+                  >
+                    Approve after Inspection
+                  </button>
+                </>
               )}
               <JobBalance {...{ job, field, button, run }} />
               {job.status === 'APPROVED' && (

@@ -9,8 +9,10 @@ import { Factory, Trees, Plus, ArrowDownToLine, Layers, Calculator, Truck, Walle
 import { factoryStore } from '../services/factoryStore';
 import PriceComparison from '../components/PriceComparison';
 import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
+import { supplierBalances } from '../utils/finance.js';
 import { orderStatus, purchaseComparables, receiptRates } from '../utils/purchasing';
 import { analyzeSupplierComparison } from '../utils/ceoIntelligence';
+import { receiptDateException } from '../utils/stockRateEntry';
 
 export default function ProductionPage({ data, theme, showToast }) {
   const [subTab, setSubTab] = useState('press'); // 'press' | 'raw' | 'suppliers'
@@ -119,9 +121,13 @@ export default function ProductionPage({ data, theme, showToast }) {
     aGradeSheets: '',
     bGradeSheets: '',
     scrapSheets: '',
+    productionReference: '',
+    duplicateReviewReason: '',
 
     supervisor: data.employees.find((e) => e.role.toLowerCase().includes('supervisor'))?.name || 'Plant Supervisor',
   });
+
+  const batchOverlap = factoryStore.productionBatchReview?.({ ...batchForm, bGradeProductId: Number(batchForm.bGradeSheets) > 0 ? batchForm.bGradeProductId : '' }) || [];
 
   // Apply Saved BOM Formula automatically for selected product & target sheet count
   const applyBomForProduct = (prodId, count, patch = {}) => {
@@ -132,6 +138,7 @@ export default function ProductionPage({ data, theme, showToast }) {
       ...prev,
       ...patch,
       productId: prodId,
+      ...(prodId !== prev.productId ? { productionReference: '', duplicateReviewReason: '' } : {}),
       ...(recipe
         ? {
             coreUsed: scaled(recipe.corePerSheet),
@@ -212,6 +219,8 @@ export default function ProductionPage({ data, theme, showToast }) {
         powerFuelCost: '',
         labourOtCost: '',
         otherCost: '',
+        productionReference: '',
+        duplicateReviewReason: '',
       }));
       showToast(`Batch ${created.batchNo} logged! +${created.aGradeSheets} A-Grade added.`);
     } catch (error) {
@@ -223,6 +232,7 @@ export default function ProductionPage({ data, theme, showToast }) {
     e.preventDefault();
     if (!inwardModal) return;
     try {
+      const earlyReceiptReason = receiptDateException(inwardForm.date, activeReceiptOrder?.date, inwardForm.earlyReceiptReason);
       if (inwardForm.paymentStatus === 'Partial' && (!(Number(inwardForm.paidNow) > 0) || Number(inwardForm.paidNow) >= purchaseTotal(inwardForm, inwardModal)))
         throw Error('Enter a partial amount below the total.');
       const addQty = Number(inwardForm.qty || 0);
@@ -254,6 +264,7 @@ export default function ProductionPage({ data, theme, showToast }) {
           thickness: (inwardForm.thickness || '').trim(),
         },
         date: inwardForm.date,
+        earlyReceiptReason,
         ...(inwardForm.purchaseOrderId ? { purchaseOrderId: inwardForm.purchaseOrderId, expectedReceived: inwardForm.expectedReceived } : {}),
       });
       setInwardError('');
@@ -321,6 +332,8 @@ export default function ProductionPage({ data, theme, showToast }) {
   };
 
   const activeRecipe = data.bomRecipes?.[batchForm.productId];
+  const activeReceiptOrder = (data.purchaseOrders || []).find((order) => order.id === inwardForm.purchaseOrderId);
+  const isEarlyReceipt = Boolean(activeReceiptOrder?.date && inwardForm.date && inwardForm.date < activeReceiptOrder.date);
 
   return (
     <div className="space-y-4 animate-enter">
@@ -385,7 +398,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                   aria-label="Date"
                   type="date"
                   value={batchForm.date}
-                  onChange={(e) => setBatchForm({ ...batchForm, date: e.target.value })}
+                  onChange={(e) => setBatchForm({ ...batchForm, date: e.target.value, productionReference: '', duplicateReviewReason: '' })}
                   className={`w-full px-2 py-1.5 rounded-lg ${theme.inputBg}`}
                 />
               </div>
@@ -394,7 +407,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                 <select
                   aria-label="Shift"
                   value={batchForm.shift}
-                  onChange={(e) => setBatchForm({ ...batchForm, shift: e.target.value })}
+                  onChange={(e) => setBatchForm({ ...batchForm, shift: e.target.value, productionReference: '', duplicateReviewReason: '' })}
                   className={`w-full px-2 py-1.5 rounded-lg ${theme.inputBg}`}
                 >
                   <option>Day Shift</option>
@@ -406,7 +419,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                 <select
                   aria-label="Machine / Press"
                   value={batchForm.machine}
-                  onChange={(e) => setBatchForm({ ...batchForm, machine: e.target.value })}
+                  onChange={(e) => setBatchForm({ ...batchForm, machine: e.target.value, productionReference: '', duplicateReviewReason: '' })}
                   className={`w-full px-2 py-1.5 rounded-lg ${theme.inputBg}`}
                 >
                   <option>Hot Press #1 (12-Daylight)</option>
@@ -588,6 +601,13 @@ export default function ProductionPage({ data, theme, showToast }) {
               </div>
             </div>
 
+            {batchOverlap.length > 0 && (
+              <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">
+                <p role="alert" className="font-semibold">Possible double count: {batchOverlap.join(' ')} If this is that work, do not enter it again.</p>
+                <input required className={`w-full rounded-lg p-2 ${theme.inputBg}`} aria-label="Separate production reference" placeholder="Distinct batch / lot / shift reference" value={batchForm.productionReference} onChange={(e) => setBatchForm({ ...batchForm, productionReference: e.target.value })} />
+                <input required className={`w-full rounded-lg p-2 ${theme.inputBg}`} aria-label="Duplicate review reason" placeholder="Explain how this work is separate" value={batchForm.duplicateReviewReason} onChange={(e) => setBatchForm({ ...batchForm, duplicateReviewReason: e.target.value })} />
+              </div>
+            )}
             {batchError && (
               <p role="alert" className="rounded-lg bg-rose-100 px-3 py-2 font-semibold text-rose-900">
                 {batchError}
@@ -644,6 +664,8 @@ export default function ProductionPage({ data, theme, showToast }) {
                         <div className={`text-[10px] ${theme.textMuted}`}>
                           {pb.machine ? `${pb.machine} • ` : ''}
                           {pb.shift} • {pb.supervisor}
+                          {pb.productionReference && <span> • Ref {pb.productionReference}</span>}
+                          {pb.duplicateReview?.reason && <span className="block">Reviewed: {pb.duplicateReview.reason}</span>}
                         </div>
                       </td>
                       <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono">
@@ -743,7 +765,8 @@ export default function ProductionPage({ data, theme, showToast }) {
           <div className="flex justify-between items-center gap-2">
             <span className={`text-xs font-bold ${theme.textSoft}`}>
               Total Payable to Suppliers:{' '}
-              <strong className="font-mono text-orange-600">{fmtINR((data.suppliers || []).reduce((a, s) => a + Number(s.payableBalance || 0), 0))}</strong>
+              <strong className="font-mono text-orange-600">{fmtINR(supplierBalances(data.suppliers).payable)}</strong>
+              <span className="block">Due back from suppliers: <strong className="font-mono text-emerald-600">{fmtINR(supplierBalances(data.suppliers).receivable)}</strong></span>
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -881,9 +904,9 @@ export default function ProductionPage({ data, theme, showToast }) {
                   </div>
                 </div>
                 <div className="text-right shrink-0 space-y-1">
-                  <div className={'text-[11px] ' + theme.textMuted}>Current balance</div>
+                  <div className={'text-[11px] ' + theme.textMuted}>{s.payableBalance > 0 ? 'Payable' : s.payableBalance < 0 ? 'Due back' : 'Settled'}</div>
                   <div className={`text-base font-black font-mono ${s.payableBalance > 0 ? 'text-orange-600' : 'text-emerald-600'}`}>
-                    {fmtINR(s.payableBalance)}
+                    {fmtINR(Math.abs(s.payableBalance || 0))}
                   </div>
                   {s.payableBalance > 0 && (
                     <button
@@ -931,6 +954,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                         <span className={`text-[10px] ${theme.textMuted}`}>
                           {po.date} {po.vehicleNo ? `• ${po.vehicleNo}` : ''}
                         </span>
+                        {po.earlyReceiptReason && <div className="text-[10px] whitespace-normal text-amber-700">Early receipt: {po.earlyReceiptReason}</div>}
                       </td>
                       <td className="px-3 py-2.5">
                         <div className={`font-bold ${theme.textMain}`}>{po.rawName}</div>
@@ -947,6 +971,11 @@ export default function ProductionPage({ data, theme, showToast }) {
                           <div className="text-[10px] font-bold text-rose-600">
                             Rejected: {po.rejectedQty} {po.unit}
                             {po.rejectReason ? ` (${po.rejectReason})` : ''}
+                          </div>
+                        )}
+                        {po.drying && (
+                          <div className="text-[10px] text-amber-700 whitespace-normal">
+                            Drying loss: {po.drying.lossQty} {po.unit} · {po.drying.lossCost == null ? 'Cost not recorded' : `${fmtINR(po.drying.lossCost)} inventory loss (no extra cash expense)`}
                           </div>
                         )}
                       </td>
@@ -981,6 +1010,35 @@ export default function ProductionPage({ data, theme, showToast }) {
           <p className="font-bold text-teal-600">
             {inwardModal.name} • {inwardModal.unit}
           </p>
+          <label>
+            Receipt date {activeReceiptOrder?.date && <span className={theme.textMuted}> · PO dated {activeReceiptOrder.date}</span>}
+            <input
+              type="date"
+              aria-label="Receipt date"
+              required
+              max={todayISO()}
+              value={inwardForm.date}
+              onChange={(e) => setInwardForm({ ...inwardForm, date: e.target.value, earlyReceiptReason: '' })}
+              className={`w-full px-2 py-2 rounded-xl ${theme.inputBg}`}
+            />
+          </label>
+          {isEarlyReceipt && (
+            <div className="rounded-xl bg-amber-50 p-3 text-amber-900">
+              <p className="font-bold">Receipt date is before {activeReceiptOrder.orderNumber}.</p>
+              <p>Check both dates. If delivery really occurred before the order was entered, confirm why.</p>
+              <label>
+                Reason for early receipt
+                <input
+                  required
+                  aria-label="Reason for early receipt"
+                  maxLength={240}
+                  className="w-full rounded-lg border border-amber-300 bg-white p-2"
+                  value={inwardForm.earlyReceiptReason || ''}
+                  onChange={(e) => setInwardForm({ ...inwardForm, earlyReceiptReason: e.target.value })}
+                />
+              </label>
+            </div>
+          )}
           <label className="block">
             Supplier
             <select

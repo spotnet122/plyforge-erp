@@ -27,6 +27,8 @@ import PriceComparison from '../components/PriceComparison';
 import { analyzeDealerComparison } from '../utils/ceoIntelligence';
 import { whatsappLink } from '../utils/sharing';
 import { calcItemTotals, calcBillTotals, fmtINR, todayISO } from '../utils/plywoodMath';
+import { blankDocumentDraft, findInquirySku, inquiryReference } from '../utils/inquiryDraft.js';
+import { missingInvoiceIssuerFields } from '../utils/invoicePrint.js';
 
 export default function BillingPage({ data, theme, initialBillType = 'GST', onPreviewBill, onPreviewPassbook, showToast }) {
   const [subTab, setSubTab] = useState('new'); // 'new' | 'register' | 'quotes' | 'khata'
@@ -51,6 +53,9 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
   const [freightCharges, setFreightCharges] = useState('0');
   const [paidAmount, setPaidAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState('Credit');
+  const [freeGoodsReason, setFreeGoodsReason] = useState('');
+  const [sourceInquiryId, setSourceInquiryId] = useState('');
+  const [inquiryReviewed, setInquiryReviewed] = useState(false);
 
   // Item Adder
   const [selectedProdId, setSelectedProdId] = useState(data.finishedProducts[0]?.id || '');
@@ -61,20 +66,59 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
   const [lineError, setLineError] = useState('');
   const quoteNumbers = useMemo(() => new Map((data.quotations || []).map((q) => [q.id, q.billNumber])), [data.quotations]);
 
-  const resetDocument = () => {
-    setItems([]);
-    setVehicleNo('');
-    setLrNumber('');
-    setEwayBill('');
-    setPaidAmount('');
-    setPaymentMode('Credit');
-    setLoadingCharges('0');
-    setFreightCharges('0');
-    setDraftSheets('');
-    setDraftDisc('0');
-    setDraftRate(String(selectedSku?.ratePerSqFt ?? 0));
+  const resetDocument = (product = data.finishedProducts[0] || null) => {
+    const blank = blankDocumentDraft({ date: todayISO(), defaultGstRate: data.settings.defaultGstRate, product });
+    setDate(blank.date);
+    setTaxMode(blank.taxMode);
+    setGstRate(blank.gstRate);
+    setItems(blank.items);
+    setVehicleNo(blank.vehicleNo);
+    setLrNumber(blank.lrNumber);
+    setEwayBill(blank.ewayBill);
+    setPaidAmount(blank.paidAmount);
+    setPaymentMode(blank.paymentMode);
+    setLoadingCharges(blank.loadingCharges);
+    setFreightCharges(blank.freightCharges);
+    setDraftSheets(blank.draftSheets);
+    setDraftDisc(blank.draftDisc);
+    setSelectedProdId(blank.selectedProdId);
+    setDraftRate(blank.draftRate);
+    setFreeGoodsReason(blank.freeGoodsReason);
+    setSourceInquiryId('');
+    setInquiryReviewed(false);
     setLineError('');
   };
+  const sourceInquiry = (data.inquiries || []).find((inq) => inq.id === sourceInquiryId);
+  const hasDocumentDraft = () => Boolean(
+    sourceInquiryId || items.length || draftSheets || vehicleNo || lrNumber || ewayBill || paidAmount ||
+    Number(loadingCharges) || Number(freightCharges) || Number(draftDisc) || freeGoodsReason ||
+    date !== todayISO() || taxMode !== 'INTRA' || Number(gstRate) !== Number(data.settings.defaultGstRate ?? 18) ||
+    draftRate !== String(data.finishedProducts.find((item) => item.id === selectedProdId)?.ratePerSqFt ?? '')
+  );
+  const confirmFreshDraft = () => !hasDocumentDraft() ||
+    window.confirm('Start a new document? The current unsaved draft will be cleared. Cancel to keep working on it.');
+  const changeCustomer = (id) => {
+    if (id === partyId) return;
+    if (!confirmFreshDraft()) return;
+    resetDocument();
+    setPartyId(id);
+  };
+  const changeDocumentType = (type) => {
+    if (sourceInquiryId && type !== 'QUOTE') {
+      if (!confirmFreshDraft()) return;
+      resetDocument();
+    }
+    setBillType(type);
+  };
+  const confirmInvoiceProfile = (type) => {
+    if (type !== 'GST' && type !== 'NON_GST') return true;
+    const missing = missingInvoiceIssuerFields(data.settings, type === 'GST');
+    return !missing.length || window.confirm(
+      'Factory profile is incomplete: ' + missing.join(', ') +
+      '. Complete these details in Accounts & Studio → Themes & Profile before issuing this document. Continue saving anyway?'
+    );
+  };
+  useEffect(() => setInquiryReviewed(false), [sourceInquiryId, items]);
   useEffect(() => setLineError(''), [selectedProdId, draftSheets, draftRate, draftDisc, billType, items]);
 
   // Modals
@@ -101,16 +145,16 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
   }, [data.parties, partyId]);
 
   useEffect(() => {
-    if ((!selectedProdId || !data.finishedProducts.some((p) => p.id === selectedProdId)) && data.finishedProducts.length > 0) {
+    if (!sourceInquiryId && (!selectedProdId || !data.finishedProducts.some((p) => p.id === selectedProdId)) && data.finishedProducts.length > 0) {
       setSelectedProdId(data.finishedProducts[0].id);
       setDraftRate(String(data.finishedProducts[0].ratePerSqFt || 0));
     }
-  }, [data.finishedProducts, selectedProdId]);
+  }, [data.finishedProducts, selectedProdId, sourceInquiryId]);
 
   const handleSelectSku = (id) => {
     setSelectedProdId(id);
     const fp = data.finishedProducts.find((p) => p.id === id);
-    if (fp) setDraftRate(String(fp.ratePerSqFt));
+    setDraftRate(fp ? String(fp.ratePerSqFt ?? '') : '');
   };
 
   const draftPreview = useMemo(() => {
@@ -149,6 +193,8 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
         taxable: draftPreview.taxable,
       },
     ]);
+    // Do not leave a previously added inquiry quantity in the product adder.
+    if (sourceInquiryId) { setDraftSheets(''); setDraftDisc('0'); }
   };
 
   const billTotals = useMemo(
@@ -176,8 +222,30 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
       return;
     }
 
+    if (sourceInquiryId) {
+      if (!sourceInquiry || billType !== 'QUOTE') {
+        showToast('Start a fresh quotation from the inquiry inbox.', true);
+        return;
+      }
+      if (draftSheets.trim()) {
+        showToast('Add the pending product or clear its quantity before saving.', true);
+        return;
+      }
+      if (!inquiryReviewed) {
+        showToast('Confirm the inquiry products, dimensions and quantities first.', true);
+        return;
+      }
+    }
+    if (items.some((item) => Number(item.taxable) === 0) && !freeGoodsReason.trim()) {
+      showToast('Enter a reason for items valued at zero.', true);
+      return;
+    }
+    if (!confirmInvoiceProfile(billType)) return;
+
     const basePayload = {
       date,
+      ...(sourceInquiryId ? { sourceInquiryId } : {}),
+      freeGoodsReason: items.some((item) => Number(item.taxable) === 0) ? freeGoodsReason.trim() : '',
       partyId: selectedParty.id,
       partyName: selectedParty.name,
       partyCity: selectedParty.city || '',
@@ -225,8 +293,10 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
 
   const handleCreateParty = (e) => {
     e.preventDefault();
+    if (!confirmFreshDraft()) return;
     try {
       const p = factoryStore.addParty(newParty);
+      resetDocument();
       setPartyId(p.id);
       setPartyError('');
       setShowAddParty(false);
@@ -365,13 +435,24 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
             <div
               className={`${theme.cardBg} rounded-2xl p-4 space-y-3 border-t-4 ${isGst ? 'border-t-indigo-600' : isQuote ? 'border-t-teal-600' : 'border-t-amber-500'}`}
             >
+              {sourceInquiry && (
+                <div className="rounded-xl border border-teal-200/80 bg-teal-50 p-2.5 text-xs text-teal-900 space-y-1">
+                  <strong>Inquiry {inquiryReference(sourceInquiry)} · {sourceInquiry.name}</strong>
+                  <p>{sourceInquiry.product} · {sourceInquiry.size || sourceInquiry.grade || 'Size to confirm'} · {sourceInquiry.qty || 'Quantity to confirm'} pieces</p>
+                  {sourceInquiry.note && <p>{sourceInquiry.note}</p>}
+                  <p className="text-[11px]">Review the actual product, dimensions and quantity before adding it to the quotation.</p>
+                  <button type="button" className="font-bold underline" onClick={() => { if (confirmFreshDraft()) resetDocument(); }}>
+                    Clear inquiry draft
+                  </button>
+                </div>
+              )}
               <div className="flex flex-wrap justify-between gap-3">
                 <label className="text-xs font-bold">
                   1. Document{' '}
                   <select
                     className={theme.inputBg + ' p-2 rounded'}
                     value={isQuote ? 'QUOTE' : 'INVOICE'}
-                    onChange={(e) => setBillType(e.target.value === 'QUOTE' ? 'QUOTE' : 'GST')}
+                    onChange={(e) => changeDocumentType(e.target.value === 'QUOTE' ? 'QUOTE' : 'GST')}
                   >
                     <option value="INVOICE">Invoice</option>
                     <option value="QUOTE">Quote</option>
@@ -383,7 +464,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                     <div className="grid grid-cols-2 gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => setBillType('GST')}
+                        onClick={() => changeDocumentType('GST')}
                         className={`px-2.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
                           isGst ? 'bg-indigo-600 text-white shadow' : `${theme.subtleBg} ${theme.textSoft}`
                         }`}
@@ -392,7 +473,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                       </button>
                       <button
                         type="button"
-                        onClick={() => setBillType('NON_GST')}
+                        onClick={() => changeDocumentType('NON_GST')}
                         className={`px-2.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
                           billType === 'NON_GST' ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 shadow' : `${theme.subtleBg} ${theme.textSoft}`
                         }`}
@@ -419,7 +500,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                   <select
                     aria-label="Customer"
                     value={partyId}
-                    onChange={(e) => setPartyId(e.target.value)}
+                    onChange={(e) => changeCustomer(e.target.value)}
                     className={`w-full px-2.5 py-2 rounded-xl font-bold ${theme.inputBg}`}
                   >
                     {data.parties.map((p) => (
@@ -513,6 +594,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                       onChange={(e) => handleSelectSku(e.target.value)}
                       className={`w-full px-2.5 py-2 rounded-xl font-bold ${theme.inputBg}`}
                     >
+                      <option value="">Choose a product</option>
                       {data.finishedProducts.map((p) => (
                         <option key={p.id} value={p.id}>
                           {[p.skuCode, p.name, p.design, p.finish].filter(Boolean).join(' · ')} ({p.thickness} • {p.sizeId.replace('x', '×')}) — {p.sheetStock}{' '}
@@ -662,6 +744,12 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                   </table>
                 </div>
               )}
+              {sourceInquiry && items.length > 0 && (
+                <label className="flex items-start gap-2 rounded-lg border border-teal-200 bg-teal-50 p-2.5 text-xs font-semibold text-teal-900">
+                  <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={inquiryReviewed} onChange={(e) => setInquiryReviewed(e.target.checked)} />
+                  I have checked the products, dimensions and quantities against this inquiry.
+                </label>
+              )}
             </div>
           </div>
 
@@ -673,6 +761,13 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
               3. {isQuote ? 'Quotation Estimate' : isGst ? 'GST Summary' : 'Non-GST Bill Summary'}
             </h3>
 
+            {items.some((item) => Number(item.taxable) === 0) && (
+              <label className="block text-xs font-bold">
+                Reason for free goods / zero-value item
+                <input aria-label="Reason for free goods" value={freeGoodsReason} required onChange={(e) => setFreeGoodsReason(e.target.value)}
+                  className={theme.inputBg + ' mt-1 w-full rounded-lg px-2.5 py-2'} placeholder="e.g. Sample supplied without charge" />
+              </label>
+            )}
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Loading ₹</label>
@@ -974,6 +1069,8 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
               <button
                 type="button"
                 onClick={() => {
+                  if (!confirmFreshDraft()) return;
+                  resetDocument();
                   setBillType('QUOTE');
                   setSubTab('new');
                 }}
@@ -1039,11 +1136,11 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                           <button
                             type="button"
                             onClick={() => {
-                              const b = factoryStore.convertQuotationToBill(q.id, 'GST');
-                              if (b) {
-                                showToast(`Converted ${q.billNumber} → ${b.billNumber}`);
-                                onPreviewBill(b);
-                              }
+                              if (!confirmInvoiceProfile('GST')) return;
+                              try {
+                                const b = factoryStore.convertQuotationToBill(q.id, 'GST');
+                                if (b) { showToast('Converted ' + q.billNumber + ' to ' + b.billNumber); onPreviewBill(b); }
+                              } catch (error) { showToast(error.message, true); }
                             }}
                             className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold flex items-center gap-1 cursor-pointer"
                           >
@@ -1052,11 +1149,11 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                           <button
                             type="button"
                             onClick={() => {
-                              const b = factoryStore.convertQuotationToBill(q.id, 'NON_GST');
-                              if (b) {
-                                showToast(`Converted ${q.billNumber} → ${b.billNumber}`);
-                                onPreviewBill(b);
-                              }
+                              if (!confirmInvoiceProfile('NON_GST')) return;
+                              try {
+                                const b = factoryStore.convertQuotationToBill(q.id, 'NON_GST');
+                                if (b) { showToast('Converted ' + q.billNumber + ' to ' + b.billNumber); onPreviewBill(b); }
+                              } catch (error) { showToast(error.message, true); }
                             }}
                             className="px-2.5 py-1 rounded-lg bg-amber-400 text-zinc-950 font-bold flex items-center gap-1 cursor-pointer"
                           >
@@ -1105,6 +1202,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                           type="button"
                           className="rounded-lg bg-indigo-600 px-2.5 py-1 font-bold text-white"
                           onClick={() => {
+                            if (!confirmInvoiceProfile(type)) return;
                             try {
                               const bill = factoryStore.convertSalesOrderToBill(order.id, type);
                               showToast(`Billed ${order.orderNumber} as ${bill.billNumber}.`);
@@ -1215,55 +1313,56 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                 <div key={inq.id} className="p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div className="space-y-0.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono font-black text-indigo-600">{inq.number}</span>
+                      <span className="font-mono font-black text-indigo-600">{inquiryReference(inq)}</span>
                       <span className={`font-bold ${theme.textMain}`}>{inq.name}</span>
                       <span className={`font-mono ${theme.textMuted}`}>{inq.phone}</span>
                       {inq.city && <span className={`text-[11px] ${theme.textMuted}`}>· {inq.city}</span>}
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-black ${inq.status === 'NEW' ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-100 text-indigo-800'}`}
                       >
-                        {inq.status}
+                        {inq.status === 'QUOTED' && !inq.quotationId ? 'CHECK QUOTE LINK' : inq.status}
+                        {inq.quotationId && <> · {quoteNumbers.get(inq.quotationId) || inq.quotationNumber || 'Quotation unavailable'}</>}
                       </span>
                     </div>
                     <p className={theme.textSoft}>
-                      <strong>{inq.product}</strong> · {inq.size || inq.grade} · <strong>{inq.qty || 0} sheets</strong>
+                      <strong>{inq.product}</strong> · {inq.size || inq.grade} · <strong>{inq.qty || 0} pieces</strong>
                       {inq.note ? ` — "${inq.note}"` : ''}
                     </p>
                     <p className={`text-[10px] ${theme.textMuted}`}>Received {inq.date}</p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        try {
-                          const existingParty = data.parties.find(
-                            (p) =>
-                              String(p.phone || '')
-                                .replace(/\D/g, '')
-                                .slice(-10) === inq.phone
-                          );
-                          const party = existingParty || factoryStore.addParty({ name: inq.name, phone: inq.phone, city: inq.city || 'Local' });
-                          setPartyId(party.id);
-                          const matchedProd =
-                            data.finishedProducts.find((fp) => fp.name.toLowerCase().includes((inq.product || '').split(' ')[0].toLowerCase())) ||
-                            data.finishedProducts[0];
-                          if (matchedProd) {
-                            setSelectedProdId(matchedProd.id);
-                            setDraftRate(String(matchedProd.ratePerSqFt));
+                    {inq.quotationId ? (
+                      <button type="button" className="px-3 py-1.5 rounded-xl bg-teal-100 text-teal-900 font-bold" onClick={() => setSubTab('quotes')}>
+                        View Quotations
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!confirmFreshDraft()) return;
+                          if (inq.status === 'QUOTED' && !window.confirm('This older inquiry has no linked quotation. Check existing quotations first. Start a new quotation anyway?')) return;
+                          try {
+                            const existingParty = data.parties.find(
+                              (p) => String(p.phone || '').replace(/\D/g, '').slice(-10) === String(inq.phone || '').replace(/\D/g, '').slice(-10)
+                            );
+                            const party = existingParty || factoryStore.addParty({ name: inq.name, phone: inq.phone, city: inq.city || 'Local' });
+                            const matchedProd = findInquirySku(inq, data.finishedProducts);
+                            resetDocument(matchedProd);
+                            setPartyId(party.id);
+                            setSourceInquiryId(inq.id);
+                            if (Number(inq.qty) > 0) setDraftSheets(String(inq.qty));
+                            setBillType('QUOTE');
+                            setSubTab('new');
+                            showToast('Loaded ' + inquiryReference(inq) + ' for ' + party.name + '. Review and save the quotation.');
+                          } catch (err) {
+                            showToast(err.message, true);
                           }
-                          if (inq.qty > 0) setDraftSheets(String(inq.qty));
-                          factoryStore.updateInquiryStatus(inq.id, 'QUOTED');
-                          setBillType('QUOTE');
-                          setSubTab('new');
-                          showToast(`Loaded ${inq.number} into Quotation Builder for ${party.name}`);
-                        } catch (err) {
-                          showToast(err.message, true);
-                        }
-                      }}
-                      className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <ArrowRightCircle className="w-3.5 h-3.5" /> Convert to Quote
-                    </button>
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <ArrowRightCircle className="w-3.5 h-3.5" /> Convert to Quote
+                      </button>
+                    )}
                   </div>
                 </div>
               ))

@@ -1,6 +1,7 @@
-import { invoiceBeforeTax, salesBreakdown } from '../utils/finance.js';
+import { invoiceBeforeTax, salesBreakdown, payrollCorrectionPayments } from '../utils/finance.js';
 import { backupName, backupSize } from '../utils/recordMessages.js';
 import { stockRegister } from '../utils/registers.js';
+import { missingInvoiceIssuerFields } from '../utils/invoicePrint.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Palette, Settings, Download, Upload, RotateCcw, Trash2, Plus, Coins, FileSpreadsheet, ShieldCheck, Layers } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
@@ -64,8 +65,11 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
     const sales = salesBreakdown(data.bills, data.creditNotes);
     const gstOut = gstRegister(data).reduce((a, b) => a + Number(b.cgst || 0) + Number(b.sgst || 0) + Number(b.igst || 0), 0);
     const expTotal = data.expenses.filter((item) => item.status !== 'VOID').reduce((a, e) => a + Number(e.amount || 0), 0);
-    const payrollPaid = data.salaryPayouts.reduce((a, p) => a + Number(p.netPaid || 0), 0);
-    return { sales, gstOut, expTotal, payrollPaid };
+    const corrections = payrollCorrectionPayments(data.salaryPayouts);
+    const payrollCorrectionsPaid = corrections.filter(r => r.kind === 'PAID').reduce((a, r) => a + r.amount, 0);
+    const payrollRecovered = corrections.filter(r => r.kind === 'RECOVERED').reduce((a, r) => a + r.amount, 0);
+    const payrollPaid = (data.salaryPayouts || []).reduce((a, p) => a + Number(p.netPaid || 0), 0) + payrollCorrectionsPaid - payrollRecovered;
+    return { sales, gstOut, expTotal, payrollPaid, payrollCorrectionsPaid, payrollRecovered };
   }, [data]);
 
   const [month, setMonth] = useState(todayISO().slice(0, 7));
@@ -109,8 +113,24 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
 
   const handleSaveSettings = (e) => {
     e.preventDefault();
-    factoryStore.updateSettings(settingsDraft);
-    showToast('Factory Profile & Invoice Footer saved.');
+    const profile = {
+      ...settingsDraft,
+      factoryName: String(settingsDraft.factoryName || '').trim(),
+      address: String(settingsDraft.address || '').trim(),
+      stateCode: String(settingsDraft.stateCode || '').trim(),
+      gstin: String(settingsDraft.gstin || '').trim().toUpperCase(),
+    };
+    const missing = missingInvoiceIssuerFields(profile, Boolean(profile.gstin));
+    if (missing.length) {
+      showToast(`Complete the factory profile: ${missing.join(', ')}.`, true);
+      return;
+    }
+    try {
+      factoryStore.updateSettings(profile);
+      showToast('Factory Profile & Invoice Footer saved.');
+    } catch (err) {
+      showToast(err.message, true);
+    }
   };
 
   const handleExportJSON = async () => {
@@ -200,8 +220,9 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
               <div className="text-lg font-black font-mono text-amber-600 truncate mt-0.5">{fmtINR(pnl.expTotal)}</div>
             </div>
             <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-cyan-600 min-w-0`}>
-              <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Settled Payroll</span>
+              <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Net Payroll Paid</span>
               <div className="text-lg font-black font-mono text-cyan-600 truncate mt-0.5">{fmtINR(pnl.payrollPaid)}</div>
+              <p className={`text-[11px] mt-1 ${theme.textMuted}`}>Corrections paid {fmtINR(pnl.payrollCorrectionsPaid)} · Recovered {fmtINR(pnl.payrollRecovered)}</p>
             </div>
           </div>
 
@@ -600,6 +621,12 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
             <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
               <Settings className="w-4 h-4 text-amber-600" /> Factory Profile, Prefixes &amp; Invoice Footer
             </h3>
+            {missingInvoiceIssuerFields(settingsDraft).length > 0 && (
+              <p className="text-[11px] rounded-lg p-2 bg-amber-100 text-amber-900">
+                GST billing profile is incomplete: {missingInvoiceIssuerFields(settingsDraft).join(', ')}. GSTIN may be left blank if you only issue Non-GST documents.
+              </p>
+            )}
+            <p className={`text-[11px] ${theme.textMuted}`}>Complete the factory name, address and state before issuing documents. New documents retain the profile saved when they are issued.</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Factory Name</label>
@@ -617,21 +644,39 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
                 <input
                   aria-label="GSTIN"
                   type="text"
-                  value={settingsDraft.gstin}
+                  value={settingsDraft.gstin || ''}
                   onChange={(e) => setSettingsDraft({ ...settingsDraft, gstin: e.target.value.toUpperCase() })}
                   className={`w-full px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
                 />
               </div>
             </div>
-            <div>
-              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Factory Address</label>
-              <input
-                aria-label="Factory Address"
-                type="text"
-                value={settingsDraft.address}
-                onChange={(e) => setSettingsDraft({ ...settingsDraft, address: e.target.value })}
-                className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`}
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="sm:col-span-2">
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Factory Address</label>
+                <input
+                  aria-label="Factory Address"
+                  type="text"
+                  value={settingsDraft.address || ''}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, address: e.target.value })}
+                  className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`}
+                  required
+                />
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Factory State Code</label>
+                <input
+                  aria-label="Factory State Code"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{2}"
+                  maxLength={2}
+                  placeholder="e.g. 09"
+                  value={settingsDraft.stateCode || ''}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, stateCode: e.target.value })}
+                  className={`w-full px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
+                  required
+                />
+              </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <input

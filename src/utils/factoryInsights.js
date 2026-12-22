@@ -1,4 +1,4 @@
-import { salesBreakdown } from './finance.js';
+import { salesBreakdown, documentSales, supplierBalances, payrollCorrectionPayments } from './finance.js';
 import { contractorSettlement } from './handover.js';
 import { dispatchLines } from './dispatch.js';
 import { round2, todayISO } from './plywoodMath.js';
@@ -27,7 +27,7 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
         `${material.name} is at reorder level`,
         `${material.stockQty} ${material.unit} on hand; minimum ${material.minQty}.`,
         'Check open purchase orders and order enough to cover the next production run.',
-        material.id
+        [material.code || material.materialCode, material.name, material.unit].filter(Boolean).join(' · ')
       );
     }
   }
@@ -39,7 +39,7 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
         `${product.name} (${product.thickness}) is low`,
         `${product.sheetStock} sheets on hand; minimum ${product.minStock}.`,
         'Check pending orders and schedule production before promising new delivery dates.',
-        product.id
+        [product.skuCode, product.name].filter(Boolean).join(' · ')
       );
     }
   }
@@ -166,14 +166,15 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
       }
   }
   for (const record of data.qualityDispositions || []) {
+    const jobRef = (data.contractJobs || []).find(j => j.id === record.jobId)?.number || 'unlinked job';
     if (record.status === 'OPEN' && daysSince(record.date, asOf) >= 3) {
       add(
         'Medium',
         'Quality',
-        `Rework for ${record.jobId} is still open`,
+        `Rework for ${jobRef} is still open`,
         `${record.qty} rejected sheets have awaited rework for ${daysSince(record.date, asOf)} days.`,
         'Inspect the reworked goods and close with recovered and scrapped quantities.',
-        record.id
+        jobRef
       );
     }
   }
@@ -315,7 +316,9 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
   const yieldPct = totalManufactured > 0 ? round2((acceptedTotal / totalManufactured) * 100) : 100;
   const rejectionPct = totalManufactured > 0 ? round2((rejectedTotal / totalManufactured) * 100) : 0;
 
+  const correctionsPaid = payrollCorrectionPayments(data.salaryPayouts).filter(r => inPeriod(r.date));
   const cashIn = round2(
+    correctionsPaid.filter(r => r.kind === 'RECOVERED').reduce((s, r) => s + r.amount, 0) +
     (data.supplierPayments || []).filter((p) => p.kind === 'REFUND' && inPeriod(p.date)).reduce((s, p) => s + p.amount, 0) +
       (data.partyPayments || []).filter((p) => inPeriod(p.date)).reduce((s, p) => s + Number(p.amount || 0), 0)
   );
@@ -326,6 +329,7 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
   );
   const cashOut = round2(
     periodExpenses +
+      correctionsPaid.filter(r => r.kind === 'PAID').reduce((s, r) => s + r.amount, 0) +
       ['advances', 'customerRefunds', 'contractorAdvances'].reduce(
         (n, key) =>
           n +
@@ -363,12 +367,18 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
         `${entry.name} (${entry.size}) has a thin estimated margin`,
         `${entry.qty} sheets; ex-tax sales ₹${entry.revenue}; estimated current-cost margin ${entry.marginPct}%.`,
         'Check historical production cost, discounts, freight and the selling rate before the next quote.',
-        entry.productId
+        [product.skuCode, entry.name].filter(Boolean).join(' · ')
       );
     }
   }
 
   findings.sort((a, b) => ({ High: 0, Medium: 1, Low: 2 })[a.severity] - { High: 0, Medium: 1, Low: 2 }[b.severity]);
+  const supplierPosition = supplierBalances(data.suppliers);
+  const dryLots = (data.purchaseBills || []).filter(l => l.drying && inPeriod(l.drying.date));
+  // Inventory loss is not another cash expense; older records have no reliable
+  // snapshot of the cost on the drying date, so don't estimate it retroactively.
+  const dryingLossValue = round2(dryLots.reduce((s, l) => s + Number(l.drying.lossCost || 0), 0));
+  const dryingLossUnknown = dryLots.filter(l => Number(l.drying.lossQty || 0) > 0 && l.drying.lossCost == null).length;
   return {
     findings,
     products: productsRanked,
@@ -376,6 +386,7 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
     metrics: {
       salesExTax: round2(salesExTax),
       invoiced: salesBreakdown(activeBills, data.creditNotes),
+      documentSales: documentSales(data.bills, data.creditNotes, period),
       estimatedCost: round2(estimatedCost),
       estimatedGrossMargin: round2(costCoverage - estimatedCost),
       costCoverage: round2(costCoverage),
@@ -384,6 +395,8 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
       cashIn,
       cashOut,
       netCashflow: round2(cashIn - cashOut),
+      dryingLossValue,
+      dryingLossUnknown,
       rawStockValue: round2(
         (data.rawMaterials || []).reduce((sum, item) => sum + Number(item.stockQty || 0) * Number(item.avgCost || 0), 0)
       ),
@@ -394,7 +407,8 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
         )
       ),
       receivables: round2((data.parties || []).reduce((sum, item) => sum + Number(item.balance || 0), 0)),
-      supplierDues: round2((data.suppliers || []).reduce((sum, item) => sum + Number(item.payableBalance || 0), 0)),
+      supplierDues: supplierPosition.payable,
+      supplierRefundsDue: supplierPosition.receivable,
       contractorDues: round2(
         (data.contractors || []).reduce((s, c) => s + Math.max(0, contractorSettlement(data, { contractorId: c.id }).account), 0)
       ),
