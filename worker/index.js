@@ -1,5 +1,12 @@
 import { validateNewContractorPayments } from '../src/utils/handover.js';
-import { compareAndSaveFactorySnapshot } from './factorySnapshot.js';
+import {
+  CONTRACTOR_COLLECTIONS,
+  compareAndSaveFactoryRows,
+  loadBackupState,
+  loadFactorySnapshot,
+  parseBackupMeta,
+  saveChunkedBackup,
+} from './factorySnapshot.js';
 import { createEmptyFactoryData } from '../src/data/emptyFactoryData.js';
 import {
   buildSessionCookie,
@@ -124,15 +131,8 @@ async function createSessionForUser(env, userId, isHttps) {
   return buildSessionCookie(signed, isHttps);
 }
 
-async function ensureFactoryState(env) {
-  const row = await env.DB.prepare('SELECT id, data_json, version, updated_at FROM factory_state WHERE id = ?').bind('main').first();
-  if (row) return { data: { ...createEmptyFactoryData(), ...JSON.parse(row.data_json) }, version: Number(row.version), updatedAt: row.updated_at };
-  const initial = createEmptyFactoryData();
-  const now = new Date().toISOString();
-  await env.DB.prepare(
-    'INSERT INTO factory_state (id, data_json, version, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)'
-  ).bind('main', JSON.stringify(initial), 1, 'system', now).run();
-  return { data: initial, version: 1, updatedAt: now };
+async function ensureFactoryState(env, options = {}) {
+  return loadFactorySnapshot(env.DB, options);
 }
 
 async function sendResetEmailIfConfigured(env, email, name, resetCode) {
@@ -174,7 +174,7 @@ export default {
 
     try {
       if (url.pathname === '/api/health' && request.method === 'GET') {
-        return json({ ok: true, mode: 'cloudflare-d1' });
+        return json({ ok: true, mode: 'cloudflare-d1', storage: 'd1-rows' });
       }
 
       // Public landing inquiry endpoint (no auth required, returns only reference number)
@@ -484,14 +484,19 @@ export default {
       }
 
       if (url.pathname === '/api/factory/state' && request.method === 'GET') {
-        const snapshot = await ensureFactoryState(env);
-        const { results: dbInquiries } = await env.DB.prepare('SELECT * FROM inquiries ORDER BY created_at DESC LIMIT 200').all();
-        const merged = {
-          ...snapshot.data,
-          inquiries: mergeInquiries(snapshot.data.inquiries || [], dbInquiries || []),
-        };
+        const isContractor = normalizeRole(user.role) === 'CONTRACTOR';
+        const snapshot = await ensureFactoryState(env, isContractor ? { collections: CONTRACTOR_COLLECTIONS } : {});
+        const canSeeInquiries = ['OWNER', 'SALES', 'ACCOUNTS'].includes(normalizeRole(user.role));
+        let merged = snapshot.data;
+        if (canSeeInquiries) {
+          const { results: dbInquiries } = await env.DB.prepare('SELECT * FROM inquiries ORDER BY created_at DESC LIMIT 200').all();
+          merged = {
+            ...snapshot.data,
+            inquiries: mergeInquiries(snapshot.data.inquiries || [], dbInquiries || []),
+          };
+        }
         const filtered = filterFactoryStateForUser(merged, user);
-        return json({ state: filtered, version: snapshot.version, updatedAt: snapshot.updatedAt });
+        return json({ state: filtered, version: snapshot.version, updatedAt: snapshot.updatedAt, storageMode: snapshot.isLegacy ? 'legacy' : 'rows' });
       }
 
       if (url.pathname === '/api/factory/state' && request.method === 'PUT') {
@@ -520,43 +525,81 @@ export default {
         try { validateNewContractorPayments(current.data, mergedState); }
         catch (paymentError) { return json({ error: paymentError.message }, 400); }
 
-        const nextVersion = current.version + 1;
         const now = new Date().toISOString();
-        const updated = await compareAndSaveFactorySnapshot(env.DB, {
-          dataJson: JSON.stringify(mergedState), expectedVersion: current.version, actorId: user.id, timestamp: now,
+        const saveResult = await compareAndSaveFactoryRows(env.DB, {
+          prevSnapshot: current,
+          nextState: mergedState,
+          expectedVersion: current.version,
+          actorId: user.id,
+          timestamp: now,
         });
-        if (!updated) {
+        if (!saveResult.ok) {
           return json({ error: 'Factory data was updated by another user. Reload and recheck the changes before retrying.' }, 409);
         }
+        const nextVersion = saveResult.version;
 
-        // Sync public inquiry statuses back to D1 inquiries table if Sales/Owner updated them
+        // Sync only changed public inquiry statuses back to D1 inquiries table in a single batch.
+        const prevInqStatus = new Map((current.data.inquiries || []).map((inq) => [inq.id, inq.status]));
+        const inqUpdates = [];
         for (const inq of mergedState.inquiries || []) {
-          if (inq?.id && inq?.status) {
-            await env.DB.prepare('UPDATE inquiries SET status = ? WHERE id = ? AND status != ?')
-              .bind(inq.status, inq.id, inq.status).run();
+          if (inq?.id && inq?.status && prevInqStatus.get(inq.id) !== inq.status) {
+            inqUpdates.push(
+              env.DB.prepare('UPDATE inquiries SET status = ? WHERE id = ? AND status != ?')
+                .bind(inq.status, inq.id, inq.status)
+            );
           }
         }
-
-        // Save automatic cloud restore checkpoint every 5 versions (and on first save)
-        if (nextVersion === 2 || nextVersion % 5 === 0) {
-          await env.DB.prepare(
-            'INSERT INTO factory_backups (id, version, created_by, reason, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-          ).bind(crypto.randomUUID(), nextVersion, user.name, 'Auto Checkpoint', JSON.stringify(mergedState), now).run();
-          await env.DB.prepare(
-            'DELETE FROM factory_backups WHERE id NOT IN (SELECT id FROM factory_backups ORDER BY created_at DESC LIMIT 20)'
-          ).run();
+        if (inqUpdates.length > 0) {
+          await env.DB.batch(inqUpdates);
         }
 
-        await recordAudit(env, user, body.action || 'STATE_UPDATE', body.summary || `Updated records (v${nextVersion})`, request);
-        return json({ version: nextVersion, updatedAt: now, state: filterFactoryStateForUser(mergedState, user) });
+        // Save automatic chunked cloud restore checkpoint on migration, first save, and every 10 versions.
+        if (current.isLegacy || nextVersion === 2 || nextVersion % 10 === 0) {
+          await saveChunkedBackup(env.DB, {
+            id: crypto.randomUUID(),
+            version: nextVersion,
+            createdBy: user.name,
+            reason: current.isLegacy ? 'Pre-Row-Upgrade Checkpoint' : 'Auto Checkpoint',
+            stateData: mergedState,
+            createdAt: now,
+            prune: true,
+          });
+        }
+
+        await recordAudit(
+          env,
+          user,
+          body.action || 'STATE_UPDATE',
+          body.summary || `Updated ${saveResult.writes} record(s) (v${nextVersion})`,
+          request
+        );
+        return json({
+          version: nextVersion,
+          updatedAt: now,
+          writes: saveResult.writes,
+          storageMode: 'rows',
+          state: filterFactoryStateForUser(mergedState, user),
+        });
       }
 
       if (url.pathname === '/api/backups' && request.method === 'GET') {
         if (!canManageUsers(user.role)) return json({ error: 'Forbidden.' }, 403);
         const { results } = await env.DB.prepare(
-          'SELECT id, version, created_by, reason, created_at, LENGTH(data_json) AS size_bytes FROM factory_backups ORDER BY created_at DESC LIMIT 20'
+          'SELECT id, version, created_by, reason, created_at, data_json FROM factory_backups ORDER BY created_at DESC, version DESC LIMIT 20'
         ).all();
-        return json({ backups: results });
+        const backups = (results || []).map((row) => {
+          const meta = parseBackupMeta(row);
+          return {
+            id: row.id,
+            version: row.version,
+            created_by: row.created_by,
+            reason: row.reason,
+            created_at: row.created_at,
+            size_bytes: meta.sizeBytes,
+            chunks: meta.chunks,
+          };
+        });
+        return json({ backups });
       }
 
       if (url.pathname === '/api/backups' && request.method === 'POST') {
@@ -564,11 +607,17 @@ export default {
         const current = await ensureFactoryState(env);
         const now = new Date().toISOString();
         const id = crypto.randomUUID();
-        await env.DB.prepare(
-          'INSERT INTO factory_backups (id, version, created_by, reason, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-        ).bind(id, current.version, user.name, 'Manual Cloud Backup', JSON.stringify(current.data), now).run();
-        await recordAudit(env, user, 'CLOUD_BACKUP', `Saved cloud backup v${current.version}`, request);
-        return json({ id, version: current.version, created_at: now }, 201);
+        const saved = await saveChunkedBackup(env.DB, {
+          id,
+          version: current.version,
+          createdBy: user.name,
+          reason: 'Manual Cloud Backup',
+          stateData: current.data,
+          createdAt: now,
+          prune: true,
+        });
+        await recordAudit(env, user, 'CLOUD_BACKUP', `Saved cloud backup v${current.version} (${saved.chunks} chunk(s))`, request);
+        return json({ id, version: current.version, created_at: now, size_bytes: saved.sizeBytes, chunks: saved.chunks }, 201);
       }
 
       if (url.pathname === '/api/backups/restore' && request.method === 'POST') {
@@ -576,17 +625,22 @@ export default {
         const body = await readJson(request);
         const backup = await env.DB.prepare('SELECT * FROM factory_backups WHERE id = ?').bind(String(body?.backupId || '')).first();
         if (!backup) return json({ error: 'Backup not found.' }, 404);
+        const restoredState = await loadBackupState(env.DB, backup);
         const current = await ensureFactoryState(env);
-        const nextVersion = current.version + 1;
         const now = new Date().toISOString();
-        const updated = await compareAndSaveFactorySnapshot(env.DB, {
-          dataJson: backup.data_json, expectedVersion: current.version, actorId: user.id, timestamp: now,
+        const saveResult = await compareAndSaveFactoryRows(env.DB, {
+          prevSnapshot: current,
+          nextState: restoredState,
+          expectedVersion: current.version,
+          actorId: user.id,
+          timestamp: now,
+          replaceAll: true,
         });
-        if (!updated) {
+        if (!saveResult.ok) {
           return json({ error: 'Factory data was updated by another user. Reload and recheck the changes before retrying.' }, 409);
         }
         await recordAudit(env, user, 'CLOUD_RESTORE', `Restored cloud backup from ${backup.created_at}`, request);
-        return json({ version: nextVersion, state: JSON.parse(backup.data_json) });
+        return json({ version: saveResult.version, state: restoredState, storageMode: 'rows' });
       }
 
       if (url.pathname === '/api/audit-logs' && request.method === 'GET') {
