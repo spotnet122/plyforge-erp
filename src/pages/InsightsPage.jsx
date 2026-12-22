@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart3, Download, TrendingUp } from 'lucide-react';
 import { analyzeFactory } from '../utils/factoryInsights';
+import { analyzeEfficiencyAndTraps } from '../utils/ceoIntelligence';
 import { currentMonthISO, exportRowsToCSV, fmtINR, todayISO } from '../utils/plywoodMath';
 
 export default function InsightsPage({ data, theme = {}, showToast }) {
@@ -28,6 +29,7 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
   }, [periodMode, fromDate, toDate]);
 
   const report = useMemo(() => analyzeFactory(data, todayISO(), activePeriod), [data, activePeriod]);
+  const traps = useMemo(() => analyzeEfficiencyAndTraps(data, todayISO()), [data]);
   const areas = ['All', ...new Set(report.findings.map((item) => item.area))];
   const findings = area === 'All' ? report.findings : report.findings.filter((item) => item.area === area);
   const metrics = report.metrics;
@@ -237,6 +239,62 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
               </tbody>
             </table>
           </div>
+        </section>
+
+        <section className={`rounded-2xl p-4 min-w-0 ${t.cardBg}`}>
+          <h3 className={`mb-1 text-xs font-black uppercase tracking-wider ${t.textMain}`}>Dead Stock &amp; Cash Trap</h3>
+          <p className={`mb-2 text-[11px] ${t.textMuted}`}>Unsold SKUs tying up working capital ({fmtINR(traps.deadStockTotalValue)} total).</p>
+          {traps.deadStock.length === 0 ? (
+            <p className={`text-xs ${t.textMuted}`}>No dead stock flagged.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className={t.tableHead}>
+                  <tr><th className="px-2 py-1.5">SKU</th><th className="px-2 py-1.5 text-right">Idle</th><th className="px-2 py-1.5 text-right">Locked ₹</th><th className="px-2 py-1.5 text-right">Clearance</th></tr>
+                </thead>
+                <tbody className={`divide-y ${t.divideCls}`}>
+                  {traps.deadStock.map((d) => (
+                    <tr key={d.productId} className={t.tableRowHover}>
+                      <td className={`px-2 py-1.5 font-semibold ${t.textMain}`}>{d.name} ({d.sheetStock} sh)</td>
+                      <td className="px-2 py-1.5 text-right font-mono">{d.daysIdle}d</td>
+                      <td className="px-2 py-1.5 text-right font-mono text-amber-700">{fmtINR(d.lockedValue)}</td>
+                      <td className="px-2 py-1.5 text-right font-mono">-{d.suggestedDiscountPct}% ({fmtINR(d.cashReleaseEstimate)})</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section className={`rounded-2xl p-4 min-w-0 ${t.cardBg}`}>
+          <h3 className={`mb-1 text-xs font-black uppercase tracking-wider ${t.textMain}`}>Contractor Waste &amp; Diesel Efficiency</h3>
+          <p className={`mb-2 text-[11px] ${t.textMuted}`}>
+            Diesel: {traps.fuel.litresPerHour ?? '—'} L/hr · {traps.fuel.costPer100Sheets !== null ? fmtINR(traps.fuel.costPer100Sheets) + ' / 100 sh' : 'Log fuel & output'}
+            {traps.fuel.dieselSpike && <span className="ml-1 font-bold text-rose-600">(+{traps.fuel.dieselSpike.spikePct}% spike!)</span>}
+          </p>
+          {traps.contractorRanking.length === 0 ? (
+            <p className={`text-xs ${t.textMuted}`}>No approved contractor jobs to rank yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className={t.tableHead}>
+                  <tr><th className="px-2 py-1.5">Contractor</th><th className="px-2 py-1.5 text-right">Jobs</th><th className="px-2 py-1.5 text-right">Waste %</th><th className="px-2 py-1.5 text-right">Reject %</th><th className="px-2 py-1.5 text-right">Waste ₹</th></tr>
+                </thead>
+                <tbody className={`divide-y ${t.divideCls}`}>
+                  {traps.contractorRanking.map((c) => (
+                    <tr key={c.contractorId} className={t.tableRowHover}>
+                      <td className={`px-2 py-1.5 font-semibold ${t.textMain}`}>{c.name}</td>
+                      <td className="px-2 py-1.5 text-right font-mono">{c.jobs}</td>
+                      <td className={`px-2 py-1.5 text-right font-mono ${c.wastePct > 5 ? 'text-rose-600 font-bold' : ''}`}>{c.wastePct}%</td>
+                      <td className={`px-2 py-1.5 text-right font-mono ${c.rejectPct > 5 ? 'text-rose-600 font-bold' : ''}`}>{c.rejectPct}%</td>
+                      <td className="px-2 py-1.5 text-right font-mono">{fmtINR(c.wasteValue)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
 
         <section className={`rounded-2xl p-4 min-w-0 xl:col-span-2 ${t.cardBg}`}>

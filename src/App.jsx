@@ -459,7 +459,7 @@ function FactoryApp({ data, authUser, onLogout }) {
           {activeNav === 'ceo' && (
             <>
               <Briefing data={data} theme={theme} go={handleNavigate} />
-              <FactoryCEOPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} onNavigate={handleNavigate} onSaveAction={(action) => factoryStore.saveCEOAction(action)} />
+              <FactoryCEOPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} onNavigate={handleNavigate} onSaveAction={(action) => factoryStore.saveCEOAction(action)} onSaveSettings={(patch) => factoryStore.updateSettings(patch)} />
               <FactoryOperationsPanel data={data} theme={theme} showToast={showToast} onSave={(type, row) => factoryStore.saveCEOOperations(type, row)} />
               <FactoryRecordSearch theme={theme} connected={Boolean(authUser)} />
             </>

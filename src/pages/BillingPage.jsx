@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
 import PriceComparison from '../components/PriceComparison';
+import { analyzeDealerComparison } from '../utils/ceoIntelligence';
 import { whatsappLink } from '../utils/sharing';
 import { calcItemTotals, calcBillTotals, fmtINR, todayISO } from '../utils/plywoodMath';
 
@@ -465,6 +466,17 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                   unit="Sq.Ft"
                   value={draftRate}
                   effectiveValue={Number(draftRate || 0) * (1 - Number(draftDisc || 0) / 100)}
+                  dealerIntel={analyzeDealerComparison({
+                    bills: data.bills,
+                    creditNotes: data.creditNotes,
+                    parties: data.parties,
+                    product: selectedSku,
+                    partyId,
+                    draftRate,
+                    draftDisc,
+                    draftQty: draftSheets,
+                    settings: data.settings,
+                  })}
                   entries={data.bills.filter((bill) => bill.status !== 'VOID').flatMap((bill) =>
                     (bill.items || []).filter((item) => item.productId === selectedProdId).map((item) => ({
                       id: bill.id, reference: bill.billNumber, date: bill.date, party: bill.partyName, qty: item.qty, rate: item.ratePerSqFt,

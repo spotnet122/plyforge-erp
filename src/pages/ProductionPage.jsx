@@ -18,6 +18,7 @@ import { factoryStore } from '../services/factoryStore';
 import PriceComparison from '../components/PriceComparison';
 import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
 import { orderStatus, purchaseComparables, receiptRates } from '../utils/purchasing';
+import { analyzeSupplierComparison } from '../utils/ceoIntelligence';
 
 export default function ProductionPage({ data, theme, showToast }) {
   const [subTab, setSubTab] = useState('press'); // 'press' | 'raw' | 'suppliers'
@@ -783,20 +784,20 @@ export default function ProductionPage({ data, theme, showToast }) {
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate / {inwardModal.unit} (₹)</label>
                 <input type="number" min="0" step="any" value={inwardForm.rate} onChange={(e) => setInwardForm({ ...inwardForm, rate: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
                 {(() => {
-                  const comparable = purchaseComparables(data.purchaseBills, { rawId: inwardModal.id, unit: inwardModal.unit, grade: inwardForm.grade, thickness: inwardForm.thickness });
-                  const current = receiptRates(inwardForm);
+                  const spec = { rawId: inwardModal.id, unit: inwardModal.unit, grade: inwardForm.grade, thickness: inwardForm.thickness };
+                  const supplierIntel = analyzeSupplierComparison(data.purchaseBills, spec, inwardForm);
+                  const comparable = purchaseComparables(data.purchaseBills, spec);
+                  const current = supplierIntel.current;
                   const supplier = (data.suppliers || []).find(row => row.id === inwardForm.supplierId);
                   const same = comparable.filter(b => supplier && b.supplierId === supplier.id);
-                  const other = comparable.filter(b => b.supplierId && b.supplierId !== supplier?.id);
-                  const seen = new Set();
-                  const rows = other.filter(b => !seen.has(b.supplierId) && seen.add(b.supplierId));
+                  const rows = supplierIntel.others;
                   return <div className="space-y-1">
-                    <p>Same supplier · same material, grade, thickness and unit</p>
-                    <PriceComparison kind="Purchase" unit={inwardModal.unit} value={inwardForm.rate} effectiveValue={current.landed ?? undefined} entries={same.map(b => ({ ...b, reference: b.grnNumber, party: b.supplierName, effectiveRate: receiptRates(b).landed }))} />
-                    <details><summary>Other suppliers · last comparable receipts ({rows.length})</summary>
-                      {rows.map(b => { const rates = receiptRates(b); return <p key={b.id}>{b.supplierName} · {b.date}: ₹{rates.quoted.toFixed(2)} quoted · ₹{rates.landed?.toFixed(2)} landed{rates.rejectPct != null ? ' · ' + rates.rejectPct.toFixed(1) + '% receipt rejects' : ''}{current.landed != null && rates.landed != null ? ' · current differs by ₹' + (current.landed - rates.landed).toFixed(2) : ''}</p>; })}
+                    <p>Same supplier vs others · same material, grade, thickness and unit</p>
+                    <PriceComparison kind="Purchase" unit={inwardModal.unit} value={inwardForm.rate} effectiveValue={current.landed ?? undefined} supplierIntel={supplierIntel} entries={same.map(b => ({ ...b, reference: b.grnNumber, party: b.supplierName, effectiveRate: receiptRates(b).landed }))} />
+                    <details><summary>All other suppliers ({rows.length})</summary>
+                      {rows.map(o => <p key={o.supplierId}>{o.supplierName} · {o.lastDate}: ₹{o.lastQuoted.toFixed(2)} quoted · ₹{o.lastLanded?.toFixed(2)} landed{o.rejectPct != null ? ' · ' + o.rejectPct.toFixed(1) + '% avg reject' : ''}{o.deltaVsCurrent != null ? ' · current differs by ₹' + o.deltaVsCurrent.toFixed(2) : ''}</p>)}
                     </details>
-                    <p>Pre-tax recorded rates. Landed includes freight per accepted unit; drying losses require measured usable quantity. Unspecified grades compare only with unspecified grades.</p>
+                    <p>Pre-tax recorded rates. Landed includes freight per accepted unit; drying losses require measured usable quantity.</p>
                   </div>;
                 })()}
               </div>

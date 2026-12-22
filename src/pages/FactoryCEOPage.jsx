@@ -1,11 +1,13 @@
 import React,{useState} from 'react';
 import {capacityPlan,dailyActual,factoryExceptions} from '../utils/factoryCEO.js';
 import {analyzeFactory} from '../utils/factoryInsights.js';
+import {getCEORules} from '../utils/ceoIntelligence.js';
+import CEOIntelligencePanel from '../components/CEOIntelligencePanel.jsx';
 import {todayISO,fmtINR} from '../utils/plywoodMath.js';
 
 const fields=[['workers','Workers'],['hours','Hours per worker'],['unitsPerWorkerHour','Units per worker-hour'],['presses','Presses'],['pressHours','Run hours per press'],['cycleMinutes','Minutes / cycle'],['unitsPerCycle','Units / cycle'],['plannedLossPct','Expected reject %']];
-export default function FactoryCEOPage({data,theme:t,onSaveAction}) {
- const [day,setDay]=useState(todayISO),[sku,setSku]=useState(''),[inputs,setInputs]=useState({}),[materials,setMaterials]=useState([{id:'',available:'',perUnit:''}]),[days,setDays]=useState({}),[draft,setDraft]=useState(null);
+export default function FactoryCEOPage({data,theme:t,showToast,onNavigate,onSaveAction,onSaveSettings}) {
+ const [day,setDay]=useState(todayISO),[sku,setSku]=useState(''),[inputs,setInputs]=useState({}),[materials,setMaterials]=useState([{id:'',available:'',perUnit:''}]),[days,setDays]=useState(()=>getCEORules(data.settings)),[draft,setDraft]=useState(null);
  const plan=capacityPlan({...inputs,material:materials.map(x=>x.id?x:{})});
  const actual=dailyActual(data,day,sku);const alerts=factoryExceptions(data,day,days);
  const insights=analyzeFactory(data,day,{fromDate:day,toDate:day});
@@ -17,7 +19,8 @@ export default function FactoryCEOPage({data,theme:t,onSaveAction}) {
  const savedShifts=(data.ceoShiftPlans||[]).filter(p=>p.date===day&&p.skuId===sku);
  const metrics=[['QC accepted',actual.accepted],['Rejected',actual.reject],['Awaiting QC',actual.pending],['Logged press runs',actual.loggedRuns],['Recorded cycles',actual.cycles]];
  return <main className="space-y-4">
- <header className="rounded-2xl bg-slate-900 text-white p-5"><p className="text-xs uppercase tracking-widest text-emerald-300">PlyForge • Operations</p><h2 className="text-2xl font-black">Factory CEO</h2><p className="text-sm text-slate-200">Daily production, costs and decisions. Recommendations do not place orders, post stock or send messages.</p></header>
+ <header className="rounded-2xl bg-slate-900 text-white p-5"><p className="text-xs uppercase tracking-widest text-emerald-300">PlyForge • Operations</p><h2 className="text-2xl font-black">Factory CEO</h2><p className="text-sm text-slate-200">Daily production, manpower, costs, leaks and decisions. Recommendations do not place orders, post stock or send messages.</p></header>
+ <CEOIntelligencePanel data={data} theme={t} day={day} showToast={showToast} onNavigate={onNavigate} onSaveSettings={onSaveSettings} />
  {!((data.rawMaterials||[]).length && (data.finishedProducts||[]).length && (data.contractors||[]).length) && <section className={panel}><h3 className="font-black">Start here · factory setup</h3><p className="text-sm">Start with suppliers and raw materials in Purchase &amp; Press, plywood/door SKUs in Godown Stock, and onsite teams in Contractor Jobs. Receive the first real lot before recording drying or an issue. </p></section>}
  <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">Business day<input type="date" value={day} onChange={e=>e.target.value&&setDay(e.target.value)} className={field}/></label><label className="text-xs font-bold">Output SKU<select value={sku} onChange={e=>{setSku(e.target.value);setInputs({});setMaterials([{id:'',available:'',perUnit:''}]);}} className={field}><option value="">All products (actuals only)</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} · {p.thickness} · {p.sizeId}</option>)}</select></label></div>
  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">{metrics.map(([k,v])=><div key={k} className={panel}><div className="text-xs">{k}</div><strong className="text-xl">{v}</strong></div>)}</div>

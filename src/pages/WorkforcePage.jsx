@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
 import { currentMonthISO, fmtINR, todayISO } from '../utils/plywoodMath';
+import { analyzeManpowerAndDemand } from '../utils/ceoIntelligence';
 
 export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast }) {
   const [subTab, setSubTab] = useState('haziri');
@@ -47,6 +48,7 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
     mode: 'Cash',
   });
 
+  const manpower = useMemo(() => analyzeManpowerAndDemand(data, attDate), [data, attDate]);
   const employees = useMemo(() => {
     return data.employees.filter((e) => payFilter === 'ALL' || e.payType === payFilter);
   }, [data.employees, payFilter]);
@@ -215,6 +217,40 @@ export default function WorkforcePage({ data, theme, onPreviewPayslip, showToast
           >
             <Plus className="w-3.5 h-3.5" /> Add Staff
           </button>
+        </div>
+      </div>
+
+      {/* Manpower Productivity & Demand Strip */}
+      <div className="grid gap-2 grid-cols-2 lg:grid-cols-4 text-xs">
+        <div className={`${theme.cardBg} rounded-xl p-2.5`}>
+          <div className={`text-[10px] font-bold uppercase ${theme.textMuted}`}>Sheets / Worker-Day</div>
+          <div className={`text-base font-black font-mono ${theme.textMain}`}>{manpower.avgSheetsPerWorkerDay ?? '—'}</div>
+          <div className={`text-[10px] ${theme.textMuted}`}>30d benchmark: {manpower.benchmarkSheetsPerWorkerDay ?? '—'}</div>
+        </div>
+        <div className={`${theme.cardBg} rounded-xl p-2.5`}>
+          <div className={`text-[10px] font-bold uppercase ${theme.textMuted}`}>Avg Wage / Sheet</div>
+          <div className={`text-base font-black font-mono ${theme.textMain}`}>{manpower.avgWagePerSheet !== null ? fmtINR(manpower.avgWagePerSheet) : '—'}</div>
+          <div className={`text-[10px] ${theme.textMuted}`}>{manpower.totalProdSheets30d} sheets (30d)</div>
+        </div>
+        <div className={`rounded-xl p-2.5 border ${manpower.lowOutputFlag ? 'border-rose-400 bg-rose-50 text-rose-950' : `${theme.cardBg}`}`}>
+          <div className="text-[10px] font-bold uppercase">Shift Output Flag</div>
+          <div className="text-xs font-black mt-0.5">
+            {manpower.lowOutputFlag ? `−${manpower.lowOutputFlag.pctDrop}% (${fmtINR(manpower.lowOutputFlag.estimatedWageLoss)} loss)` : 'On track'}
+          </div>
+          <div className="text-[10px]">
+            {manpower.lowOutputFlag ? `${manpower.lowOutputFlag.date}: ${manpower.lowOutputFlag.actualSheets} sh` : 'No low-output flag'}
+          </div>
+        </div>
+        <div className={`rounded-xl p-2.5 border ${manpower.demandGap.status === 'SHORT_STAFF' ? 'border-amber-400 bg-amber-50 text-amber-950' : `${theme.cardBg}`}`}>
+          <div className="text-[10px] font-bold uppercase">7d Demand vs Staff</div>
+          <div className="text-xs font-black mt-0.5">
+            {manpower.demandGap.status === 'SHORT_STAFF'
+              ? `Short ${manpower.demandGap.gap7d} sh (+${manpower.demandGap.extraWorkerDaysNeeded} wd)`
+              : manpower.demandGap.status === 'IDLE'
+              ? 'Headroom available'
+              : `Demand ${manpower.demandGap.totalDemand} sh`}
+          </div>
+          <div className="text-[10px]">Cap: {manpower.demandGap.weeklyCapacity ?? '—'}/wk</div>
         </div>
       </div>
 

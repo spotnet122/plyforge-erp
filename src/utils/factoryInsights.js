@@ -32,8 +32,15 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
   }
   const purchasesByMaterial = new Map();
   for (const bill of data.purchaseBills || []) {
-    if (!purchasesByMaterial.has(bill.rawId)) purchasesByMaterial.set(bill.rawId, []);
-    purchasesByMaterial.get(bill.rawId).push(bill);
+    // Compare only matching material + unit + grade + thickness so unlike specs never raise false alarms.
+    const specKey = [
+      bill.rawId || '',
+      String(bill.unit || '').trim().toLowerCase(),
+      String(bill.purchaseDetails?.grade || '').trim().toLowerCase(),
+      String(bill.purchaseDetails?.thickness || '').trim().toLowerCase(),
+    ].join('|');
+    if (!purchasesByMaterial.has(specKey)) purchasesByMaterial.set(specKey, []);
+    purchasesByMaterial.get(specKey).push(bill);
   }
   for (const history of purchasesByMaterial.values()) {
     history.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
