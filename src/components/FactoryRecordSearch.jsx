@@ -67,7 +67,7 @@ export default function FactoryRecordSearch({ theme, connected }) {
             <select className={field} value={filters.kind} onChange={(e) => changeFilters({ ...empty, kind: e.target.value })}>
               <option value="lots">Purchase lots</option>
               <option value="jobs">Contractor jobs</option>
-              <option value="sales">Sale / quote records</option>
+              <option value="sales">Sales bills</option>
               <option value="actions">CEO actions</option>
             </select>
           </label>

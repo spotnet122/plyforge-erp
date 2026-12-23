@@ -34,7 +34,7 @@ export function connect(user, notify) {
 
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'PlyForge-pending-' + Date.now() + '.json';
+    a.download = 'SSM-pending-' + Date.now() + '.json';
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 3000);
     exported = true;

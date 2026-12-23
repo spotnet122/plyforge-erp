@@ -75,7 +75,7 @@ class ErpErrorBoundary extends React.Component {
               onClick={() => window.location.reload()}
               className="rounded-xl bg-stone-900 px-4 py-2 text-xs font-bold text-white cursor-pointer"
             >
-              Reload PlyForge
+              Reload SSM Infratech
             </button>
           </section>
         </main>
@@ -165,8 +165,14 @@ export default function App() {
           apiAvailable={authState.apiAvailable}
           mustResetUser={authState.user?.mustResetPassword ? authState.user : null}
           onAuthenticated={async (user) => {
+            if (user?.mustResetPassword) {
+              setError('');
+              setAuthState((prev) => ({ ...prev, loading: false, apiAvailable: true, initialized: true, user }));
+              return;
+            }
             setAuthState((prev) => ({ ...prev, loading: true, apiAvailable: true, initialized: true }));
             try {
+              setError('');
               await loadRemoteForUser(user);
             } catch (err) {
               setError(err.message);
@@ -184,7 +190,7 @@ export default function App() {
       const url = URL.createObjectURL(new Blob([raw], { type: 'application/octet-stream' }));
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = 'plyforge-original.json';
+      anchor.download = 'ssm-infratech-original.json';
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
@@ -201,7 +207,7 @@ export default function App() {
     return (
       <main className="min-h-dvh bg-slate-50 p-6 text-slate-900 grid place-items-center">
         <section className="max-w-lg rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <h1 className="text-xl font-bold">Recover PlyForge records</h1>
+          <h1 className="text-xl font-bold">Recover SSM Infratech records</h1>
           <p>{factoryStore.recovery}</p>
           {error && (
             <p role="alert" className="text-red-700">
@@ -209,7 +215,7 @@ export default function App() {
             </p>
           )}
           <button type="button" className="underline" onClick={() => window.location.reload()}>
-            Retry opening PlyForge
+            Retry opening SSM Infratech
           </button>
           {typeof raw === 'string' && (
             <div className="border-t border-slate-200 pt-4 space-y-4">
@@ -294,6 +300,8 @@ export default function App() {
                 return;
               }
               disconnect.current?.();
+              factoryStore.data = null;
+              setData(null);
               setAuthState((prev) => ({ ...prev, user: null }));
             }}
           />

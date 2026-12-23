@@ -5,6 +5,7 @@ export const ROW_STORAGE_MARKER = 'rows';
 export const CHUNK_BACKUP_MARKER = 'chunks';
 export const BACKUP_CHUNK_CHARS = 250000; // Worst-case 4-byte UTF-8 = 1.0 MB, safely under D1's 2 MB row limit.
 export const MAX_CLOUD_BACKUPS = 20;
+export const MAX_RECORD_BYTES = 1900000; // Stay safely under D1's 2 MB per-row limit.
 
 const MAP_COLLECTIONS = new Set(['bomRecipes', 'attendance']);
 const SINGLETON_COLLECTIONS = new Set(['settings']);
@@ -16,6 +17,14 @@ function assertSafeKey(key) {
 
 const encoder = new TextEncoder();
 
+function assertRecordSize(collection, recordId, dataJson) {
+  if (encoder.encode(dataJson).byteLength > MAX_RECORD_BYTES) {
+    const err = new Error(`Record ${collection}/${recordId} exceeds the database row limit.`);
+    err.status = 413;
+    throw err;
+  }
+}
+
 export async function compareAndSaveFactorySnapshot(db, { dataJson, expectedVersion, actorId, timestamp }) {
   const result = await db
     .prepare('UPDATE factory_state SET data_json = ?, version = ?, updated_by = ?, updated_at = ? WHERE id = ? AND version = ?')
@@ -25,8 +34,7 @@ export async function compareAndSaveFactorySnapshot(db, { dataJson, expectedVers
 }
 
 export function isRowStorageMarker(rawJson) {
-  if (!rawJson || typeof rawJson !== 'string') return false;
-  if (!rawJson.includes('"__storage"')) return false;
+  if (!rawJson || typeof rawJson !== 'string' || !rawJson.startsWith('{"__storage":"rows"')) return false;
   try {
     const parsed = JSON.parse(rawJson);
     return parsed?.__storage === ROW_STORAGE_MARKER;
@@ -169,13 +177,18 @@ export function flattenFactoryState(state, prevSortMap = null) {
     assertSafeKey(collection);
     const colMap = new Map();
     if (SINGLETON_COLLECTIONS.has(collection)) {
-      const mergedSettings = { ...base.settings, ...(value || {}) };
-      colMap.set('main', { sortIndex: 0, dataJson: JSON.stringify(mergedSettings) });
+      const mergedSettings = { ...base.settings, ...(value && typeof value === 'object' && !Array.isArray(value) ? value : {}) };
+      const dataJson = JSON.stringify(mergedSettings);
+      assertRecordSize(collection, 'main', dataJson);
+      colMap.set('main', { sortIndex: 0, dataJson });
     } else if (MAP_COLLECTIONS.has(collection)) {
       const obj = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
       for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined) continue;
         assertSafeKey(k);
-        colMap.set(String(k), { sortIndex: 0, dataJson: JSON.stringify(v) });
+        const dataJson = JSON.stringify(v);
+        assertRecordSize(collection, k, dataJson);
+        colMap.set(String(k), { sortIndex: 0, dataJson });
       }
     } else if (Array.isArray(value)) {
       const usedIds = new Set();
@@ -187,10 +200,14 @@ export function flattenFactoryState(state, prevSortMap = null) {
       }
       const indices = assignStableSortIndices(ids, prevSortById);
       for (let i = 0; i < value.length; i++) {
-        colMap.set(ids[i], { sortIndex: indices[i], dataJson: JSON.stringify(value[i]) });
+        const dataJson = JSON.stringify(value[i]);
+        assertRecordSize(collection, ids[i], dataJson);
+        colMap.set(ids[i], { sortIndex: indices[i], dataJson });
       }
     } else if (value !== undefined) {
-      colMap.set(SINGLETON_KEY, { sortIndex: 0, dataJson: JSON.stringify(value) });
+      const dataJson = JSON.stringify(value);
+      assertRecordSize(collection, SINGLETON_KEY, dataJson);
+      colMap.set(SINGLETON_KEY, { sortIndex: 0, dataJson });
     }
     rows.set(collection, colMap);
   }
@@ -217,13 +234,15 @@ export function reassembleFactoryState(recordRows) {
     colSort.set(recordId, { sortIndex, dataJson: row.data_json });
 
     if (SINGLETON_COLLECTIONS.has(collection)) {
-      data[collection] = { ...data[collection], ...parsed };
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        data[collection] = { ...data[collection], ...parsed };
+      }
     } else if (MAP_COLLECTIONS.has(collection)) {
       if (!data[collection] || typeof data[collection] !== 'object' || Array.isArray(data[collection])) {
         data[collection] = {};
       }
       data[collection][recordId] = parsed;
-    } else if (recordId === SINGLETON_KEY) {
+    } else if (recordId === SINGLETON_KEY && !Array.isArray(data[collection])) {
       data[collection] = parsed;
     } else if (Array.isArray(data[collection])) {
       data[collection].push(parsed);
@@ -292,7 +311,7 @@ async function readSnapshot(db, collections) {
     const flat = flattenFactoryState(initial);
     const statements = [
       db
-        .prepare('INSERT INTO factory_state (id, data_json, version, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)')
+        .prepare('INSERT OR IGNORE INTO factory_state (id, data_json, version, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)')
         .bind('main', marker, 1, 'system', now),
     ];
     for (const [collection, colMap] of flat) {
@@ -300,13 +319,18 @@ async function readSnapshot(db, collections) {
         statements.push(
           db
             .prepare(
-              'INSERT OR REPLACE INTO factory_records (collection, record_id, sort_index, data_json, updated_at) VALUES (?, ?, ?, ?, ?)'
+              `INSERT OR IGNORE INTO factory_records (collection, record_id, sort_index, data_json, updated_at)
+               SELECT ?, ?, ?, ?, ?
+               WHERE EXISTS (SELECT 1 FROM factory_state WHERE id = 'main' AND version = 1 AND data_json = ?)`
             )
-            .bind(collection, recordId, entry.sortIndex, entry.dataJson, now)
+            .bind(collection, recordId, entry.sortIndex, entry.dataJson, now, marker)
         );
       }
     }
-    await db.batch(statements);
+    const [inserted] = await db.batch(statements);
+    if (!Number(inserted?.meta?.changes)) {
+      return readSnapshot(db, collections);
+    }
     return { raw: marker, data: initial, version: 1, updatedAt: now, isLegacy: false, recordMap: flat };
   }
 
@@ -328,13 +352,13 @@ async function readSnapshot(db, collections) {
     const placeholders = collections.map(() => '?').join(', ');
     ({ results } = await db
       .prepare(
-        `SELECT collection, record_id, sort_index, data_json FROM factory_records WHERE collection IN (${placeholders}) ORDER BY collection ASC, sort_index ASC`
+        `SELECT collection, record_id, sort_index, data_json FROM factory_records WHERE collection IN (${placeholders}) ORDER BY collection ASC, sort_index ASC, record_id ASC`
       )
       .bind(...collections)
       .all());
   } else {
     ({ results } = await db
-      .prepare('SELECT collection, record_id, sort_index, data_json FROM factory_records ORDER BY collection ASC, sort_index ASC')
+      .prepare('SELECT collection, record_id, sort_index, data_json FROM factory_records ORDER BY collection ASC, sort_index ASC, record_id ASC')
       .all());
   }
   const { data, sortMap } = reassembleFactoryState(results || []);

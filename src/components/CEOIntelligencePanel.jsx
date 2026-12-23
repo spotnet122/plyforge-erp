@@ -14,6 +14,9 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
   const input = `w-full rounded-lg px-2 py-1.5 text-xs font-mono ${theme.inputBg || 'border border-stone-300 bg-white text-stone-900'}`;
   const muted = theme.textMuted || 'text-stone-500';
   const main = theme.textMain || 'text-stone-900';
+  const soft = theme.textSoft || 'text-stone-700';
+  const subtle = theme.subtleBg || 'bg-stone-50 border-stone-200 text-stone-900';
+  const rowBorder = theme.divideCls || 'border-stone-200';
 
   const mp = playbook.manpower;
   const { fuel, deadStock, deadStockTotalValue, contractorRanking } = playbook.traps;
@@ -98,7 +101,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           <div
-            className={`rounded-xl p-3 border ${playbook.leaksTotalRs > 0 ? 'border-rose-200 bg-rose-50 text-rose-950' : 'border-stone-200 bg-stone-50 text-stone-900'}`}
+            className={`rounded-xl p-3 border ${playbook.leaksTotalRs > 0 ? 'border-rose-200 bg-rose-50 text-rose-950' : subtle}`}
           >
             <div className="text-[10px] font-bold uppercase tracking-wide">Leaks / Savings Found</div>
             <div className="text-lg font-black font-mono">{fmtINR(playbook.leaksTotalRs)}</div>
@@ -120,7 +123,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
         </div>
 
         {showRules && (
-          <form onSubmit={handleSaveRules} className="rounded-xl border border-teal-200 bg-teal-50/70 p-3 space-y-2 text-stone-900">
+          <form onSubmit={handleSaveRules} className={`rounded-xl border border-teal-500/40 bg-teal-500/10 p-3 space-y-2 ${main}`}>
             <div className="text-xs font-black">Saved Factory Alert &amp; Margin Rules</div>
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
               {[
@@ -146,7 +149,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
               ))}
             </div>
             <div className="flex gap-2 justify-end">
-              <button type="button" onClick={() => setShowRules(false)} className="rounded-lg px-2.5 py-1 text-xs font-bold text-stone-600 cursor-pointer">
+              <button type="button" onClick={() => setShowRules(false)} className={`rounded-lg px-2.5 py-1 text-xs font-bold cursor-pointer ${muted}`}>
                 Cancel
               </button>
               <button type="submit" className="rounded-lg bg-teal-700 px-3 py-1 text-xs font-bold text-white cursor-pointer hover:bg-teal-600">
@@ -170,16 +173,16 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
         ) : (
           <div className="space-y-2">
             {playbook.rankedActions.slice(0, 8).map((item) => (
-              <article key={item.id} className="rounded-xl border border-stone-200 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <article key={item.id} className={`rounded-xl border ${rowBorder} p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2`}>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase">
                     <span className={`rounded px-1.5 py-0.5 ${badgeClass(item.kind)}`}>{item.kind}</span>
                     <span className={muted}>{item.category}</span>
-                    {item.impactRs > 0 && <span className="font-mono text-stone-900">Impact: {fmtINR(item.impactRs)}</span>}
+                    {item.impactRs > 0 && <span className={`font-mono ${main}`}>Impact: {fmtINR(item.impactRs)}</span>}
                   </div>
                   <div className={`text-xs font-bold mt-0.5 ${main}`}>{item.title}</div>
                   <div className={`text-[11px] ${muted}`}>{item.evidence}</div>
-                  <div className="text-[11px] font-semibold text-teal-700">{item.action}</div>
+                  <div className={`text-[11px] font-semibold ${soft}`}>{item.action}</div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {item.draft && (
@@ -197,7 +200,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
                     <button
                       type="button"
                       onClick={() => onNavigate(item.nav)}
-                      className="rounded-lg border border-stone-300 px-2.5 py-1 text-[10px] font-bold cursor-pointer hover:bg-stone-100"
+                      className={`rounded-lg border ${rowBorder} px-2.5 py-1 text-[10px] font-bold cursor-pointer ${subtle}`}
                     >
                       Open
                     </button>
@@ -232,7 +235,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
             </div>
           )}
           <div
-            className={`rounded-xl p-2.5 text-xs border ${mp.demandGap.status === 'SHORT_STAFF' ? 'border-amber-400 bg-amber-50 text-amber-950' : 'border-stone-200 bg-stone-50 text-stone-900'}`}
+            className={`rounded-xl p-2.5 text-xs border ${mp.demandGap.status === 'SHORT_STAFF' ? 'border-amber-400 bg-amber-50 text-amber-950' : subtle}`}
           >
             <strong>7 days through {mp.demandGap.deadline}</strong>
             <p>
@@ -254,7 +257,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead>
-                  <tr className="text-[10px] uppercase text-stone-500">
+                  <tr className={`text-[10px] uppercase ${muted}`}>
                     <th className="py-1">SKU</th>
                     <th className="py-1 text-right">Own / Sh</th>
                     <th className="py-1 text-right">Contractor / Sh</th>
@@ -268,7 +271,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
                       <td className="py-1.5 text-right font-mono">{fmtINR(c.ownPerSheet)}</td>
                       <td className="py-1.5 text-right font-mono">{fmtINR(c.ctrPerSheet)}</td>
                       <td
-                        className={`py-1.5 text-right font-bold ${c.winner === 'IN_HOUSE' ? 'text-emerald-700' : c.winner === 'CONTRACTOR' ? 'text-amber-700' : ''}`}
+                        className={`py-1.5 text-right font-bold ${c.winner === 'IN_HOUSE' ? 'text-emerald-500' : c.winner === 'CONTRACTOR' ? 'text-amber-500' : ''}`}
                       >
                         {c.winner === 'IN_HOUSE' ? 'In-House' : c.winner === 'CONTRACTOR' ? 'Contractor' : 'Tie'}
                       </td>
@@ -290,7 +293,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
           ) : (
             <table className="w-full text-xs text-left">
               <thead>
-                <tr className="text-[10px] uppercase text-stone-500">
+                <tr className={`text-[10px] uppercase ${muted}`}>
                   <th className="py-1">SKU</th>
                   <th className="py-1 text-right">Sheets</th>
                   <th className="py-1 text-right">Est. Profit</th>
@@ -304,7 +307,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
                       {p.name} ({p.size})
                     </td>
                     <td className="py-1.5 text-right font-mono">{p.qty}</td>
-                    <td className="py-1.5 text-right font-mono font-bold text-emerald-700">{fmtINR(p.estimatedMargin)}</td>
+                    <td className="py-1.5 text-right font-mono font-bold text-emerald-500">{fmtINR(p.estimatedMargin)}</td>
                     <td className="py-1.5 text-right font-mono">{p.marginPct}%</td>
                   </tr>
                 ))}
@@ -336,7 +339,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
       {/* Daily Brief Preview */}
       <details className={card}>
         <summary className={`cursor-pointer text-xs font-black uppercase tracking-wider ${main}`}>Preview Daily CEO Brief (WhatsApp Text)</summary>
-        <pre className="whitespace-pre-wrap rounded-xl bg-stone-50 border p-3 text-xs font-sans text-stone-800">{briefText}</pre>
+        <pre className={`whitespace-pre-wrap rounded-xl border p-3 text-xs font-sans ${subtle}`}>{briefText}</pre>
       </details>
     </div>
   );

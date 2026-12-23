@@ -123,7 +123,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
 
   // Modals
   const [showAddParty, setShowAddParty] = useState(false);
-  const [newParty, setNewParty] = useState({ name: '', phone: '', city: '', gstin: '', creditLimit: '300000' });
+  const [newParty, setNewParty] = useState({ name: '', phone: '', city: '', gstin: '', creditLimit: '300000', creditDays: '30' });
   const [partyError, setPartyError] = useState('');
   const [payModalParty, setPayModalParty] = useState(null);
   const [payAmt, setPayAmt] = useState('');
@@ -300,7 +300,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
       setPartyId(p.id);
       setPartyError('');
       setShowAddParty(false);
-      setNewParty({ name: '', phone: '', city: '', gstin: '', creditLimit: '300000' });
+      setNewParty({ name: '', phone: '', city: '', gstin: '', creditLimit: '300000', creditDays: '30' });
       showToast(`Dealer "${p.name}" added.`);
     } catch (error) {
       setPartyError(error.message);
@@ -1491,14 +1491,33 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
               onChange={(e) => setNewParty({ ...newParty, gstin: e.target.value })}
               className={`w-full px-3 py-2 rounded-xl font-mono uppercase ${theme.inputBg}`}
             />
-            <input
-              aria-label="Credit Limit ₹"
-              type="number"
-              placeholder="Credit Limit ₹"
-              value={newParty.creditLimit}
-              onChange={(e) => setNewParty({ ...newParty, creditLimit: e.target.value })}
-              className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
-            />
+            <div className="grid grid-cols-2 gap-2">
+              <label className={`text-[10px] font-bold ${theme.textSoft}`}>
+                Credit Limit ₹
+                <input
+                  aria-label="Credit Limit ₹"
+                  type="number"
+                  min="0"
+                  placeholder="Credit Limit ₹"
+                  value={newParty.creditLimit}
+                  onChange={(e) => setNewParty({ ...newParty, creditLimit: e.target.value })}
+                  className={`mt-1 w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+                />
+              </label>
+              <label className={`text-[10px] font-bold ${theme.textSoft}`}>
+                Credit Days
+                <input
+                  aria-label="Credit Days"
+                  type="number"
+                  min="0"
+                  max="365"
+                  placeholder="30"
+                  value={newParty.creditDays}
+                  onChange={(e) => setNewParty({ ...newParty, creditDays: e.target.value })}
+                  className={`mt-1 w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`}
+                />
+              </label>
+            </div>
             <div className="flex gap-2">
               <button type="button" onClick={() => setShowAddParty(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>
                 Cancel

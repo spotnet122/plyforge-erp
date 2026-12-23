@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { capacityPlan, dailyActual, factoryExceptions } from '../utils/factoryCEO.js';
 import { analyzeFactory } from '../utils/factoryInsights.js';
 import { getCEORules } from '../utils/ceoIntelligence.js';
@@ -22,6 +22,10 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
     [materials, setMaterials] = useState([{ id: '', available: '', perUnit: '' }]),
     [days, setDays] = useState(() => getCEORules(data.settings)),
     [draft, setDraft] = useState(null);
+  const rulesKey = JSON.stringify(getCEORules(data.settings));
+  useEffect(() => {
+    setDays(JSON.parse(rulesKey));
+  }, [rulesKey]);
   const plan = capacityPlan({ ...inputs, material: materials.map((x) => (x.id ? x : {})) });
   const actual = dailyActual(data, day, sku);
   const alerts = factoryExceptions(data, day, days);
@@ -43,7 +47,7 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
   return (
     <main className="space-y-4">
       <header className="rounded-2xl bg-slate-900 text-white p-5">
-        <p className="text-xs uppercase tracking-widest text-emerald-300">PlyForge • Operations</p>
+        <p className="text-xs uppercase tracking-widest text-emerald-300">SSM Infratech • Operations</p>
         <h2 className="text-2xl font-black">Factory CEO</h2>
         <p className="text-sm text-slate-200">
           Daily production, manpower, costs, leaks and decisions. Recommendations do not place orders, post stock or send messages.

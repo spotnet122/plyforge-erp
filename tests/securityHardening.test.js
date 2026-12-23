@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../worker/index.js';
 import { parseCookies, verifyPassword } from '../worker/auth.js';
-import { flattenFactoryState, reassembleFactoryState } from '../worker/factorySnapshot.js';
+import { flattenFactoryState, isRowStorageMarker, reassembleFactoryState, loadFactorySnapshot, saveChunkedBackup } from '../worker/factorySnapshot.js';
+import { documentSales, salesBreakdown } from '../src/utils/finance.js';
 import { createEmptyFactoryData } from '../src/data/emptyFactoryData.js';
 import { makeEnv, client } from './localD1.js';
 
@@ -169,4 +170,137 @@ test('lockout resets failed_attempts after expiry instead of permanently re-lock
   const row = env.sql.prepare('SELECT failed_attempts, locked_until FROM users WHERE phone = ?').get('9000000001');
   assert.equal(row.failed_attempts, 1);
   assert.equal(row.locked_until, 0);
+});
+
+test('setup key mismatch, password bounds, forgot cooldown, reset role guard, logout audit, and operator reactivation', async () => {
+  const env = makeEnv();
+  const owner = client(env);
+  const op = client(env);
+
+  const badSetup = await owner('auth/setup', {
+    name: 'Owner',
+    phone: '9000000001',
+    email: OWNER_EMAIL,
+    password: 'StrongPassword#1',
+    setupKey: 'wrong-key',
+  });
+  assert.equal(badSetup.status, 403);
+
+  await owner('auth/setup', {
+    name: 'Owner',
+    phone: '9000000001',
+    email: OWNER_EMAIL,
+    password: 'StrongPassword#1',
+    setupKey: 'local-fixture-key',
+  });
+
+  // Public inquiry length caps clamp oversized fields
+  const longInq = await owner('public/inquiries', {
+    name: 'N'.repeat(300),
+    phone: '9876543210',
+    city: 'C'.repeat(200),
+    note: 'T'.repeat(1000),
+  });
+  assert.equal(longInq.status, 201);
+  const savedInq = env.sql.prepare('SELECT name, city, note FROM inquiries WHERE number = ?').get(longInq.inquiry.number);
+  assert.equal(savedInq.name.length, 120);
+  assert.equal(savedInq.city.length, 80);
+  assert.equal(savedInq.note.length, 500);
+
+  // Create operator, test PATCH 400 on invalid body, suspend, then reactivate resets lockout + forces password change
+  const opCreated = await owner('users', {
+    name: 'Operator',
+    phone: '9000000002',
+    email: 'operator@example.com',
+    password: 'TempPassword#1',
+    role: 'OPERATOR',
+  });
+  assert.equal(opCreated.status, 201);
+  assert.equal((await owner(`users/${opCreated.id}`, { role: 'OPERATOR', isActive: 'yes' }, 'PATCH')).status, 400);
+  assert.equal((await owner(`users/${opCreated.id}`, { role: 'OPERATOR', isActive: false }, 'PATCH')).status, 200);
+  env.sql.prepare('UPDATE users SET must_reset_password = 0, failed_attempts = 4, locked_until = ? WHERE id = ?').run(Date.now() + 60000, opCreated.id);
+  assert.equal((await owner(`users/${opCreated.id}`, { role: 'OPERATOR', isActive: true }, 'PATCH')).status, 200);
+  const opRow = env.sql.prepare('SELECT must_reset_password, failed_attempts, locked_until FROM users WHERE id = ?').get(opCreated.id);
+  assert.equal(opRow.must_reset_password, 1);
+  assert.equal(opRow.failed_attempts, 0);
+  assert.equal(opRow.locked_until, 0);
+
+  // change-password rejects >128 chars
+  await op('auth/login', { identifier: '9000000002', password: 'TempPassword#1' });
+  assert.equal((await op('auth/change-password', { newPassword: 'x'.repeat(129) })).status, 400);
+
+  // forgot-password enforces 60s cooldown (only 1 reset row created)
+  await owner('auth/forgot-password', { identifier: OWNER_EMAIL });
+  await owner('auth/forgot-password', { identifier: OWNER_EMAIL });
+  const resets = env.sql.prepare('SELECT COUNT(*) AS cnt FROM password_resets WHERE created_by = ?').get('self');
+  assert.equal(resets.cnt, 1);
+
+  // reset-password rejects legacy role and logs PASSWORD_RESET for valid reset
+  const tok = await owner(`users/${opCreated.id}/reset-token`, {});
+  assert.equal(tok.status, 200);
+  env.sql.prepare('UPDATE users SET role = ? WHERE id = ?').run('SALES', opCreated.id);
+  assert.equal((await op('auth/reset-password', { code: tok.resetCode, newPassword: 'NewPassword#2' })).status, 400);
+  env.sql.prepare('UPDATE users SET role = ? WHERE id = ?').run('OPERATOR', opCreated.id);
+  assert.equal((await op('auth/reset-password', { code: tok.resetCode, newPassword: 'NewPassword#2' })).status, 200);
+  assert.equal(env.sql.prepare("SELECT COUNT(*) AS cnt FROM audit_logs WHERE action = 'PASSWORD_RESET'").get().cnt, 1);
+
+  // logout records audit log
+  await owner('auth/logout', {});
+  assert.equal(env.sql.prepare("SELECT COUNT(*) AS cnt FROM audit_logs WHERE action = 'LOGOUT'").get().cnt, 1);
+});
+
+test('manual backup cap, restore reserved-key guard, snapshot row guard, and void credit note filtering', async () => {
+  const env = makeEnv();
+  const owner = client(env);
+  await owner('auth/setup', {
+    name: 'Owner',
+    phone: '9000000001',
+    email: OWNER_EMAIL,
+    password: 'StrongPassword#1',
+    setupKey: 'local-fixture-key',
+  });
+
+  // 27 manual backups prune down to 25
+  for (let i = 0; i < 27; i++) {
+    const res = await owner('backups', {});
+    assert.equal(res.status, 201);
+  }
+  const manualCount = env.sql.prepare("SELECT COUNT(*) AS cnt FROM factory_backups WHERE reason = 'Manual Cloud Backup'").get().cnt;
+  assert.equal(manualCount, 25);
+
+  // Restore rejects backup with reserved _pfPages key
+  const badState = { ...createEmptyFactoryData(), _pfPages: { bad: 1 } };
+  await saveChunkedBackup(env.DB, {
+    id: 'bad-bak',
+    version: 1,
+    createdBy: 'test',
+    reason: 'Corrupt',
+    stateData: badState,
+    createdAt: new Date().toISOString(),
+  });
+  const currentVersion = (await owner('factory/version')).version;
+  const restoreBad = await owner('backups/restore', { backupId: 'bad-bak', expectedVersion: currentVersion });
+  assert.equal(restoreBad.status, 400);
+
+  // isRowStorageMarker requires prefix; flattenFactoryState enforces 1.9 MB row cap
+  assert.equal(isRowStorageMarker('{"note":"{\\"__storage\\":\\"rows\\"}"}'), false);
+  assert.equal(isRowStorageMarker('{"__storage":"rows","writeToken":"abc"}'), true);
+  const huge = createEmptyFactoryData();
+  huge.expenses = [{ id: 'e1', note: 'a'.repeat(1950000) }];
+  assert.throws(() => flattenFactoryState(huge), (err) => err?.status === 413);
+
+  // loadFactorySnapshot cold-start is idempotent on empty DB
+  const coldEnv = makeEnv();
+  const [s1, s2] = await Promise.all([loadFactorySnapshot(coldEnv.DB), loadFactorySnapshot(coldEnv.DB)]);
+  assert.equal(s1.version, 1);
+  assert.equal(s2.version, 1);
+
+  // documentSales and salesBreakdown ignore VOID credit notes
+  const bills = [{ billNumber: 'G-1', date: '2026-12-22', status: 'PAID', grandTotal: 1180, subTaxable: 1000, loadingCharges: 0, freightCharges: 0 }];
+  const cns = [
+    { origBillNumber: 'G-1', date: '2026-12-22', status: 'ACTIVE', grandTotal: 118, subTaxable: 100, returnedCharges: 0 },
+    { origBillNumber: 'G-1', date: '2026-12-22', status: 'VOID', grandTotal: 590, subTaxable: 500, returnedCharges: 0 },
+  ];
+  assert.equal(documentSales(bills, cns).net, 1062);
+  assert.equal(salesBreakdown(bills, cns).total, 900);
 });

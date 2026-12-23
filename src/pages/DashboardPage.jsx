@@ -27,7 +27,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
     const gstBills = validBills.filter((b) => b.billType === 'GST');
     const nonGstBills = validBills.filter((b) => b.billType === 'NON_GST');
 
-    const gross=(list,key)=>list.reduce((a,b)=>a+Number(b[key]||0)-data.creditNotes.filter(c=>c.origBillNumber===b.billNumber).reduce((n,c)=>n+Number(c[key]||0),0),0)
+    const gross=(list,key)=>list.reduce((a,b)=>a+Number(b[key]||0)-data.creditNotes.filter(c=>c.status!=='VOID'&&c.origBillNumber===b.billNumber).reduce((n,c)=>n+Number(c[key]||0),0),0)
     const gstSales = gross(gstBills,'grandTotal');
     const nonGstSales = gross(nonGstBills,'grandTotal');
     const billing = documentSales(data.bills, data.creditNotes);

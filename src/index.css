@@ -80,9 +80,12 @@
   .print-shell > .print-preview {
     display: block !important;
     position: static !important;
+    inset: auto !important;
     height: auto !important;
     overflow: visible !important;
+    margin: 0 !important;
     padding: 0 !important;
+    background: #ffffff !important;
     backdrop-filter: none !important;
   }
   .print-only-sheet > .print-body {

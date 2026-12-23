@@ -129,7 +129,7 @@ export function invoiceBeforeTax(bill) {
 export function salesBreakdown(bills, creditNotes = []) {
   const active = bills.filter((b) => b.status !== 'VOID');
   const numbers = new Set(active.map((b) => b.billNumber));
-  const notes = creditNotes.filter((c) => numbers.has(c.origBillNumber));
+  const notes = creditNotes.filter((c) => c.status !== 'VOID' && numbers.has(c.origBillNumber));
   const total = round2(sum(active, invoiceBeforeTax) - sum(notes, (c) => Number(c.subTaxable || 0)));
   const charges = round2(
     sum(active, (b) => Number(b.loadingCharges || 0) + Number(b.freightCharges || 0)) -
@@ -156,7 +156,7 @@ export function documentSales(bills = [], creditNotes = [], period = {}) {
     ? (!period.fromDate || date >= period.fromDate) && (!period.toDate || date <= period.toDate)
     : !period.fromDate && !period.toDate;
   const issued = active.filter(b => within(b.date));
-  const returned = creditNotes.filter(c => activeNumbers.has(c.origBillNumber) && within(c.date));
+  const returned = creditNotes.filter((c) => c.status !== 'VOID' && activeNumbers.has(c.origBillNumber) && within(c.date));
   const gross = sum(issued, b => b.grandTotal);
   const credits = sum(returned, c => c.grandTotal);
   const grossBeforeTax = sum(issued, invoiceBeforeTax);

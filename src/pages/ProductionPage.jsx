@@ -1462,11 +1462,6 @@ export default function ProductionPage({ data, theme, showToast }) {
                 + Add Line
               </button>
             </div>
-            {poError && (
-              <p role="alert" className="rounded-lg bg-rose-100 p-2 text-[11px] font-semibold text-rose-800">
-                {poError}
-              </p>
-            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
                 <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Supplier</label>
@@ -1551,6 +1546,11 @@ export default function ProductionPage({ data, theme, showToast }) {
                 </div>
               ))}
             </div>
+            {poError && (
+              <p role="alert" className="rounded-lg bg-rose-100 p-2 text-[11px] font-semibold text-rose-800">
+                {poError}
+              </p>
+            )}
             <div className="flex gap-2">
               <button type="button" onClick={() => setShowAddPo(false)} className={`flex-1 py-2 rounded-xl font-bold ${theme.subtleBg} cursor-pointer`}>
                 Cancel

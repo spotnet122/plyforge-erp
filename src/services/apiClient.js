@@ -23,10 +23,11 @@ function requestMessage(status, message) {
 async function request(path, options = {}) {
   let res, text, data;
   try {
+    const { headers: optHeaders, ...restOptions } = options;
     res = await fetch(path, {
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-      ...options,
+      ...restOptions,
+      headers: { 'Content-Type': 'application/json', ...(optHeaders || {}) },
     });
     text = await res.text();
   } catch (error) {
@@ -62,7 +63,6 @@ export const apiClient = {
   changePassword: (payload) => request('/api/auth/change-password', { method: 'POST', body: JSON.stringify(payload) }),
   listUsers: () => request('/api/users'),
   createUser: (payload) => request('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
-  setUserActive: (id, isActive) => request(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify({ isActive }) }),
   updateUser: (id, payload) => request(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   issueResetToken: (id) => request(`/api/users/${id}/reset-token`, { method: 'POST' }),
   getFactoryState: () => request('/api/factory/state'),

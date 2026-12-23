@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { X, Printer, Send, BookOpen } from 'lucide-react';
 import { fmtINR } from '../utils/plywoodMath';
 import { whatsappLink } from '../utils/sharing';
 
 export default function PrintPassbookModal({ party, data, onClose }) {
+  const [waError, setWaError] = useState('');
   const entries = useMemo(() => {
     if (!party || !data) return [];
     const list = [];
@@ -70,9 +71,10 @@ export default function PrintPassbookModal({ party, data, onClose }) {
   const sendWhatsAppReminder = () => {
     const msg = `*${data.settings.factoryName} — Ledger Statement*\nParty: *${party.name}*\nOpening: ${fmtINR(opening)}\nRefunds paid: ${fmtINR(refunds)}\nTotal Billed: ${fmtINR(totalBilled)}\nTotal Paid/Credited: ${fmtINR(totalCredited)}\n*Current Closing Balance Due: ${fmtINR(party.balance)}*\nKindly clear pending balance at the earliest.`;
     try {
+      setWaError('');
       window.open(whatsappLink(party.phone, msg), '_blank', 'noopener,noreferrer');
     } catch (error) {
-      window.alert(error.message);
+      setWaError(error.message);
     }
   };
 
@@ -104,6 +106,11 @@ export default function PrintPassbookModal({ party, data, onClose }) {
             </button>
           </div>
         </div>
+        {waError && (
+          <p role="alert" className="no-print mx-4 mt-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+            {waError}
+          </p>
+        )}
 
         <div className="print-body p-6 space-y-4 text-xs">
           <div className="border-b-2 border-zinc-900 pb-3 flex justify-between items-start gap-3">

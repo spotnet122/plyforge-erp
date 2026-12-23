@@ -530,6 +530,8 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {employees.map((emp) => {
               const marked = getMonthAttendanceSummary(emp);
+              const hasSlip = (data.salaryPayouts || []).some((p) => p.empId === emp.id);
+              const settledLabel = !marked.days && hasSlip ? 'Already paid' : 'No unpaid days';
               return (
                 <div
                   key={emp.id}
@@ -543,9 +545,14 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
                       >
                         {emp.payType}
                       </span>
+                      {!marked.days && hasSlip && (
+                        <span className="text-[9px] font-black px-2 py-0.5 rounded-full shrink-0 bg-emerald-100 text-emerald-800">
+                          Paid
+                        </span>
+                      )}
                     </div>
                     <div className={`text-[10px] truncate ${theme.textMuted}`}>
-                      {emp.role} • {marked.days ? `${marked.days}d / ${marked.otHours}h OT` : 'No unpaid days'}
+                      {emp.role} • {marked.days ? `${marked.days}d / ${marked.otHours}h OT` : settledLabel}
                     </div>
                     <div className="flex gap-3 text-[11px] font-mono">
                       <span className={theme.textSoft}>
@@ -557,11 +564,15 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
                   <button
                     type="button"
                     disabled={emp.inContract || !marked.days}
-                    title={emp.inContract ? 'Included in contractor payment' : marked.days ? 'Pay unpaid days' : 'No unpaid days'}
+                    title={emp.inContract ? 'Included in contractor payment' : marked.days ? 'Pay unpaid days' : settledLabel}
                     onClick={() => openSettleModal(emp)}
-                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
+                    className={`px-3 py-2 rounded-xl text-[11px] font-black flex items-center gap-1 shrink-0 whitespace-nowrap ${
+                      emp.inContract || !marked.days
+                        ? 'bg-stone-200 text-stone-600 cursor-not-allowed'
+                        : 'bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer'
+                    }`}
                   >
-                    <Wallet className="w-3.5 h-3.5" /> Settle
+                    <Wallet className="w-3.5 h-3.5" /> {!marked.days && hasSlip ? 'Paid' : 'Settle'}
                   </button>
                 </div>
               );

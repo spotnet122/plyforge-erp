@@ -13,6 +13,7 @@ import {
   sessionExpiresAt,
   sha256Hex,
   signValue,
+  timingSafeEqualBytes,
   verifyPassword,
   verifySignedValue,
 } from './auth.js';
@@ -33,9 +34,30 @@ async function ready(db) {
 }
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
+const RESET_COOLDOWN_MS = 60 * 1000;
+const MAX_MANUAL_BACKUPS = 25;
 const SMALL_BODY_MAX_BYTES = 32 * 1024;
 const STATE_BODY_MAX_BYTES = 8 * 1024 * 1024;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RESERVED_SNAPSHOT_KEYS = new Set(['_pfPages', '__storage', '__proto__', 'constructor', 'prototype']);
+
+async function constantTimeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const encoder = new TextEncoder();
+  const [da, db] = await Promise.all([
+    crypto.subtle.digest('SHA-256', encoder.encode(a)),
+    crypto.subtle.digest('SHA-256', encoder.encode(b)),
+  ]);
+  return timingSafeEqualBytes(new Uint8Array(da), new Uint8Array(db));
+}
+
+function hasReservedSnapshotKey(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return true;
+  for (const key of Object.keys(value)) {
+    if (RESERVED_SNAPSHOT_KEYS.has(key)) return true;
+  }
+  return false;
+}
 
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -254,7 +276,7 @@ export default {
       // Public landing inquiry endpoint (no auth required, returns only reference number)
       if (url.pathname === '/api/public/inquiries' && request.method === 'POST') {
         const body = await readJson(request, SMALL_BODY_MAX_BYTES);
-        const name = String(body?.name || '').trim();
+        const name = String(body?.name || '').trim().slice(0, 120);
         const phone = String(body?.phone || '')
           .replace(/\D/g, '')
           .slice(-10);
@@ -265,40 +287,48 @@ export default {
         const entry = {
           id: crypto.randomUUID(),
           date: todayISO(),
-
           name,
           phone,
-          city: String(body?.city || '').trim(),
-          product: String(body?.product || '').trim() || 'Plywood / Flush Door',
-          grade: String(body?.grade || '').trim() || 'Standard',
-          size: String(body?.size || '').trim() || '8x4',
+          city: String(body?.city || '').trim().slice(0, 80),
+          product: String(body?.product || '').trim().slice(0, 120) || 'Plywood / Flush Door',
+          grade: String(body?.grade || '').trim().slice(0, 60) || 'Standard',
+          size: String(body?.size || '').trim().slice(0, 40) || '8x4',
           qty: Number.isFinite(requestedQty) ? Math.min(10000000, Math.max(0, Math.round(requestedQty))) : 0,
-          note: String(body?.note || '').trim(),
+          note: String(body?.note || '').trim().slice(0, 500),
           status: 'NEW',
         };
-        await env.DB.batch([
-          env.DB.prepare(
-            "INSERT INTO inquiries (id, number, date, name, phone, city, product, grade, size, qty, note, status, created_at) SELECT ?, 'INQ-' || (101+COALESCE(MAX(rowid),0)), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM inquiries"
-          ).bind(
-            entry.id,
-
-            entry.date,
-            entry.name,
-            entry.phone,
-            entry.city,
-            entry.product,
-            entry.grade,
-            entry.size,
-            entry.qty,
-            entry.note,
-            entry.status,
-            new Date().toISOString()
-          ),
-          env.DB.prepare("UPDATE factory_state SET version=version+1,updated_at=? WHERE id='main'").bind(
-            new Date().toISOString()
-          ),
-        ]);
-        entry.number = (await env.DB.prepare('SELECT number FROM inquiries WHERE id=?').bind(entry.id).first()).number;
+        const createdAt = new Date().toISOString();
+        let savedNumber = null;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          try {
+            const offset = 101 + attempt;
+            await env.DB.batch([
+              env.DB.prepare(
+                "INSERT INTO inquiries (id, number, date, name, phone, city, product, grade, size, qty, note, status, created_at) SELECT ?, 'INQ-' || (? + COALESCE(MAX(rowid),0)), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM inquiries"
+              ).bind(
+                entry.id,
+                offset,
+                entry.date,
+                entry.name,
+                entry.phone,
+                entry.city,
+                entry.product,
+                entry.grade,
+                entry.size,
+                entry.qty,
+                entry.note,
+                entry.status,
+                createdAt
+              ),
+              env.DB.prepare("UPDATE factory_state SET version=version+1,updated_at=? WHERE id='main'").bind(createdAt),
+            ]);
+            savedNumber = (await env.DB.prepare('SELECT number FROM inquiries WHERE id=?').bind(entry.id).first())?.number;
+            break;
+          } catch (err) {
+            if (!String(err?.message || '').includes('UNIQUE') || attempt === 4) throw err;
+          }
+        }
+        entry.number = savedNumber;
         return json(
           { inquiry: { number: entry.number, date: entry.date, product: entry.product, qty: entry.qty, phone: entry.phone } },
           201
@@ -330,7 +360,7 @@ export default {
         if (!/^\d{10}$/.test(phone)) return json({ error: 'Enter a valid 10-digit mobile number.' }, 400);
         if (email && (email.length > 160 || !EMAIL_RE.test(email))) return json({ error: 'Enter a valid email address.' }, 400);
         if (password.length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
-        if (!env.SETUP_TOKEN || body?.setupKey !== env.SETUP_TOKEN)
+        if (!env.SETUP_TOKEN || !(await constantTimeEqual(String(body?.setupKey || ''), String(env.SETUP_TOKEN))))
           return json({ error: 'A private setup key is required.' }, 403);
         const pinnedOwner = getPinnedOwnerEmail(env);
         if (pinnedOwner && email !== pinnedOwner) return json({ error: 'Setup email must match the authorized owner email.' }, 403);
@@ -380,24 +410,29 @@ export default {
           .bind(cleanPhone, cleanPhone, cleanEmail, cleanEmail)
           .first();
 
+        const nowMs = Date.now();
+        if (user && Number(user.locked_until || 0) > nowMs) {
+          return json({ error: 'Account temporarily locked due to failed attempts. Try again in 15 minutes.' }, 429);
+        }
         const ok = await verifyPassword(password, user?.password_hash, user?.password_salt);
         if (!user || !ok) {
           if (user) {
-            if (Number(user.locked_until || 0) > Date.now()) {
-              return json({ error: 'Account temporarily locked due to failed attempts. Try again in 15 minutes.' }, 429);
-            }
-            const nowMs = Date.now();
-            const expiredLock = Number(user.locked_until || 0) > 0 && Number(user.locked_until) <= nowMs;
-            const attempts = expiredLock ? 1 : Number(user.failed_attempts || 0) + 1;
-            const lockedUntil = attempts >= MAX_FAILED_ATTEMPTS ? Date.now() + LOCK_DURATION_MS : 0;
-            await env.DB.prepare('UPDATE users SET failed_attempts = ?, locked_until = ?, updated_at = ? WHERE id = ?')
-              .bind(attempts, lockedUntil, new Date().toISOString(), user.id)
+            const failAt = Date.now();
+            const lockUntil = failAt + LOCK_DURATION_MS;
+            const nowIso = new Date(failAt).toISOString();
+            await env.DB.prepare(
+              `UPDATE users
+               SET failed_attempts = CASE WHEN locked_until > 0 AND locked_until <= ? THEN 1 ELSE failed_attempts + 1 END,
+                   locked_until = CASE
+                     WHEN (CASE WHEN locked_until > 0 AND locked_until <= ? THEN 1 ELSE failed_attempts + 1 END) >= ?
+                     THEN ? ELSE 0 END,
+                   updated_at = ?
+               WHERE id = ?`
+            )
+              .bind(failAt, failAt, MAX_FAILED_ATTEMPTS, lockUntil, nowIso, user.id)
               .run();
           }
           return json({ error: 'Invalid mobile/email or password.' }, 401);
-        }
-        if (Number(user.locked_until || 0) > Date.now()) {
-          return json({ error: 'Account temporarily locked due to failed attempts. Try again in 15 minutes.' }, 429);
         }
         if (
           !user.is_active ||
@@ -438,6 +473,7 @@ export default {
         const user = await getAuthenticatedUser(request, env);
         if (user?.sessionId) {
           await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(user.sessionId).run();
+          await recordAudit(env, user, 'LOGOUT', 'User signed out', request);
         }
         return json({ ok: true }, 200, { 'Set-Cookie': clearSessionCookie(isHttps) });
       }
@@ -454,26 +490,39 @@ export default {
           .bind(cleanPhone, cleanPhone, cleanEmail, cleanEmail)
           .first();
         if (user && user.is_active && normalizeRole(user.role) && isOwnerAuthorized(env, user)) {
-          const resetCode = randomToken(18);
-          const tokenHash = await sha256Hex(resetCode);
-          await env.DB.prepare(
-            'INSERT INTO password_resets (id, user_id, token_hash, expires_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+          const recent = await env.DB.prepare(
+            "SELECT created_at FROM password_resets WHERE user_id = ? AND COALESCE(used_at,'') = '' ORDER BY created_at DESC LIMIT 1"
           )
-            .bind(crypto.randomUUID(), user.id, tokenHash, resetExpiresAt(), 'self', new Date().toISOString())
-            .run();
-          let accepted = false;
-          try {
-            accepted = await sendResetEmailIfConfigured(env, user.email, user.name, resetCode);
-          } catch {
-            accepted = false;
+            .bind(user.id)
+            .first();
+          const lastMs = recent?.created_at ? Date.parse(recent.created_at) : 0;
+          if (!Number.isFinite(lastMs) || Date.now() - lastMs >= RESET_COOLDOWN_MS) {
+            const resetCode = randomToken(18);
+            const tokenHash = await sha256Hex(resetCode);
+            const nowIso = new Date().toISOString();
+            await env.DB.batch([
+              env.DB.prepare("UPDATE password_resets SET used_at = ? WHERE user_id = ? AND COALESCE(used_at,'') = ''").bind(
+                nowIso,
+                user.id
+              ),
+              env.DB.prepare(
+                'INSERT INTO password_resets (id, user_id, token_hash, expires_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+              ).bind(crypto.randomUUID(), user.id, tokenHash, resetExpiresAt(), 'self', nowIso),
+            ]);
+            let accepted = false;
+            try {
+              accepted = await sendResetEmailIfConfigured(env, user.email, user.name, resetCode);
+            } catch {
+              accepted = false;
+            }
+            await recordAudit(
+              env,
+              { id: user.id, name: user.name, role: user.role || 'USER' },
+              'RESET_EMAIL',
+              accepted ? 'Accepted by mail provider' : 'Delivery unconfirmed. Check email configuration or use Owner recovery.',
+              request
+            );
           }
-          await recordAudit(
-            env,
-            { id: user.id, name: user.name, role: user.role || 'USER' },
-            'RESET_EMAIL',
-            accepted ? 'Accepted by mail provider' : 'Delivery unconfirmed. Check email configuration or use Owner recovery.',
-            request
-          );
         }
         return json({
           ok: true,
@@ -488,14 +537,22 @@ export default {
         const newPassword = String(body?.newPassword || '');
         if (!code) return json({ error: 'Enter the reset code.' }, 400);
         if (newPassword.length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
+        if (newPassword.length > 128) return json({ error: 'Password must be at most 128 characters long.' }, 400);
         const tokenHash = await sha256Hex(code);
         const row = await env.DB.prepare(
-          `SELECT p.id, p.user_id, p.expires_at, p.used_at, u.role, u.email, u.is_active
+          `SELECT p.id, p.user_id, p.expires_at, p.used_at, u.name, u.role, u.email, u.is_active
            FROM password_resets p JOIN users u ON u.id = p.user_id WHERE p.token_hash = ?`
         )
           .bind(tokenHash)
           .first();
-        if (!row || row.used_at || Number(row.expires_at) < Date.now() || !row.is_active || !isOwnerAuthorized(env, row)) {
+        if (
+          !row ||
+          row.used_at ||
+          Number(row.expires_at) < Date.now() ||
+          !row.is_active ||
+          !normalizeRole(row.role) ||
+          !isOwnerAuthorized(env, row)
+        ) {
           return json({ error: 'Reset code is invalid or expired.' }, 400);
         }
         const { hash, salt } = await hashPassword(newPassword);
@@ -506,7 +563,7 @@ export default {
         const check = [row.id, row.user_id, Date.now()];
         const [updated] = await env.DB.batch([
           env.DB.prepare(
-            'UPDATE users SET password_hash=?, password_salt=?, must_reset_password=0, failed_attempts=0, locked_until=0, updated_at=? WHERE id=?' +
+            "UPDATE users SET password_hash=?, password_salt=?, must_reset_password=0, failed_attempts=0, locked_until=0, updated_at=? WHERE id=? AND is_active=1 AND role IN ('OWNER','OPERATOR')" +
               valid
           ).bind(hash, salt, now, row.user_id, ...check),
           env.DB.prepare('DELETE FROM sessions WHERE user_id=?' + valid).bind(row.user_id, ...check),
@@ -517,6 +574,7 @@ export default {
           ),
         ]);
         if (!updated.meta.changes) return json({ error: 'Reset code is invalid or expired.' }, 400);
+        await recordAudit(env, { id: row.user_id, name: row.name, role: row.role }, 'PASSWORD_RESET', 'Password reset completed', request);
         return json({ ok: true, message: 'Password updated. Please sign in with your new password.' });
       }
 
@@ -535,13 +593,14 @@ export default {
           const ok = await verifyPassword(String(body?.currentPassword || ''), dbUser.password_hash, dbUser.password_salt);
           if (!ok) return json({ error: 'Current password is incorrect.' }, 400);
         }
-        if (String(body?.newPassword || '').length < 8)
-          return json({ error: 'Password must be at least 8 characters long.' }, 400);
-        const { hash, salt } = await hashPassword(String(body?.newPassword || ''));
+        const nextPassword = String(body?.newPassword || '');
+        if (nextPassword.length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
+        if (nextPassword.length > 128) return json({ error: 'Password must be at most 128 characters long.' }, 400);
+        const { hash, salt } = await hashPassword(nextPassword);
         const now = new Date().toISOString();
         await env.DB.batch([
           env.DB.prepare(
-            'UPDATE users SET password_hash = ?, password_salt = ?, must_reset_password = 0, updated_at = ? WHERE id = ?'
+            'UPDATE users SET password_hash = ?, password_salt = ?, must_reset_password = 0, failed_attempts = 0, locked_until = 0, updated_at = ? WHERE id = ?'
           ).bind(hash, salt, now, user.id),
           env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').bind(user.id, user.sessionId),
           env.DB.prepare('DELETE FROM password_resets WHERE user_id=?').bind(user.id),
@@ -617,19 +676,31 @@ export default {
           .first();
         if (!target) return json({ error: 'User not found.' }, 404);
         const body = await readJson(request);
-        if (target.role === 'OWNER' || body?.role !== 'OPERATOR' || typeof body.isActive !== 'boolean')
-          return json({ error: 'Only the operator seat is editable.' }, 403);
+        if (target.role === 'OWNER') return json({ error: 'Only the operator seat is editable.' }, 403);
+        if (body?.role !== 'OPERATOR' || typeof body?.isActive !== 'boolean') {
+          return json({ error: 'Invalid operator update.' }, 400);
+        }
         const nextRole = 'OPERATOR',
-          isActive = Number(body.isActive);
-        const changed = await env.DB.prepare(
-          "UPDATE users SET is_active=?, role='OPERATOR',contractor_id='', updated_at=? WHERE id=? AND role!='OWNER' AND (?=0 OR NOT EXISTS(SELECT 1 FROM users WHERE role='OPERATOR' AND is_active=1 AND id!=?))"
-        )
-          .bind(isActive, new Date().toISOString(), targetId, isActive, targetId)
-          .run();
+          isActive = Number(body.isActive),
+          reactivating = isActive === 1 && !target.is_active,
+          nowIso = new Date().toISOString();
+        const guard = "EXISTS (SELECT 1 FROM users WHERE id=? AND is_active=? AND role='OPERATOR')";
+        const [changed] = await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE users
+             SET is_active=?,
+                 role='OPERATOR',
+                 contractor_id='',
+                 must_reset_password = CASE WHEN ?=1 THEN 1 ELSE must_reset_password END,
+                 failed_attempts = CASE WHEN ?=1 THEN 0 ELSE failed_attempts END,
+                 locked_until = CASE WHEN ?=1 THEN 0 ELSE locked_until END,
+                 updated_at=?
+             WHERE id=? AND role!='OWNER' AND (?=0 OR NOT EXISTS(SELECT 1 FROM users WHERE role='OPERATOR' AND is_active=1 AND id!=?))`
+          ).bind(isActive, reactivating ? 1 : 0, reactivating ? 1 : 0, reactivating ? 1 : 0, nowIso, targetId, isActive, targetId),
+          env.DB.prepare(`DELETE FROM sessions WHERE user_id=? AND ${guard}`).bind(targetId, targetId, isActive),
+          env.DB.prepare(`DELETE FROM password_resets WHERE user_id=? AND ${guard}`).bind(targetId, targetId, isActive),
+        ]);
         if (!changed.meta.changes) return json({ error: 'Suspend the current operator first.' }, 409);
-        await env.DB.batch(
-          ['sessions', 'password_resets'].map((t) => env.DB.prepare('DELETE FROM ' + t + ' WHERE user_id=?').bind(targetId))
-        );
         await recordAudit(env, user, 'USER_UPDATED', `Updated user ${targetId}: role=${nextRole}, active=${isActive}`, request);
         return json({ ok: true });
       }
@@ -740,8 +811,20 @@ FROM factory_backups ORDER BY created_at DESC,version DESC,id DESC LIMIT 21 OFFS
           reason: 'Manual Cloud Backup',
           stateData: current.data,
           createdAt: now,
-          prune: false,
+          pruneAutoOnly: false,
+          pruneAll: false,
         });
+        const keepManual =
+          "SELECT id FROM factory_backups WHERE reason = 'Manual Cloud Backup' ORDER BY created_at DESC, version DESC, id DESC LIMIT ?";
+        await env.DB.batch([
+          env.DB.prepare(
+            `DELETE FROM factory_backup_chunks
+             WHERE backup_id IN (SELECT id FROM factory_backups WHERE reason = 'Manual Cloud Backup' AND id NOT IN (${keepManual}))`
+          ).bind(MAX_MANUAL_BACKUPS),
+          env.DB.prepare(`DELETE FROM factory_backups WHERE reason = 'Manual Cloud Backup' AND id NOT IN (${keepManual})`).bind(
+            MAX_MANUAL_BACKUPS
+          ),
+        ]);
         await recordAudit(env, user, 'CLOUD_BACKUP', `Saved cloud backup v${current.version}`, request);
         return json({ id, version: current.version, created_at: now, size_bytes: saved.sizeBytes, chunks: saved.chunks }, 201);
       }
@@ -758,6 +841,9 @@ FROM factory_backups ORDER BY created_at DESC,version DESC,id DESC LIMIT 21 OFFS
         if (body.expectedVersion !== current.version) return json({ error: 'Records changed. Refresh before restoring.' }, 409);
         const nextVersion = current.version + 1;
         const restored = await loadBackupState(env.DB, backup);
+        if (hasReservedSnapshotKey(restored)) {
+          return json({ error: 'Selected backup contains unsupported keys and cannot be restored.' }, 400);
+        }
         const updated = await saveCommand(env.DB, current, restored, user, {
           name: 'CLOUD_RESTORE',
           id: crypto.randomUUID(),
