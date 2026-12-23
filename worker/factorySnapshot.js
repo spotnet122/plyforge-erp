@@ -9,6 +9,10 @@ export const MAX_CLOUD_BACKUPS = 20;
 const MAP_COLLECTIONS = new Set(['bomRecipes', 'attendance']);
 const SINGLETON_COLLECTIONS = new Set(['settings']);
 const SINGLETON_KEY = '__singleton__';
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+function assertSafeKey(key) {
+  if (FORBIDDEN_KEYS.has(String(key))) throw new Error('Invalid reserved key.');
+}
 
 const encoder = new TextEncoder();
 
@@ -84,6 +88,7 @@ function recordKeyFor(item, index, usedIds) {
   } else {
     base = `__idx_${index}`;
   }
+  if (base === SINGLETON_KEY || base.startsWith('__id::')) base = `__id::${base}`;
   let candidate = base;
   let dup = 2;
   while (usedIds.has(candidate)) {
@@ -161,6 +166,7 @@ export function flattenFactoryState(state, prevSortMap = null) {
   const rows = new Map();
 
   for (const [collection, value] of Object.entries(merged)) {
+    assertSafeKey(collection);
     const colMap = new Map();
     if (SINGLETON_COLLECTIONS.has(collection)) {
       const mergedSettings = { ...base.settings, ...(value || {}) };
@@ -168,6 +174,7 @@ export function flattenFactoryState(state, prevSortMap = null) {
     } else if (MAP_COLLECTIONS.has(collection)) {
       const obj = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
       for (const [k, v] of Object.entries(obj)) {
+        assertSafeKey(k);
         colMap.set(String(k), { sortIndex: 0, dataJson: JSON.stringify(v) });
       }
     } else if (Array.isArray(value)) {
@@ -196,7 +203,9 @@ export function reassembleFactoryState(recordRows) {
 
   for (const row of recordRows || []) {
     const collection = row.collection;
+    if (FORBIDDEN_KEYS.has(String(collection))) continue;
     const recordId = String(row.record_id);
+    if (FORBIDDEN_KEYS.has(recordId)) continue;
     const sortIndex = Number(row.sort_index || 0);
     const parsed = JSON.parse(row.data_json);
 
@@ -218,7 +227,7 @@ export function reassembleFactoryState(recordRows) {
       data[collection] = parsed;
     } else if (Array.isArray(data[collection])) {
       data[collection].push(parsed);
-    } else if (collection in data) {
+    } else if (Object.hasOwn(data, collection)) {
       data[collection] = parsed;
     } else {
       data[collection] = [parsed];

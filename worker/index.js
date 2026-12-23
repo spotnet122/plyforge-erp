@@ -33,6 +33,9 @@ async function ready(db) {
 }
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
+const SMALL_BODY_MAX_BYTES = 32 * 1024;
+const STATE_BODY_MAX_BYTES = 8 * 1024 * 1024;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -41,29 +44,67 @@ const SECURITY_HEADERS = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
 
-function withSecurityHeaders(response, cacheControl) {
+const HTML_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+
+function getPinnedOwnerEmail(env) {
+  const email = String(env?.OWNER_EMAIL || '').trim().toLowerCase();
+  return email || null;
+}
+
+function isOwnerAuthorized(env, user) {
+  if (user?.role !== 'OWNER') return true;
+  const pinned = getPinnedOwnerEmail(env);
+  return !pinned || String(user.email || '').trim().toLowerCase() === pinned;
+}
+
+function withSecurityHeaders(response, cacheControl, isHttps = false) {
   const headers = new Headers(response.headers);
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
+  if (isHttps) headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  if ((headers.get('Content-Type') || '').includes('text/html')) headers.set('Content-Security-Policy', HTML_CSP);
   if (cacheControl) headers.set('Cache-Control', cacheControl);
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-function json(body, status = 200, extraHeaders = {}) {
+function json(body, status = 200, extraHeaders = {}, isHttps = true) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'private, no-store, no-cache, must-revalidate',
+      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+      ...(isHttps ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {}),
       ...SECURITY_HEADERS,
       ...extraHeaders,
     },
   });
 }
 
-async function readJson(request) {
+async function readJson(request, maxBytes = SMALL_BODY_MAX_BYTES) {
+  const contentType = request.headers.get('Content-Type') || '';
+  if (contentType && !contentType.toLowerCase().includes('application/json')) {
+    const err = new Error('Content-Type must be application/json.');
+    err.status = 415;
+    throw err;
+  }
+  const lenHeader = Number(request.headers.get('Content-Length') || '0');
+  if (Number.isFinite(lenHeader) && lenHeader > maxBytes) {
+    const err = new Error('Request payload is too large.');
+    err.status = 413;
+    throw err;
+  }
   try {
-    return await request.json();
-  } catch {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > maxBytes) {
+      const err = new Error('Request payload is too large.');
+      err.status = 413;
+      throw err;
+    }
+    return raw ? JSON.parse(raw) : null;
+  } catch (err) {
+    // Preserve explicit size and media type failures for the caller.
+    // Invalid JSON still returns null so existing validation can report it.
+    if (err?.status) throw err;
     return null;
   }
 }
@@ -107,7 +148,7 @@ async function getAuthenticatedUser(request, env) {
   )
     .bind(tokenHash)
     .first();
-  if (!row || !row.is_active || !normalizeRole(row.role) || Number(row.expires_at) < Date.now()) {
+  if (!row || !row.is_active || !normalizeRole(row.role) || !isOwnerAuthorized(env, row) || Number(row.expires_at) < Date.now()) {
     if (row?.session_id) {
       await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(row.session_id).run();
     }
@@ -186,7 +227,7 @@ export default {
     const isHttps = url.protocol === 'https:';
 
     if (!url.pathname.startsWith('/api/')) {
-      if (!env.ASSETS) return withSecurityHeaders(new Response('Not found', { status: 404 }));
+      if (!env.ASSETS) return withSecurityHeaders(new Response('Not found', { status: 404 }), null, isHttps);
       const assetRes = await env.ASSETS.fetch(request);
       const isImmutableAsset = url.pathname.startsWith('/assets/');
       const isPublicLanding = (url.pathname === '/' || url.pathname === '/index.html') && !url.searchParams.has('app');
@@ -195,7 +236,12 @@ export default {
         : isPublicLanding
           ? 'public, max-age=60, stale-while-revalidate=300'
           : 'private, no-cache, must-revalidate';
-      return withSecurityHeaders(assetRes, cc);
+      return withSecurityHeaders(assetRes, cc, isHttps);
+    }
+
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
+      const origin = request.headers.get('Origin');
+      if (origin && origin !== url.origin) return json({ error: 'Cross-origin request blocked.' }, 403, {}, isHttps);
     }
 
     try {
@@ -207,15 +253,14 @@ export default {
 
       // Public landing inquiry endpoint (no auth required, returns only reference number)
       if (url.pathname === '/api/public/inquiries' && request.method === 'POST') {
-        const body = await readJson(request);
+        const body = await readJson(request, SMALL_BODY_MAX_BYTES);
         const name = String(body?.name || '').trim();
         const phone = String(body?.phone || '')
           .replace(/\D/g, '')
           .slice(-10);
         if (!name) return json({ error: 'Enter your name.' }, 400);
         if (!/^\d{10}$/.test(phone)) return json({ error: 'Enter a valid 10-digit mobile number.' }, 400);
-        if (!Number.isSafeInteger(Number(body.qty || 0)) || Number(body.qty || 0) < 0)
-          return json({ error: 'Enter a whole quantity.' }, 400);
+        const requestedQty = Number(body?.qty || 0);
 
         const entry = {
           id: crypto.randomUUID(),
@@ -227,7 +272,7 @@ export default {
           product: String(body?.product || '').trim() || 'Plywood / Flush Door',
           grade: String(body?.grade || '').trim() || 'Standard',
           size: String(body?.size || '').trim() || '8x4',
-          qty: Math.max(0, Math.round(Number(body?.qty || 0))),
+          qty: Number.isFinite(requestedQty) ? Math.min(10000000, Math.max(0, Math.round(requestedQty))) : 0,
           note: String(body?.note || '').trim(),
           status: 'NEW',
         };
@@ -271,7 +316,7 @@ export default {
         if (Number(countRow?.cnt || 0) > 0) {
           return json({ error: 'Owner account is already initialized. Please sign in.' }, 403);
         }
-        const body = await readJson(request);
+        const body = await readJson(request, SMALL_BODY_MAX_BYTES);
         const name = String(body?.name || '').trim();
         const phone = String(body?.phone || '')
           .replace(/\D/g, '')
@@ -283,9 +328,12 @@ export default {
         const password = String(body?.password || '');
         if (!name) return json({ error: 'Enter owner name.' }, 400);
         if (!/^\d{10}$/.test(phone)) return json({ error: 'Enter a valid 10-digit mobile number.' }, 400);
+        if (email && (email.length > 160 || !EMAIL_RE.test(email))) return json({ error: 'Enter a valid email address.' }, 400);
         if (password.length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
         if (!env.SETUP_TOKEN || body?.setupKey !== env.SETUP_TOKEN)
           return json({ error: 'A private setup key is required.' }, 403);
+        const pinnedOwner = getPinnedOwnerEmail(env);
+        if (pinnedOwner && email !== pinnedOwner) return json({ error: 'Setup email must match the authorized owner email.' }, 403);
         getSessionSecret(env);
 
         const { hash, salt } = await hashPassword(password);
@@ -319,7 +367,7 @@ export default {
 
       if (url.pathname === '/api/auth/signup') return json({ error: 'Public registration is closed.' }, 403);
       if (url.pathname === '/api/auth/login' && request.method === 'POST') {
-        const body = await readJson(request);
+        const body = await readJson(request, SMALL_BODY_MAX_BYTES);
         const identifier = String(body?.identifier || '').trim();
         const password = String(body?.password || '');
         const isEmailInput = identifier.includes('@');
@@ -338,7 +386,9 @@ export default {
             if (Number(user.locked_until || 0) > Date.now()) {
               return json({ error: 'Account temporarily locked due to failed attempts. Try again in 15 minutes.' }, 429);
             }
-            const attempts = Number(user.failed_attempts || 0) + 1;
+            const nowMs = Date.now();
+            const expiredLock = Number(user.locked_until || 0) > 0 && Number(user.locked_until) <= nowMs;
+            const attempts = expiredLock ? 1 : Number(user.failed_attempts || 0) + 1;
             const lockedUntil = attempts >= MAX_FAILED_ATTEMPTS ? Date.now() + LOCK_DURATION_MS : 0;
             await env.DB.prepare('UPDATE users SET failed_attempts = ?, locked_until = ?, updated_at = ? WHERE id = ?')
               .bind(attempts, lockedUntil, new Date().toISOString(), user.id)
@@ -352,6 +402,7 @@ export default {
         if (
           !user.is_active ||
           !normalizeRole(user.role) ||
+          !isOwnerAuthorized(env, user) ||
           (
             await env.DB.prepare('SELECT id FROM users WHERE role=? AND is_active=1 ORDER BY created_at,id LIMIT 1')
               .bind(user.role)
@@ -402,7 +453,7 @@ export default {
         )
           .bind(cleanPhone, cleanPhone, cleanEmail, cleanEmail)
           .first();
-        if (user && user.is_active) {
+        if (user && user.is_active && normalizeRole(user.role) && isOwnerAuthorized(env, user)) {
           const resetCode = randomToken(18);
           const tokenHash = await sha256Hex(resetCode);
           await env.DB.prepare(
@@ -438,10 +489,13 @@ export default {
         if (!code) return json({ error: 'Enter the reset code.' }, 400);
         if (newPassword.length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
         const tokenHash = await sha256Hex(code);
-        const row = await env.DB.prepare('SELECT id, user_id, expires_at, used_at FROM password_resets WHERE token_hash = ?')
+        const row = await env.DB.prepare(
+          `SELECT p.id, p.user_id, p.expires_at, p.used_at, u.role, u.email, u.is_active
+           FROM password_resets p JOIN users u ON u.id = p.user_id WHERE p.token_hash = ?`
+        )
           .bind(tokenHash)
           .first();
-        if (!row || row.used_at || Number(row.expires_at) < Date.now()) {
+        if (!row || row.used_at || Number(row.expires_at) < Date.now() || !row.is_active || !isOwnerAuthorized(env, row)) {
           return json({ error: 'Reset code is invalid or expired.' }, 400);
         }
         const { hash, salt } = await hashPassword(newPassword);
@@ -608,7 +662,7 @@ export default {
       }
 
       if (url.pathname === '/api/factory/state' && request.method === 'PUT') {
-        const body = await readJson(request);
+        const body = await readJson(request, STATE_BODY_MAX_BYTES);
         if (!body?.command || !Number.isSafeInteger(body.expectedVersion) || !/^[a-f0-9-]{36}$/.test(body.command.id || ''))
           return json({ error: 'Reload the application to use the current save format.' }, 400);
         const current = await ensureFactoryState(env);
@@ -626,7 +680,7 @@ export default {
         try {
           state = executeCommand(current.data, body.command, user);
         } catch (e) {
-          return json({ error: e.message }, 400);
+          return json({ error: e.message }, e?.status === 403 ? 403 : 400);
         }
         const ok = await saveCommand(env.DB, current, state, user, body.command);
         if (!ok) return json({ error: 'Another user saved first. Review the pending change.' }, 409);
@@ -694,7 +748,8 @@ FROM factory_backups ORDER BY created_at DESC,version DESC,id DESC LIMIT 21 OFFS
 
       if (url.pathname === '/api/backups/restore' && request.method === 'POST') {
         if (!canManageUsers(user.role)) return json({ error: 'Forbidden.' }, 403);
-        const body = await readJson(request);
+        const body = await readJson(request, SMALL_BODY_MAX_BYTES);
+        if (!Number.isSafeInteger(body?.expectedVersion)) return json({ error: 'Expected version is required.' }, 400);
         const backup = await env.DB.prepare('SELECT * FROM factory_backups WHERE id = ?')
           .bind(String(body?.backupId || ''))
           .first();
@@ -729,6 +784,7 @@ FROM factory_backups ORDER BY created_at DESC,version DESC,id DESC LIMIT 21 OFFS
 
       return json({ error: 'Not found.' }, 404);
     } catch (err) {
+      if (err?.status === 413 || err?.status === 415) return json({ error: err.message }, err.status, {}, isHttps);
       return json(
         {
           error: String(err.message).includes('UNIQUE')
