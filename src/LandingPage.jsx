@@ -362,7 +362,7 @@ export default function LandingPage() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-stone-700">10-Digit Mobile *</label>
-                <input aria-label="Mobile number" required inputMode="numeric" maxLength={10} className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" placeholder="9876543210" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} />
+                <input aria-label="Mobile number" type="tel" required inputMode="numeric" maxLength={10} pattern="[6-9][0-9]{9}" title="Enter a valid 10-digit Indian mobile number starting with 6, 7, 8 or 9" className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:border-[#183f35] focus:outline-none" placeholder="9876543210" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-stone-700">Product Category</label>

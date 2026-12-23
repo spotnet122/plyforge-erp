@@ -141,7 +141,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `plyforge-factory-backup-${todayISO()}.json`;
+      a.download = `ssm-infratech-backup-${todayISO()}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
       showToast('Backup download started. Check the file in Downloads.');

@@ -41,6 +41,15 @@ const STATE_BODY_MAX_BYTES = 8 * 1024 * 1024;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const RESERVED_SNAPSHOT_KEYS = new Set(['_pfPages', '__storage', '__proto__', 'constructor', 'prototype']);
 
+function parseIndianMobile(raw) {
+  const text = String(raw ?? '').trim();
+  if (!/^\+?[\d ()-]+$/.test(text)) return '';
+  const digits = text.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+  if (!/^[6-9]\d{9}$/.test(digits) || /^(\d)\1{9}$/.test(digits)) return '';
+  return digits;
+}
+const INVALID_MOBILE_MSG = 'Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9. Do not repeat the same digit ten times.';
+
 async function constantTimeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
   const encoder = new TextEncoder();
@@ -226,7 +235,7 @@ async function ensureFactoryState(env) {
 
 async function sendResetEmailIfConfigured(env, email, name, resetCode) {
   if (!env.RESEND_API_KEY || !email) return false;
-  const from = env.EMAIL_FROM || 'PlyForge ERP <no-reply@ssminfratech.in>';
+  const from = env.EMAIL_FROM || 'SSM Infratech ERP <no-reply@ssminfratech.in>';
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -277,11 +286,9 @@ export default {
       if (url.pathname === '/api/public/inquiries' && request.method === 'POST') {
         const body = await readJson(request, SMALL_BODY_MAX_BYTES);
         const name = String(body?.name || '').trim().slice(0, 120);
-        const phone = String(body?.phone || '')
-          .replace(/\D/g, '')
-          .slice(-10);
+        const phone = parseIndianMobile(body?.phone);
         if (!name) return json({ error: 'Enter your name.' }, 400);
-        if (!/^\d{10}$/.test(phone)) return json({ error: 'Enter a valid 10-digit mobile number.' }, 400);
+        if (!phone) return json({ error: INVALID_MOBILE_MSG }, 400);
         const requestedQty = Number(body?.qty || 0);
 
         const entry = {
@@ -348,16 +355,14 @@ export default {
         }
         const body = await readJson(request, SMALL_BODY_MAX_BYTES);
         const name = String(body?.name || '').trim();
-        const phone = String(body?.phone || '')
-          .replace(/\D/g, '')
-          .slice(-10);
+        const phone = parseIndianMobile(body?.phone);
         const email =
           String(body?.email || '')
             .trim()
             .toLowerCase() || null;
         const password = String(body?.password || '');
         if (!name) return json({ error: 'Enter owner name.' }, 400);
-        if (!/^\d{10}$/.test(phone)) return json({ error: 'Enter a valid 10-digit mobile number.' }, 400);
+        if (!phone) return json({ error: INVALID_MOBILE_MSG }, 400);
         if (email && (email.length > 160 || !EMAIL_RE.test(email))) return json({ error: 'Enter a valid email address.' }, 400);
         if (password.length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
         if (!env.SETUP_TOKEN || !(await constantTimeEqual(String(body?.setupKey || ''), String(env.SETUP_TOKEN))))
@@ -622,9 +627,7 @@ export default {
         if (!canManageUsers(user.role)) return json({ error: 'Forbidden.' }, 403);
         const body = await readJson(request);
         const name = String(body?.name || '').trim();
-        const phone = String(body?.phone || '')
-          .replace(/\D/g, '')
-          .slice(-10);
+        const phone = parseIndianMobile(body?.phone);
         const email =
           String(body?.email || '')
             .trim()
@@ -632,7 +635,7 @@ export default {
         const role = normalizeRole(body?.role);
         const contractorId = '';
         if (!name) return json({ error: 'Enter operator name.' }, 400);
-        if (!/^\d{10}$/.test(phone)) return json({ error: 'Enter a valid 10-digit mobile number.' }, 400);
+        if (!phone) return json({ error: INVALID_MOBILE_MSG }, 400);
         if (role !== 'OPERATOR') return json({ error: 'Only the computer operator can be added.' }, 400);
         if (String(body?.password || '').length < 8) return json({ error: 'Password must be at least 8 characters long.' }, 400);
         const { hash, salt } = await hashPassword(String(body?.password || ''));

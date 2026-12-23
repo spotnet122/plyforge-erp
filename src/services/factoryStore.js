@@ -223,7 +223,7 @@ export class FactoryStore {
       try {
         const storage = this.getStorage();
         if (storage.getItem(STORAGE_KEY) !== this.lastStored) {
-          throw new FactoryStorageError('The saved records changed in another window. Reload PlyForge before retrying.');
+          throw new FactoryStorageError('The saved records changed in another window. Reload SSM Infratech before retrying.');
         }
         const raw = JSON.stringify(nextData);
         storage.setItem(STORAGE_KEY, raw);
@@ -1239,11 +1239,11 @@ export class FactoryStore {
 
   addInquiry({ name, phone, city = '', product = '', grade = '', size = '', qty = 0, note = '' }) {
     const cleanName = String(name || '').trim();
-    const cleanPhone = String(phone || '')
-      .replace(/\D/g, '')
-      .slice(-10);
+    const cleanPhone = mobileDigits(phone);
     if (!cleanName) throw new Error('Enter your name.');
-    if (!/^\d{10}$/.test(cleanPhone)) throw new Error('Enter a valid 10-digit mobile number.');
+    if (!/^\+?[\d ()-]+$/.test(String(phone ?? '').trim()) || !/^[6-9]\d{9}$/.test(cleanPhone) || /^(\d)\1{9}$/.test(cleanPhone)) {
+      throw new Error('Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9. Do not repeat the same digit ten times.');
+    }
     const existing = this.data.inquiries || [];
     const id = this._id();
     let sequence = existing.reduce((max, inq) => {

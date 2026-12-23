@@ -4,6 +4,7 @@ import worker from '../worker/index.js';
 import { parseCookies, verifyPassword } from '../worker/auth.js';
 import { flattenFactoryState, isRowStorageMarker, reassembleFactoryState, loadFactorySnapshot, saveChunkedBackup } from '../worker/factorySnapshot.js';
 import { documentSales, salesBreakdown } from '../src/utils/finance.js';
+import { FactoryStore } from '../src/services/factoryStore.js';
 import { createEmptyFactoryData } from '../src/data/emptyFactoryData.js';
 import { makeEnv, client } from './localD1.js';
 
@@ -303,4 +304,12 @@ test('manual backup cap, restore reserved-key guard, snapshot row guard, and voi
   ];
   assert.equal(documentSales(bills, cns).net, 1062);
   assert.equal(salesBreakdown(bills, cns).total, 900);
+
+  // Strict Indian mobile validation applies to public inquiries, auth setup, users, and addInquiry
+  const store = new FactoryStore(null, { emptyOnInit: true });
+  for (const badPhone of ['0000000000', '9999999999', '1234567890', '98xx76543210']) {
+    assert.equal((await owner('public/inquiries', { name: 'Bad', phone: badPhone })).status, 400);
+    assert.throws(() => store.addInquiry({ name: 'Bad', phone: badPhone }));
+  }
+  assert.equal((await owner('public/inquiries', { name: 'Good', phone: '+91 98765 43210' })).status, 201);
 });
