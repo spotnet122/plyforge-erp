@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Factory, KeyRound, Lock, ShieldCheck, UserPlus, ArrowRight, WifiOff } from 'lucide-react';
+import { KeyRound, Lock, ShieldCheck, UserPlus, ArrowRight, WifiOff } from 'lucide-react';
 import { apiClient } from '../services/apiClient';
 
 
@@ -103,9 +103,11 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
       <section className="w-full max-w-md rounded-3xl bg-white text-stone-900 p-6 sm:p-8 shadow-2xl space-y-5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="grid size-11 place-items-center rounded-xl bg-[#183f35] text-[#e8ca87]">
-              <Factory className="size-5" />
-            </span>
+            <img
+              src={`${import.meta.env.BASE_URL}ssm-logo.png`}
+              alt="SSM Infratech logo"
+              className="size-11 shrink-0 rounded-xl shadow-sm"
+            />
             <div>
               <h1 className="text-lg font-black tracking-tight">SSM Infratech</h1>
               <p className="text-xs text-stone-500">Owner &amp; Computer Operator</p>

@@ -442,7 +442,11 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
         <div className="p-3.5 space-y-3.5 overflow-hidden">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${theme.sidebarBrandBox}`}>SSM</div>
+              <img
+                src={`${import.meta.env.BASE_URL}ssm-logo.png`}
+                alt="SSM Infratech logo"
+                className="w-9 h-9 rounded-xl shrink-0 shadow-sm ring-1 ring-white/15"
+              />
               <div className="min-w-0">
                 <div className="font-black text-sm tracking-tight truncate">{data.settings.factoryName || 'SSM Infratech'}</div>
                 <div className="text-[10px] opacity-75 truncate">Factory Management</div>

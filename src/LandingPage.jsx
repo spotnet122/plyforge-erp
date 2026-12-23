@@ -129,9 +129,11 @@ export default function LandingPage() {
       <header className="sticky top-0 z-40 border-b border-[#d9d4c8]/80 bg-[#f4f1ea]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3.5 sm:px-8">
           <a href="./" className="flex items-center gap-3" aria-label="SSM Infratech home">
-            <span className="grid size-10 place-items-center rounded-xl bg-[#183f35] text-sm font-black tracking-tight text-[#e8ca87] shadow-sm">
-              SSM
-            </span>
+            <img
+              src={`${import.meta.env.BASE_URL}ssm-logo.png`}
+              alt="SSM Infratech logo"
+              className="size-10 shrink-0 rounded-xl shadow-sm"
+            />
             <div>
               <span className="block text-base font-black tracking-tight leading-none">SSM Infratech</span>
               <span className="block text-[11px] font-semibold text-stone-600 mt-0.5">Plywood, Blockboard &amp; Flush Doors</span>
@@ -405,7 +407,11 @@ export default function LandingPage() {
       <footer className="border-t border-[#d9d4c8] bg-white px-5 py-8 text-xs text-stone-600 sm:px-8">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
-            <span className="grid size-8 place-items-center rounded-lg bg-[#183f35] text-xs font-black text-[#e8ca87]">SSM</span>
+            <img
+              src={`${import.meta.env.BASE_URL}ssm-logo.png`}
+              alt="SSM Infratech logo"
+              className="size-8 shrink-0 rounded-lg"
+            />
             <span>© {new Date().getFullYear()} SSM Infratech. All rights reserved.</span>
           </div>
           <div className="flex flex-wrap items-center gap-4 font-semibold">
