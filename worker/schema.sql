@@ -108,3 +108,9 @@ CREATE TABLE IF NOT EXISTS factory_backup_chunks (
   PRIMARY KEY (backup_id, chunk_index),
   FOREIGN KEY (backup_id) REFERENCES factory_backups(id) ON DELETE CASCADE
 );
+
+-- Security invariants & query indexes
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_single_active_role ON users(role) WHERE is_active = 1;
+CREATE INDEX IF NOT EXISTS idx_audit_user_created ON audit_logs(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_inquiries_created ON inquiries(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_backups_reason_created ON factory_backups(reason, created_at DESC);

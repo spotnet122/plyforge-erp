@@ -82,8 +82,12 @@ export default function UserAdminModal({ onClose, owner }) {
                 className="grid gap-2 sm:grid-cols-2"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const data = Object.fromEntries(new FormData(e.currentTarget));
-                  run(() => apiClient.createUser({ ...data, role: 'OPERATOR' }));
+                  const formEl = e.currentTarget;
+                  const data = Object.fromEntries(new FormData(formEl));
+                  run(async () => {
+                    await apiClient.createUser({ ...data, role: 'OPERATOR' });
+                    formEl.reset();
+                  });
                 }}
               >
                 {['name', 'phone', 'email', 'password'].map((k) => (
@@ -93,6 +97,7 @@ export default function UserAdminModal({ onClose, owner }) {
                     required={k !== 'email'}
                     name={k}
                     type={k === 'name' ? 'text' : k === 'phone' ? 'tel' : k}
+                    maxLength={k === 'phone' ? 10 : k === 'password' ? 128 : 160}
                     minLength={k === 'password' ? 8 : 1}
                     placeholder={k === 'password' ? 'Temporary password' : k}
                     aria-label={k}
@@ -104,6 +109,7 @@ export default function UserAdminModal({ onClose, owner }) {
           </fieldset>
         )}
         <h3 className="font-bold">Latest activity</h3>
+        {logs.length === 0 && <p className="text-xs text-slate-500">No activity recorded yet.</p>}
         {logs.map((row) => (
           <div key={row.id} className="border-t pt-2 text-xs break-words">
             <b>

@@ -8,7 +8,7 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
   const [mode, setMode] = useState(
     mustResetUser ? 'force-reset' : initialized ? 'login' : 'setup'
   ); // 'login' | 'setup' | 'forgot' | 'reset' | 'force-reset'
-  const [form, setForm] = useState({ name: '', phone: '', email: '', identifier: '', password: '', code: '', newPassword: '' });
+  const [form, setForm] = useState({ name: '', phone: '', email: '', setupKey: '', identifier: '', password: '', code: '', newPassword: '' });
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);

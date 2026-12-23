@@ -29,7 +29,7 @@ test('Two seats, password change, no third user, no operator restore, revocation
   assert.equal((await b('users')).status, 403);
   assert.equal((await b('backups/restore', {})).status, 403);
   const send = (request, c, v) => request('factory/state', { expectedVersion: v, command: c }, 'PUT');
-  assert.equal((await send(b, command('startEmptyFactory'), 1)).status, 400);
+  assert.equal((await send(b, command('startEmptyFactory'), 1)).status, 403);
   assert.equal((await b('factory/state', { state: {} }, 'PUT')).status, 400);
   const entry = command('addRawMaterial', { name: 'Fanthi', stockQty: 20, unit: 'ft' });
   const first = await send(b, entry, 1);

@@ -549,7 +549,7 @@ export function Books({ data: d, theme, showToast }) {
           b.billType === 'GST' ? 'Yes' : 'No',
           b.totalTaxAmt,
           b.grandTotal,
-          sum(d.creditNotes, (r) => (r.origBillNumber === b.billNumber ? r.grandTotal : 0)),
+          sum(d.creditNotes, (r) => (r.status !== 'VOID' && r.origBillNumber === b.billNumber ? r.grandTotal : 0)),
           dueFor(d, b),
         ])}
       />

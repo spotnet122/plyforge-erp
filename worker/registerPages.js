@@ -48,18 +48,19 @@ export async function encodeState(data) {
 
 export async function decodeState(db, raw) {
   const state = JSON.parse(raw);
-  if (!state._pfPages) return state;
-  const ids = state._pfPages;
+  if (!state || typeof state !== 'object' || !Array.isArray(state._pfPages)) return state;
+  const ids = state._pfPages.filter((id) => typeof id === 'string' && id.startsWith('page:'));
   const { results } = await db
     .prepare('SELECT id,data_json FROM factory_state WHERE id IN (SELECT value FROM json_each(?))')
     .bind(JSON.stringify(ids))
     .all();
   const parts = new Map(results.map((r) => [r.id, r.data_json]));
   for (const id of ids.slice().reverse()) {
-    if (!id.startsWith('page:') || !parts.has(id)) throw Error('Missing factory records. Restore a verified backup.');
+    if (!parts.has(id)) throw Error('Missing factory records. Restore a verified backup.');
     for (const [key, rows] of Object.entries(JSON.parse(parts.get(id)))) {
-      if (Array.isArray(rows)) state[key] = state[key].concat(rows);
-      else state[key] = { ...state[key], ...rows };
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      if (Array.isArray(rows)) state[key] = (Array.isArray(state[key]) ? state[key] : []).concat(rows);
+      else state[key] = { ...(state[key] && typeof state[key] === 'object' ? state[key] : {}), ...rows };
     }
   }
   delete state._pfPages;

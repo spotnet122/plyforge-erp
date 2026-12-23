@@ -91,7 +91,9 @@ export function calcBillTotals({
 }
 
 export function round2(val) {
-  return Math.round((Number(val || 0) + Number.EPSILON) * 100) / 100;
+  const num = Number(val || 0);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round((num + Math.sign(num) * Number.EPSILON) * 100) / 100;
 }
 
 export function fmtINR(val) {
@@ -120,5 +122,5 @@ export function exportRowsToCSV(filename, headers, rows) {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

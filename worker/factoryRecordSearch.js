@@ -84,7 +84,7 @@ export async function searchFactoryRecords(db, f) {
       `AND (? = '' OR ${date} >= ?) AND (? = '' OR ${date} <= ?) AND (? = '' OR UPPER(COALESCE(${status},'')) = ?) ` +
       `AND (? = '' OR instr(lower(COALESCE(${party},'')), ?) > 0) ` +
       `AND (? = '' OR instr(lower(COALESCE(${ref},'') || ' ' || COALESCE(${party},'') || ' ' || COALESCE(${name},'')), ?) > 0) ` +
-      `ORDER BY date DESC, sort_index DESC LIMIT 51 OFFSET ?`;
+      `ORDER BY date DESC, sort_index ASC, record_id ASC LIMIT 51 OFFSET ?`;
     const { results = [] } = await db
       .prepare(sql)
       .bind(k.path, f.from, f.from, f.to, f.to, f.status, f.status, f.party, f.party, f.q, f.q, (f.page - 1) * 50)

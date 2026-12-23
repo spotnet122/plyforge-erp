@@ -79,7 +79,15 @@ function parseFactoryData(raw) {
     throw new Error('Could not open this backup. Choose a backup file downloaded from this app.');
   }
   if (!isRecord(parsed) || !isRecord(parsed.settings)) {
-    throw new Error('The file is missing PlyForge factory settings.');
+    throw new Error('The file is missing factory settings.');
+  }
+  if (Object.hasOwn(parsed, '_pfPages') || Object.hasOwn(parsed, '__storage')) {
+    throw new Error('This is not a valid exported backup file.');
+  }
+  for (const key of Object.keys(parsed)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      throw new Error('The file contains invalid reserved keys.');
+    }
   }
   // These collections were introduced after the original factory file format.
   const data = {
@@ -250,13 +258,28 @@ export class FactoryStore {
   }
 
   updateSettings(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw Error('Invalid settings update.');
+    const ALLOWED_KEYS = new Set([
+      'factoryName', 'shortTag', 'gstin', 'stateCode', 'address', 'phone', 'email',
+      'bankName', 'accountNo', 'ifsc', 'invoiceTerms', 'gstPrefix', 'nonGstPrefix',
+      'quotePrefix', 'cnPrefix', 'nextGstNum', 'nextNonGstNum', 'nextQuoteNum', 'nextCnNum',
+      'defaultGstRate', 'hsnCode', 'activeTheme', 'activeRole',
+      'ceoTargetMarginPct', 'ceoLeadDays', 'ceoBufferDays', 'ceoQuoteDays',
+      'ceoCreditDays', 'ceoDeadStockDays', 'ceoDieselSpikePct',
+    ]);
+    const cleanPatch = {};
+    for (const [k, v] of Object.entries(patch)) {
+      if (!ALLOWED_KEYS.has(k)) continue;
+      if (typeof v === 'string' && v.length > 2000) throw Error(`Setting "${k}" is too long.`);
+      cleanPatch[k] = v;
+    }
     for (const k of ['nextGstNum', 'nextNonGstNum', 'nextCnNum', 'nextQuoteNum']) {
-      if (k in patch && (!Number.isSafeInteger(Number(patch[k])) || Number(patch[k]) < 1))
+      if (k in cleanPatch && (!Number.isSafeInteger(Number(cleanPatch[k])) || Number(cleanPatch[k]) < 1))
         throw Error('Number series must start at a positive whole number.');
     }
     this._save({
       ...this.data,
-      settings: { ...this.data.settings, ...patch },
+      settings: { ...this.data.settings, ...cleanPatch },
     });
   }
 
@@ -1438,6 +1461,7 @@ export class FactoryStore {
       city: (party.city || '').trim(),
       gstin: (party.gstin || '').trim().toUpperCase(),
       creditLimit: Math.max(0, Number(party.creditLimit || 200000)),
+      creditDays: Math.max(0, Math.round(Number(party.creditDays || 0))),
       balance: Math.max(0, Number(party.balance || 0)),
       openingBalance: Math.max(0, Number(party.balance || 0)),
     };

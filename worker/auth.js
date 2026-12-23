@@ -38,8 +38,11 @@ export async function sha256Hex(input) {
 }
 
 export async function hashPassword(password, saltB64 = null) {
-  if (typeof password !== 'string' || password.length < 8) {
+  if (typeof password !== 'string' || password.length < 8 || !password.trim()) {
     throw new Error('Password must be at least 8 characters long.');
+  }
+  if (password.length > 128) {
+    throw new Error('Password must be at most 128 characters long.');
   }
   const saltBytes = saltB64 ? fromBase64Url(saltB64) : crypto.getRandomValues(new Uint8Array(16));
   const keyMaterial = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
@@ -54,10 +57,20 @@ export async function hashPassword(password, saltB64 = null) {
   };
 }
 
+const DUMMY_SALT_B64 = 'AAAAAAAAAAAAAAAAAAAAAA';
+const DUMMY_HASH_B64 = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+
 export async function verifyPassword(password, expectedHash, salt) {
-  if (!password || !expectedHash || !salt) return false;
+  const validInput = typeof password === 'string' && password.length >= 8 && password.length <= 128 && Boolean(password.trim());
+  if (!validInput || !expectedHash || !salt) {
+    // Run equal-cost dummy PBKDF2 work to reduce account-existence timing leaks.
+    await hashPassword('dummy-timing-check-pw', DUMMY_SALT_B64).catch(() => {});
+    return false;
+  }
   const { hash } = await hashPassword(password, salt).catch(() => ({ hash: '' }));
-  if (!hash) return false;
+  if (!hash) {
+    return timingSafeEqualBytes(encoder.encode(DUMMY_HASH_B64), encoder.encode(expectedHash)) && false;
+  }
   return timingSafeEqualBytes(encoder.encode(hash), encoder.encode(expectedHash));
 }
 
@@ -74,7 +87,7 @@ export async function signValue(value, secret) {
 }
 
 export async function verifySignedValue(signed, secret) {
-  if (!signed || !secret) return null;
+  if (typeof signed !== 'string' || typeof secret !== 'string' || !signed || !secret) return null;
   const dot = signed.lastIndexOf('.');
   if (dot <= 0) return null;
   const value = signed.slice(0, dot);
@@ -84,13 +97,18 @@ export async function verifySignedValue(signed, secret) {
 }
 
 export function parseCookies(cookieHeader = '') {
-  const out = {};
+  const out = Object.create(null);
   for (const part of String(cookieHeader).split(';')) {
     const idx = part.indexOf('=');
     if (idx <= 0) continue;
     const key = part.slice(0, idx).trim();
+    if (!key || key in out) continue;
     const val = part.slice(idx + 1).trim();
-    out[key] = decodeURIComponent(val);
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      // Ignore malformed percent-encoding instead of throwing 500.
+    }
   }
   return out;
 }

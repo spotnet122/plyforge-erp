@@ -1,7 +1,7 @@
 import { round2 } from './plywoodMath.js';
 
 export const sum = (rows, fn) => round2((rows || []).reduce((n, r) => n + Number(fn(r) || 0), 0));
-export const credits = (state, bill) => sum(state.creditNotes, (n) => (n.origBillNumber === bill.billNumber ? n.grandTotal : 0));
+export const credits = (state, bill) => sum(state.creditNotes, (n) => (n.status !== 'VOID' && n.origBillNumber === bill.billNumber ? n.grandTotal : 0));
 export const dueFor = (state, bill) =>
   bill.status === 'VOID' ? 0 : Math.max(0, round2(bill.grandTotal - (bill.paidAmount || 0) - credits(state, bill)));
 export function applyReceipt(data, partyId, value, billId) {
@@ -47,7 +47,7 @@ export function returnLines(bill, notes, request) {
   // Consume earlier credit quantities in invoice order, preserving each original price.
   const prior = new Map();
   for (const note of notes || [])
-    if (note.origBillNumber === bill.billNumber)
+    if (note.status !== 'VOID' && note.origBillNumber === bill.billNumber)
       for (const item of note.items || []) prior.set(item.productId, (prior.get(item.productId) || 0) + Number(item.qty));
   const remaining = new Map(Object.entries(request));
   const lines = [];

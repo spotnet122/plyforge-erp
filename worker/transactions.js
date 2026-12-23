@@ -7,7 +7,11 @@ export function executeCommand(data, cmd, user) {
   if (!canWriteFactoryState(user.role) || !operations.includes(cmd.name) || !Array.isArray(cmd.args))
     throw Error('Unknown operation.');
   const owner = ['startEmptyFactory', 'importBackupJSON'].includes(cmd.name);
-  if (owner && user.role !== 'OWNER') throw Error('Only the owner can restore or reset.');
+  if (owner && user.role !== 'OWNER') {
+    const err = new Error('Only the owner can restore or reset.');
+    err.status = 403;
+    throw err;
+  }
   const store = new FactoryStore(null, { emptyOnInit: true });
   store.applyRemoteState(data);
   store.command = cmd;
@@ -119,7 +123,7 @@ export async function saveCommand(db, current, state, user, cmd) {
         .prepare(
           `DELETE FROM factory_state
            WHERE id LIKE 'page:%'
-             AND id NOT IN (SELECT p.value FROM factory_backups b, json_each(b.data_json, '$._pfPages') p)
+             AND id NOT IN (SELECT p.value FROM factory_backups b, json_each(b.data_json, '$._pfPages') p WHERE b.data_json LIKE '%"_pfPages"%' AND p.value IS NOT NULL)
              AND ${guard}`
         )
         .bind(next, marker)
