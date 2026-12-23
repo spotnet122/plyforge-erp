@@ -230,7 +230,7 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
             ['leadDays', 'Supplier lead days'],
             ['bufferDays', 'Safety buffer days'],
             ['quoteDays', 'Quote review days'],
-            ['creditDays', 'Fallback credit review days'],
+            ['creditDays', 'Default credit review days'],
           ].map(([k, label]) => (
             <label key={k} className="text-xs">
               {label}

@@ -116,7 +116,7 @@ export default function PrintBillModal({ bill, settings, creditNotes = [], onClo
               CANCELLED
             </div>
             <p className="p-3 text-red-800 border-2 border-red-800 font-bold">
-              CANCELLED • {bill.voidedOn || 'Legacy record'} • {bill.voidedBy || 'Staff'} • {bill.voidReason || 'Original reason unavailable'}
+              CANCELLED • {bill.voidedOn || 'Older record'} • {bill.voidedBy || 'Staff'} • {bill.voidReason || 'Original reason unavailable'}
             </p>
           </>
         )}

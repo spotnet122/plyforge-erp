@@ -245,7 +245,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
               </select>
               {
                 <select aria-label="Drying lot" className={field} value={issue.lotId || ''} onChange={(e) => setIssue({ ...issue, lotId: e.target.value })}>
-                  <option value="">Unallocated stock (legacy)</option>
+                  <option value="">Unallocated stock (general)</option>
                   {receipts
                     .filter((lot) => lot.rawId === issue.rawId && lot.drying?.remainingQty > 0)
                     .map((lot) => (
