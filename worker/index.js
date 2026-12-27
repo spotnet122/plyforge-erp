@@ -18,6 +18,7 @@ import {
   verifySignedValue,
 } from './auth.js';
 import { canManageUsers, canWriteFactoryState, filterFactoryStateForUser, normalizeRole } from './rbac.js';
+import { preserveInvoiceNumbers } from '../src/utils/invoiceNumbers.js';
 import { stateDelta } from '../src/utils/stateDelta.js';
 import { todayISO } from '../src/utils/plywoodMath.js';
 async function ready(db) {
@@ -843,9 +844,14 @@ FROM factory_backups ORDER BY created_at DESC,version DESC,id DESC LIMIT 21 OFFS
         const current = await ensureFactoryState(env);
         if (body.expectedVersion !== current.version) return json({ error: 'Records changed. Refresh before restoring.' }, 409);
         const nextVersion = current.version + 1;
-        const restored = await loadBackupState(env.DB, backup);
+        let restored = await loadBackupState(env.DB, backup);
         if (hasReservedSnapshotKey(restored)) {
           return json({ error: 'Selected backup contains unsupported keys and cannot be restored.' }, 400);
+        }
+        try {
+          restored = preserveInvoiceNumbers(current.data, restored);
+        } catch (error) {
+          return json({ error: error.message }, 400);
         }
         const updated = await saveCommand(env.DB, current, restored, user, {
           name: 'CLOUD_RESTORE',

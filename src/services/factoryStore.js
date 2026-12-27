@@ -9,6 +9,7 @@ import { dispatchLines, validateMovementDate } from '../utils/dispatch.js';
 import { checkedWages, paidShift, restoreLots, productKey, businessDay } from '../utils/reconciliation.js';
 import { assertStockAvailableOnDate } from '../utils/registers.js';
 import { snapshotInvoiceIssuer, missingInvoiceIssuerFields } from '../utils/invoicePrint.js';
+import { preserveInvoiceNumbers, allocateInvoiceNumber } from '../utils/invoiceNumbers.js';
 const STORAGE_KEY = 'plyforge_factory_erp_v1';
 
 export class FactoryStorageError extends Error {}
@@ -219,6 +220,7 @@ export class FactoryStore {
     if (this.recovery && !(recover && typeof this.lastStored === 'string')) {
       throw new FactoryStorageError(this.recovery);
     }
+    if (this.data || nextData.invoiceNumberHistory) nextData = preserveInvoiceNumbers(this.data, nextData);
     if (this.getStorage) {
       try {
         const storage = this.getStorage();
@@ -1778,14 +1780,9 @@ export class FactoryStore {
     assertStockAvailableOnDate(this.data, normalized.date, qtyByProd);
     const isGst = billInput.billType === 'GST';
     const settings = { ...this.data.settings };
-    let seq = Number(isGst ? settings.nextGstNum : settings.nextNonGstNum);
-    if (!Number.isSafeInteger(seq) || seq < 1) throw Error('Set a valid invoice sequence.');
     const prefix = isGst ? settings.gstPrefix : settings.nonGstPrefix;
-    while (this.data.bills.some((b) => b.billNumber === prefix + seq) && seq < Number.MAX_SAFE_INTEGER) seq++;
+    const seq = allocateInvoiceNumber(this.data, prefix, isGst ? settings.nextGstNum : settings.nextNonGstNum);
     const billNumber = `${prefix}${seq}`;
-    if (this.data.bills.some((item) => item.billNumber === billNumber)) {
-      throw new Error('Invoice number already exists. Check the factory prefix and next number.');
-    }
 
     if (isGst) settings.nextGstNum = Number(seq) + 1;
     else settings.nextNonGstNum = Number(seq) + 1;
