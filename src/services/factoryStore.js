@@ -9,7 +9,7 @@ import { dispatchLines, validateMovementDate } from '../utils/dispatch.js';
 import { checkedWages, paidShift, restoreLots, productKey, businessDay } from '../utils/reconciliation.js';
 import { assertStockAvailableOnDate } from '../utils/registers.js';
 import { snapshotInvoiceIssuer, missingInvoiceIssuerFields } from '../utils/invoicePrint.js';
-import { preserveInvoiceNumbers, allocateInvoiceNumber } from '../utils/invoiceNumbers.js';
+import { preserveInvoiceNumbers, allocateInvoiceNumber, allocateQuoteNumber, allocateCreditNoteNumber } from '../utils/invoiceNumbers.js';
 const STORAGE_KEY = 'plyforge_factory_erp_v1';
 
 export class FactoryStorageError extends Error {}
@@ -1607,10 +1607,9 @@ export class FactoryStore {
         throw Error('The enquiry belongs to a different customer. Choose its registered customer.');
     }
     const settings = { ...this.data.settings };
-    let seq = checkNumber(settings.nextQuoteNum || 301, 'quote sequence', 1);
-    if (!Number.isSafeInteger(seq)) throw Error('Use a whole quotation sequence.');
-    while (this.data.quotations.some((n) => n.billNumber === (settings.quotePrefix || 'QT-26-') + seq)) seq++;
-    const billNumber = `${settings.quotePrefix || 'QT-26-'}${seq}`;
+    const quotePrefix = settings.quotePrefix || 'QT-26-';
+    const seq = allocateQuoteNumber(this.data, quotePrefix, checkNumber(settings.nextQuoteNum || 301, 'quote sequence', 1));
+    const billNumber = `${quotePrefix}${seq}`;
     settings.nextQuoteNum = Number(seq) + 1;
 
     const newQuote = {
@@ -2009,10 +2008,9 @@ export class FactoryStore {
     );
 
     const settings = { ...this.data.settings };
-    let seq = checkNumber(settings.nextCnNum || 401, 'credit note number', 1);
-    if (!Number.isSafeInteger(seq)) throw Error('Use a whole credit note sequence.');
-    while (this.data.creditNotes.some((n) => n.billNumber === (settings.cnPrefix || 'CN-26-') + seq)) seq++;
-    const cnNumber = `${settings.cnPrefix || 'CN-26-'}${seq}`;
+    const cnPrefix = settings.cnPrefix || 'CN-26-';
+    const seq = allocateCreditNoteNumber(this.data, cnPrefix, checkNumber(settings.nextCnNum || 401, 'credit note number', 1));
+    const cnNumber = `${cnPrefix}${seq}`;
     settings.nextCnNum = Number(seq) + 1;
 
     const cn = {

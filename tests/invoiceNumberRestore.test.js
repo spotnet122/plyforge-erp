@@ -97,3 +97,24 @@ test('authenticated worker preserves issuance history during cloud restore and J
   assert.equal((await a('factory/state')).state.invoiceNumberHistory.length,5);
   env.sql.close();
 });
+
+test('quotation and credit note numbers cannot be reused after backup restore or counter reset', () => {
+  const s = new FactoryStore(null, { emptyOnInit: true }), input = setup(s);
+  const old = s.exportBackupJSON();
+  const q1 = s.createQuotation(input);
+  assert.equal(q1.billNumber, 'QT-1');
+  const b1 = create(s, input, 'GST');
+  const cn1 = s.createCreditNoteReturn({ origBillId: b1.id, returnQtyByProduct: { [input.items[0].productId]: 1 } });
+  assert.equal(cn1.billNumber, 'CN-1');
+  s.importBackupJSON(old);
+  s.updateSettings({ nextQuoteNum: 1, nextCnNum: 1 });
+  assert.equal(s.data.settings.nextQuoteNum, 2);
+  assert.equal(s.data.settings.nextCnNum, 2);
+  const q2 = s.createQuotation(input);
+  assert.equal(q2.billNumber, 'QT-2');
+  const b2 = create(s, input, 'GST');
+  const cn2 = s.createCreditNoteReturn({ origBillId: b2.id, returnQtyByProduct: { [input.items[0].productId]: 1 } });
+  assert.equal(cn2.billNumber, 'CN-2');
+  assert.equal(s.data.quoteNumberHistory.length, 2);
+  assert.equal(s.data.creditNoteNumberHistory.length, 2);
+});
