@@ -15,7 +15,7 @@ import { analyzeSupplierComparison } from '../utils/ceoIntelligence';
 import { receiptDateException } from '../utils/stockRateEntry';
 
 export default function ProductionPage({ data, theme, activeRole = 'OWNER', showToast }) {
-  const [subTab, setSubTab] = useState('suppliers'); // 'suppliers' | 'raw' | 'press'
+  const [subTab, setSubTab] = useState('suppliers'); // 'suppliers' | 'raw' | 'bills'
   const [batchError, setBatchError] = useState('');
   const [supplierError, setSupplierError] = useState('');
   const [inwardModal, setInwardModal] = useState(null);
@@ -27,6 +27,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
     freight: '0',
     paidNow: '',
     vehicleNo: '',
+    broughtBy: '',
     date: todayISO(),
     purchaseOrderId: '',
     expectedReceived: 0,
@@ -253,6 +254,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
               ? Number(inwardForm.paidNow)
               : 0,
         vehicleNo: inwardForm.vehicleNo,
+        broughtBy: inwardForm.broughtBy,
         supplierId: inwardForm.supplierId,
         purchaseDetails: {
           gstRate: inwardForm.gstRate ?? 18,
@@ -319,6 +321,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
     rejectedQty: '0',
     rejectReason: '',
     vehicleNo: '',
+    broughtBy: '',
     lotReference: '',
     grade: '',
     thickness: '',
@@ -342,6 +345,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
       rejectedQty: '0',
       rejectReason: '',
       vehicleNo: '',
+      broughtBy: '',
       lotReference: '',
       grade: '',
       thickness: '',
@@ -440,6 +444,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
         freight,
         paidNow,
         vehicleNo: buyForm.vehicleNo,
+        broughtBy: buyForm.broughtBy,
         date: buyForm.date,
         supplierId: supplierId || undefined,
         purchaseDetails: {
@@ -501,6 +506,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
 
   const activeRecipe = data.bomRecipes?.[batchForm.productId];
   const activeReceiptOrder = (data.purchaseOrders || []).find((order) => order.id === inwardForm.purchaseOrderId);
+  const activeReceiptLine = activeReceiptOrder?.items?.find((item) => item.rawId === inwardModal?.id);
   const isEarlyReceipt = Boolean(activeReceiptOrder?.date && inwardForm.date && inwardForm.date < activeReceiptOrder.date);
 
   return (
@@ -513,15 +519,15 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
           </span>
           <div className="min-w-0">
             <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Purchase &amp; Raw Material</h2>
-            <p className={`text-[11px] truncate ${theme.textMuted}`}>Buy raw material directly into stock with supplier and custom unit.</p>
+            <p className={`text-[11px] truncate ${theme.textMuted}`}>Create PO, collect delivered goods into stock, and track differences.</p>
           </div>
         </div>
 
         <div className="flex items-center gap-1 p-1 rounded-xl bg-emerald-950/10 border border-emerald-500/20 overflow-x-auto scrollbar-none shrink-0">
           {[
-            { id: 'suppliers', label: 'Purchases & Suppliers' },
-            { id: 'raw', label: `Raw Stock (${data.rawMaterials.length})` },
-            { id: 'press', label: 'Own Press' },
+            { id: 'suppliers', label: '1. PO & Receive' },
+            { id: 'raw', label: `2. Raw Stock (${data.rawMaterials.length})` },
+            { id: 'bills', label: `3. Bills History (${(data.purchaseBills || []).length})` },
           ].map((t) => (
             <button
               key={t.id}
@@ -537,8 +543,8 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
         </div>
       </div>
 
-      {/* SUB-TAB 1: PRESS PRODUCTION + BOM FORMULA */}
-      {subTab === 'press' && (
+      {/* Own Press tab intentionally removed — factory runs strictly via Purchase -> Drying -> Contractor */}
+      {false && subTab === 'press' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <form
             onSubmit={handleLogBatch}
@@ -939,10 +945,20 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={openQuickBuy}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow"
+                onClick={() => {
+                  setPoError('');
+                  setShowAddPo(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow"
               >
-                <Plus className="w-4 h-4" /> Add Purchase
+                <Plus className="w-4 h-4" /> Create PO
+              </button>
+              <button
+                type="button"
+                onClick={openQuickBuy}
+                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> Direct Purchase
               </button>
               <button
                 type="button"
@@ -954,27 +970,14 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
             </div>
           </div>
 
-          {/* Purchase Orders (optional, collapsed when none open) */}
-          <details className={`${theme.cardBg} rounded-2xl overflow-hidden`} open={(data.purchaseOrders || []).some((o) => !['Received', 'Closed'].includes(orderStatus(o)))}>
-            <summary className="px-4 py-2.5 cursor-pointer flex items-center justify-between gap-2 text-xs font-black">
+          {/* Primary Purchase Orders Board */}
+          <div className={`${theme.cardBg} rounded-2xl overflow-hidden border-t-4 border-t-teal-600`}>
+            <div className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs font-black">
               <span className={`flex items-center gap-1.5 ${theme.textMain}`}>
-                <Layers className="w-4 h-4 text-teal-600" /> Purchase Orders (Optional Advance Booking)
+                <Layers className="w-4 h-4 text-teal-600" /> Purchase Orders (Order → Collect / Receive → Stock)
               </span>
-              <span className="flex items-center gap-2">
-                <span className="text-[11px] font-mono font-bold text-teal-700">{(data.purchaseOrders || []).length} POs</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setPoError('');
-                    setShowAddPo(true);
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[10px] font-extrabold cursor-pointer"
-                >
-                  + New PO
-                </button>
-              </span>
-            </summary>
+              <span className="text-[11px] font-mono font-bold text-teal-700">{(data.purchaseOrders || []).length} POs</span>
+            </div>
             <div className={`border-t border-stone-200/70 divide-y ${theme.divideCls}`}>
               {!(data.purchaseOrders || []).length ? (
                 <p className={`p-4 text-xs ${theme.textMuted}`}>No purchase orders yet. Create a PO to track partial deliveries and rejected goods.</p>
@@ -1066,7 +1069,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
                 })
               )}
             </div>
-          </details>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {(data.suppliers || []).map((s) => (
@@ -1103,22 +1106,32 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
             ))}
           </div>
 
-          {/* Purchase Bills (GRN History) */}
+          <div className="flex items-center justify-between gap-2">
+            <span className={`text-xs font-semibold ${theme.textMuted}`}>Open the Bills History tab to inspect driver, vehicle, and PO rate differences.</span>
+            <button type="button" onClick={() => setSubTab('bills')} className="text-xs font-black text-teal-700 underline cursor-pointer">
+              View Bills History ({(data.purchaseBills || []).length})
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* SUB-TAB 3: PURCHASE BILLS REGISTER */}
+      {subTab === 'bills' && (
           <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
             <div className="px-4 py-2.5 border-b border-stone-200/70 flex items-center justify-between">
               <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
-                <FileSpreadsheet className="w-4 h-4 text-teal-600" /> Raw Material Purchase Register (GRN)
+                <FileSpreadsheet className="w-4 h-4 text-teal-600" /> Purchase Bills &amp; PO Match Register
               </h3>
               <span className="text-[11px] font-mono font-bold text-teal-700">{(data.purchaseBills || []).length} Bills</span>
             </div>
-            <p className={'px-4 pb-3 text-xs ' + theme.textMuted}>
-              Credit at receipt is the amount left unpaid that day. The supplier balance above includes later payments and returns.
+            <p className={'px-4 pb-3 pt-2 text-xs ' + theme.textMuted}>
+              Shows driver, vehicle, rejected qty, and PO vs Bill differences. Any difference also appears in Profit &amp; Advice.
             </p>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[600px] text-left text-xs">
+              <table className="w-full min-w-[640px] text-left text-xs">
                 <thead className={theme.tableHead}>
                   <tr>
-                    <th className="px-3 py-2.5">GRN / Date</th>
+                    <th className="px-3 py-2.5">Bill / Date / Load</th>
                     <th className="px-3 py-2.5">Supplier &amp; Raw Item</th>
                     <th className="px-3 py-2.5 text-right">Qty &amp; Rate</th>
                     <th className="px-3 py-2.5 text-right">Total / Credit at receipt</th>
@@ -1128,15 +1141,23 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
                   {(data.purchaseBills || []).map((po) => (
                     <tr key={po.id} className={theme.tableRowHover}>
                       <td className="px-3 py-2.5 whitespace-nowrap">
-                        <span className="font-mono font-black text-teal-700 block">{po.grnNumber}</span>
-                        <span className={`text-[10px] ${theme.textMuted}`}>
-                          {po.date} {po.vehicleNo ? `• ${po.vehicleNo}` : ''}
+                        <span className="font-mono font-black text-teal-700 block">
+                          {po.grnNumber} {po.orderNumber ? `· ${po.orderNumber}` : ''}
                         </span>
+                        <span className={`text-[10px] block ${theme.textMuted}`}>
+                          {po.date}{po.vehicleNo ? ` · ${po.vehicleNo}` : ''}
+                        </span>
+                        {po.broughtBy && <span className={`text-[10px] font-semibold block ${theme.textSoft}`}>Brought by: {po.broughtBy}</span>}
                         {po.earlyReceiptReason && <div className="text-[10px] whitespace-normal text-amber-700">Early receipt: {po.earlyReceiptReason}</div>}
                       </td>
                       <td className="px-3 py-2.5">
                         <div className={`font-bold ${theme.textMain}`}>{po.rawName}</div>
                         <div className={`text-[10px] ${theme.textMuted}`}>{po.supplierName}</div>
+                        {po.poVariance && Math.abs(Number(po.poVariance.rateDiff || 0)) > 0.01 && (
+                          <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${po.poVariance.rateDiff > 0 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                            PO ₹{po.poVariance.orderedRate} → Bill ₹{po.poVariance.actualRate} ({po.poVariance.rateDiff > 0 ? '+' : ''}{fmtINR(po.poVariance.valueDiff)})
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
                         <div className={`font-bold ${theme.textMain}`}>
@@ -1169,7 +1190,6 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
               </table>
             </div>
           </div>
-        </div>
       )}
 
       {showQuickBuy && (
@@ -1453,7 +1473,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
                   />
                 </label>
               )}
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <input
                   type="number"
                   min="0"
@@ -1471,6 +1491,13 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
                   value={buyForm.rejectedQty}
                   onChange={(e) => setBuyForm((p) => ({ ...p, rejectedQty: e.target.value }))}
                   className={`px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`}
+                />
+                <input
+                  type="text"
+                  placeholder="Brought by / Driver"
+                  value={buyForm.broughtBy}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, broughtBy: e.target.value }))}
+                  className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}
                 />
                 <input
                   type="text"
@@ -1524,6 +1551,31 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
           <p className="font-bold text-teal-600">
             {inwardModal.name} • {inwardModal.unit}
           </p>
+          {activeReceiptLine && (() => {
+            const pendingBefore = round2(Number(activeReceiptLine.qty || 0) - Number(activeReceiptLine.receivedQty || 0));
+            const recvQty = Number(inwardForm.qty || 0);
+            const billRate = Number(inwardForm.rate || 0);
+            const rateDiff = round2(billRate - Number(activeReceiptLine.rate || 0));
+            const pendingAfter = round2(pendingBefore - recvQty);
+            return (
+              <div className={`rounded-xl border p-2.5 text-[11px] space-y-1 ${Math.abs(rateDiff) > 0.01 || pendingAfter > 0 ? 'bg-amber-50 border-amber-300 text-amber-950' : 'bg-emerald-50 border-emerald-200 text-emerald-950'}`}>
+                <div className="font-black">PO vs Bill Check · {activeReceiptOrder.orderNumber}</div>
+                <div>
+                  PO Qty pending: <strong>{pendingBefore} {inwardModal.unit}</strong> · Receiving: <strong>{recvQty}</strong>
+                  {pendingAfter > 0 ? ` (${pendingAfter} still short/pending)` : ' (Complete)'}
+                </div>
+                <div>
+                  PO Rate: <strong>{fmtINR(activeReceiptLine.rate)}</strong> · Bill Rate: <strong>{fmtINR(billRate)}</strong>
+                  {Math.abs(rateDiff) > 0.01 && (
+                    <span className={rateDiff > 0 ? 'text-rose-700 font-bold' : 'text-emerald-700 font-bold'}>
+                      {' '}({rateDiff > 0 ? '+' : ''}{fmtINR(rateDiff)}/{inwardModal.unit}, total {rateDiff > 0 ? '+' : ''}{fmtINR(round2(rateDiff * recvQty))})
+                    </span>
+                  )}
+                </div>
+                <div className="opacity-80">Any difference is automatically sent to Profit &amp; Advice.</div>
+              </div>
+            );
+          })()}
           <label>
             Receipt date {activeReceiptOrder?.date && <span className={theme.textMuted}> · PO dated {activeReceiptOrder.date}</span>}
             <input
@@ -1725,7 +1777,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
               />
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div>
               <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Freight ₹</label>
               <input
@@ -1751,6 +1803,17 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
                 }
                 onChange={(e) => setInwardForm({ ...inwardForm, paidNow: e.target.value })}
                 className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`}
+              />
+            </div>
+            <div>
+              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Brought By / Driver</label>
+              <input
+                aria-label="Brought By / Driver"
+                type="text"
+                placeholder="Driver / person name"
+                value={inwardForm.broughtBy || ''}
+                onChange={(e) => setInwardForm({ ...inwardForm, broughtBy: e.target.value })}
+                className={`w-full px-2.5 py-2 rounded-xl ${theme.inputBg}`}
               />
             </div>
             <div>

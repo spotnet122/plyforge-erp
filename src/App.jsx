@@ -11,13 +11,13 @@ import {
   Coins,
   Menu,
   X,
-  Palette,
   Sparkles,
   ShieldCheck,
   Truck,
   BarChart3,
   LogOut,
   UserCog,
+  Settings,
 } from 'lucide-react';
 import { factoryStore, FactoryStorageError } from './services/factoryStore';
 import { apiClient } from './services/apiClient';
@@ -48,6 +48,7 @@ const NAV_ITEMS = [
   { id: 'billing', label: 'Sales & Bills', icon: Receipt, dot: 'bg-indigo-400', roles: ['OWNER', 'OPERATOR'] },
   { id: 'accounts', label: 'Hisab & Staff', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'OPERATOR'] },
   { id: 'insights', label: 'Profit & Advice', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER', 'OPERATOR'] },
+  { id: 'settings', label: 'Settings', icon: Settings, dot: 'bg-slate-400', roles: ['OWNER'] },
 ];
 
 class ErpErrorBoundary extends React.Component {
@@ -399,6 +400,8 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
   const theme = ERP_THEMES[activeThemeKey] || ERP_THEMES.teak;
   const activeRole = authUser?.role || data.settings?.activeRole || 'OWNER';
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(activeRole));
+  // Suppress unused import lint if THEME_ORDER isn't referenced directly here
+  void THEME_ORDER;
 
   useEffect(() => {
     if (!visibleNav.some((n) => n.id === activeNav)) {
@@ -526,22 +529,31 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
             <h1 className="font-black text-sm sm:text-base leading-tight break-words">{NAV_ITEMS.find((n) => n.id === activeNav)?.label}</h1>
           </div>
 
-          {/* Logged-in User / Staff Admin / Theme Dots */}
+          {/* Logged-in User / Activity Log / Sign Out (Settings & Themes live exclusively in Owner Settings tab) */}
           <div className="flex items-center gap-2 shrink-0">
             <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${theme.subtleBg}`}>
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span className="hidden sm:block max-w-32 truncate font-extrabold">{authUser.name}</span>
               <span className="hidden sm:block px-1.5 py-0.5 rounded bg-emerald-600/15 text-emerald-700 text-[10px] font-black">{authUser.role}</span>
-              {
+              {activeRole === 'OWNER' ? (
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('settings')}
+                  className="ml-1 inline-flex items-center gap-1 text-indigo-700 hover:underline cursor-pointer"
+                  title="Owner Settings"
+                >
+                  <Settings className="w-3.5 h-3.5" /> Settings
+                </button>
+              ) : (
                 <button
                   type="button"
                   onClick={() => setShowUserAdmin(true)}
                   className="ml-1 inline-flex items-center gap-1 text-indigo-700 hover:underline cursor-pointer"
-                  title="Access and activity"
+                  title="My activity log"
                 >
-                  <UserCog className="w-3.5 h-3.5" /> {activeRole === 'OWNER' ? 'Access' : 'Log'}
+                  <UserCog className="w-3.5 h-3.5" /> Log
                 </button>
-              }
+              )}
               <button
                 type="button"
                 onClick={onLogout}
@@ -550,28 +562,6 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
               >
                 <LogOut className="w-3.5 h-3.5" />
               </button>
-            </div>
-
-            <div className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-full border ${theme.subtleBg}`} title="Switch Theme">
-              <Palette className="w-3.5 h-3.5 text-amber-600 hidden sm:block shrink-0" />
-              {THEME_ORDER.map((tId) => {
-                const t = ERP_THEMES[tId];
-                const isSel = activeThemeKey === tId;
-                return (
-                  <button
-                    key={tId}
-                    type="button"
-                    onClick={() => {
-                      chooseTheme(tId);
-                    }}
-                    title={t.name}
-                    className={`w-4 h-4 rounded-full border-2 transition cursor-pointer shrink-0 ${
-                      isSel ? 'scale-115 border-amber-500 ring-2 ring-amber-400/50' : 'border-white/70 opacity-80 hover:opacity-100'
-                    }`}
-                    style={{ background: `linear-gradient(135deg, ${t.swatch[0]} 50%, ${t.swatch[1]} 50%)` }}
-                  />
-                );
-              })}
             </div>
           </div>
         </header>
@@ -621,7 +611,6 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                       { id: 'accounts', label: 'Expenses' },
                       { id: 'staff', label: 'Staff & Haziri' },
                       { id: 'ca', label: 'CA Export' },
-                      ...(activeRole === 'OWNER' ? [{ id: 'themes', label: 'Settings' }] : []),
                     ].map((t) => (
                       <button
                         key={t.id}
@@ -653,6 +642,18 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                     </>
                   )}
                 </div>
+              )}
+              {activeNav === 'settings' && activeRole === 'OWNER' && (
+                <AccountsPage
+                  chooseTheme={chooseTheme}
+                  activeThemeKey={activeThemeKey}
+                  data={data}
+                  theme={theme}
+                  activeRole={activeRole}
+                  showToast={showToast}
+                  controlledSubTab="themes"
+                  onOpenUserAdmin={() => setShowUserAdmin(true)}
+                />
               )}
               {activeNav === 'insights' && (
                 <div className="space-y-4">
@@ -699,6 +700,18 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                     <InsightsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
                   )}
                 </div>
+              )}
+              {activeNav === 'settings' && activeRole === 'OWNER' && (
+                <AccountsPage
+                  chooseTheme={chooseTheme}
+                  activeThemeKey={activeThemeKey}
+                  data={data}
+                  theme={theme}
+                  activeRole={activeRole}
+                  showToast={showToast}
+                  controlledSubTab="themes"
+                  onOpenUserAdmin={() => setShowUserAdmin(true)}
+                />
               )}
             </React.Suspense>
           </div>

@@ -65,6 +65,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
     }
   };
 
+  const undriedLots = receipts.filter((lot) => !lot.drying && availableDryingQty(lot) > 0);
   const issuedCount = (data.contractJobs || []).filter((j) => j.status === 'ISSUED').length;
   const openHisabCount = (data.contractJobs || []).filter((j) => ['RECEIVED', 'APPROVED'].includes(j.status)).length;
 
@@ -76,17 +77,18 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
             <Hammer className="w-4 h-4" />
           </span>
           <div className="min-w-0">
-            <h2 className={`text-base sm:text-lg font-black truncate ${t.textMain}`}>Contractors</h2>
+            <h2 className={`text-base sm:text-lg font-black truncate ${t.textMain}`}>Contractors &amp; Drying</h2>
             <p className={`text-[11px] truncate ${t.textMuted}`}>
-              Dry/sort material, give to contractor, receive ready goods, and settle hisab.
+              Dry with own staff, give raw material, receive ready/waste goods, and settle hisab.
             </p>
           </div>
         </div>
         <div className="flex items-center gap-1 p-1 rounded-xl bg-amber-950/10 border border-amber-500/20 overflow-x-auto scrollbar-none shrink-0">
           {[
-            { id: 'give', label: '1. Dry & Give Material' },
-            { id: 'receive', label: `2. Receive Ready${issuedCount ? ` (${issuedCount})` : ''}` },
-            { id: 'hisab', label: `3. Hisab & Pay${openHisabCount ? ` (${openHisabCount})` : ''}` },
+            { id: 'dry', label: `1. Dry / Sort${undriedLots.length ? ` (${undriedLots.length})` : ''}` },
+            { id: 'give', label: '2. Give Material' },
+            { id: 'receive', label: `3. Receive Ready${issuedCount ? ` (${issuedCount})` : ''}` },
+            { id: 'hisab', label: `4. Hisab & Pay${openHisabCount ? ` (${openHisabCount})` : ''}` },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -105,6 +107,106 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
         <p role="alert" tabIndex={-1} ref={errorRef} className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
           {error}
         </p>
+      )}
+      {step === 'dry' && (
+        <div className="space-y-4">
+          <form
+            className={`rounded-2xl p-4 space-y-3 text-xs ${t.cardBg}`}
+            onSubmit={(e) => {
+              e.preventDefault();
+              run(() => {
+                factoryStore.recordLotDrying(drying);
+                setDrying({ lotId: '', dryQty: '', workerHours: '', note: '' });
+              }, 'Drying recorded and usable balance updated.');
+            }}
+          >
+            <div>
+              <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Dry / Sort Raw Material (Own Factory Employees)</h3>
+              <p className={`text-[11px] mt-0.5 ${t.textMuted}`}>
+                Record raw lots dried or sorted on the factory floor by your own workers before issuing to contractors.
+              </p>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <select
+                required
+                aria-label="Purchase receipt lot"
+                className={field}
+                value={drying.lotId}
+                onChange={(e) => setDrying({ ...drying, lotId: e.target.value })}
+              >
+                <option value="">Choose purchase lot</option>
+                {undriedLots.map((lot) => (
+                  <option value={lot.id} key={lot.id}>
+                    {lotLabel(lot)} · {availableDryingQty(lot)} {lot.unit} available
+                  </option>
+                ))}
+              </select>
+              <input
+                required
+                type="number"
+                min="0"
+                step="0.01"
+                aria-label="Usable dry quantity"
+                max={drying.lotId ? availableDryingQty(receipts.find((l) => l.id === drying.lotId) || {}) : undefined}
+                placeholder="Usable dry qty"
+                className={field}
+                value={drying.dryQty}
+                onChange={(e) => setDrying({ ...drying, dryQty: e.target.value })}
+              />
+              <input
+                required
+                type="number"
+                min="0"
+                step="0.01"
+                aria-label="Own worker hours"
+                placeholder="Own worker hours"
+                className={field}
+                value={drying.workerHours}
+                onChange={(e) => setDrying({ ...drying, workerHours: e.target.value })}
+              />
+              <input
+                aria-label="Drying note"
+                placeholder="Floor / moisture note"
+                className={field}
+                value={drying.note}
+                onChange={(e) => setDrying({ ...drying, note: e.target.value })}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button className={button}>Save Drying Record</button>
+              <button type="button" onClick={() => setStep('give')} className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${t.subtleBg} ${t.textSoft}`}>
+                Next: Give to Contractor →
+              </button>
+            </div>
+            <p className={`text-[11px] ${t.textMuted}`}>Returned material is excluded. Drying loss is tracked as inventory loss (and flagged in Profit &amp; Advice if high).</p>
+          </form>
+
+          {receipts.some((lot) => lot.drying) && (
+            <div className={`rounded-2xl p-4 space-y-2 text-xs ${t.cardBg}`}>
+              <h4 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Completed Drying / Sorting Lots</h4>
+              <div className={`divide-y ${t.divideCls}`}>
+                {receipts.filter((lot) => lot.drying).map((lot) => {
+                  const total = Number(lot.drying.dryQty || 0) + Number(lot.drying.lossQty || 0);
+                  const lossPct = total > 0 ? round2((Number(lot.drying.lossQty || 0) / total) * 100) : 0;
+                  return (
+                    <div key={lot.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <strong className={t.textMain}>{lotLabel(lot)}</strong>
+                        <span className={`ml-2 ${t.textMuted}`}>
+                          Dry {lot.drying.dryQty} {lot.unit} · Remaining {lot.drying.remainingQty} {lot.unit} · {lot.drying.workerHours || 0} hrs
+                        </span>
+                      </div>
+                      <span className={`font-bold px-2 py-0.5 rounded-full text-[10px] ${lossPct > 8 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                        Loss {lot.drying.lossQty || 0} {lot.unit} ({lossPct}%)
+                        {lot.drying.lossCost != null ? ` · ${fmtINR(lot.drying.lossCost)}` : ''}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
       )}
       {step === 'give' && (
       <div className="space-y-4">
@@ -158,74 +260,12 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
           </details>
 
           <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
-            <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Give Raw Material to Contractor</h3>
-            <details className={`rounded-xl border border-stone-200/70 p-2.5 text-xs ${t.subtleBg}`}>
-              <summary className={`cursor-pointer font-bold ${t.textSoft}`}>Optional: Dry / Sort Material (Own Labour) before giving</summary>
-              <form
-                className="mt-2 grid gap-2 sm:grid-cols-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  run(() => {
-                    factoryStore.recordLotDrying(drying);
-                    setDrying({ lotId: '', dryQty: '', workerHours: '', note: '' });
-                  }, 'Drying recorded and usable balance updated.');
-                }}
-              >
-                <select
-                  required
-                  aria-label="Purchase receipt lot"
-                  className={field}
-                  value={drying.lotId}
-                  onChange={(e) => setDrying({ ...drying, lotId: e.target.value })}
-                >
-                  <option value="">Choose receipt lot</option>
-                  {receipts
-                    .filter((lot) => !lot.drying && availableDryingQty(lot) > 0)
-                    .map((lot) => (
-                      <option value={lot.id} key={lot.id}>
-                        {lotLabel(lot)} · {availableDryingQty(lot)} {lot.unit} available
-                      </option>
-                    ))}
-                </select>
-                <input
-                  required
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  aria-label="Usable dry quantity"
-                  max={drying.lotId ? availableDryingQty(receipts.find((l) => l.id === drying.lotId) || {}) : undefined}
-                  placeholder="Usable quantity (same unit)"
-                  className={field}
-                  value={drying.dryQty}
-                  onChange={(e) => setDrying({ ...drying, dryQty: e.target.value })}
-                />
-                <input
-                  required
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  aria-label="Factory worker hours"
-                  placeholder="Factory worker hours"
-                  className={field}
-                  value={drying.workerHours}
-                  onChange={(e) => setDrying({ ...drying, workerHours: e.target.value })}
-                />
-                <input
-                  aria-label="Drying note"
-                  placeholder="Drying or loss notes"
-                  className={field}
-                  value={drying.note}
-                  onChange={(e) => setDrying({ ...drying, note: e.target.value })}
-                />
-                <button className={button}>Record drying</button>
-                <p className={`col-span-full text-[11px] ${t.textMuted}`}>Returned material is excluded. Drying loss is recorded as inventory loss, not a second cash expense.</p>
-                {receipts.filter((lot) => lot.drying).map((lot) => (
-                  <p key={lot.id} className={`col-span-full text-[11px] ${t.textSoft}`}>
-                    {lotLabel(lot)}: dry {lot.drying.dryQty} {lot.unit} · loss {lot.drying.lossQty || 0} {lot.unit} · {lot.drying.lossCost == null ? 'Historical loss value not recorded' : `Inventory loss value ${fmtINR(lot.drying.lossCost)}`}
-                  </p>
-                ))}
-              </form>
-            </details>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Give Raw Material to Contractor</h3>
+              {data.settings?.trackContractorInternals && (
+                <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold">Internal tracking ON</span>
+              )}
+            </div>
             <div className="grid gap-2 sm:grid-cols-2">
               <select
                 aria-label="Select contractor"
@@ -266,8 +306,8 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
               />
             </div>
             <details className={`rounded-xl border border-stone-200/70 p-2 text-xs ${t.subtleBg}`}>
-              <summary className={`cursor-pointer font-bold ${t.textSoft}`}>More options (Dried lot, Work type, Cost split)</summary>
-              <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              <summary className={`cursor-pointer font-bold ${t.textSoft}`}>More options (Dried lot, Cost split)</summary>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 <select aria-label="Drying lot" className={field} value={issue.lotId || ''} onChange={(e) => setIssue({ ...issue, lotId: e.target.value })}>
                   <option value="">General raw stock</option>
                   {receipts
@@ -277,11 +317,6 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                         {lotLabel(lot)} · {lot.drying.remainingQty} {lot.unit} dry
                       </option>
                     ))}
-                </select>
-                <select aria-label="Work type" className={field} value={issue.process || 'AUTO'} onChange={(e) => setIssue({ ...issue, process: e.target.value })}>
-                  <option value="AUTO">Auto (Direct)</option>
-                  <option value="DIRECT">Direct contractor</option>
-                  <option value="PRESS">Own press (optional)</option>
                 </select>
                 <select aria-label="Split cost by" className={field} value={issue.costBasis || 'AREA'} onChange={(e) => setIssue({ ...issue, costBasis: e.target.value })}>
                   <option value="AREA">Split by Sq.Ft</option>
@@ -330,7 +365,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
               onClick={() =>
                 run(
                   () => {
-                    factoryStore.issueContractJob({ ...issue, materials });
+                    factoryStore.issueContractJob({ ...issue, process: 'DIRECT', materials });
                     setMaterials([]);
                     setStep('receive');
                   },
@@ -351,7 +386,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
           <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Receive Ready, Rejected &amp; Waste Goods</h3>
           {!issuedCount && (
             <p className={`text-xs rounded-xl p-3 ${t.subtleBg} ${t.textMuted}`}>
-              No pending contractor jobs right now. Give material in step 1 first.
+              No pending contractor jobs right now. Give material in step 2 first.
             </p>
           )}
           <select
@@ -380,89 +415,21 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
           {selectedJob && (
             <>
               {selectedJob.workflow === 'SAME_SITE' ? (
-                <>
-                  <form
-                    className="grid gap-2 sm:grid-cols-3"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      run(() => {
-                        factoryStore.recordContractPressRun({ ...press, jobId: selectedJob.id });
-                        setPress({ machine: press.machine, start: '', end: '', cycles: '', productId: '', goodQty: '', rejectedQty: '', productionReference: '', duplicateReviewReason: '' });
-                      }, 'Press run recorded. Stock posts only after QC.');
-                    }}
-                  >
-                    <strong className="col-span-full">Press run · {selectedJob.number}</strong>
-                    <input
-                      required
-                      aria-label="Press machine"
-                      className={field}
-                      placeholder="Machine"
-                      value={press.machine}
-                      onChange={(e) => setPress({ ...press, machine: e.target.value, productionReference: '', duplicateReviewReason: '' })}
-                    />
-                    {['start', 'end'].map((key) => (
-                      <input
-                        key={key}
-                        required
-                        aria-label={`Run ${key}`}
-                        type="datetime-local"
-                        className={field}
-                        value={press[key]}
-                        onChange={(e) => setPress({ ...press, [key]: e.target.value, productionReference: '', duplicateReviewReason: '' })}
-                      />
-                    ))}
-                    <select
-                      required
-                      aria-label="Press product"
-                      className={field}
-                      value={press.productId}
-                      onChange={(e) => setPress({ ...press, productId: e.target.value, productionReference: '', duplicateReviewReason: '' })}
-                    >
-                      <option value="">Product / size / thickness</option>
-                      {data.finishedProducts.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name} · {item.sizeId} · {item.thickness}
-                        </option>
+                <div className={`rounded-xl border border-stone-200 p-3 text-xs space-y-1 ${t.subtleBg}`}>
+                  <strong className={t.textMain}>Legacy job · {selectedJob.number}</strong>
+                  <p className={t.textMuted}>
+                    Contractor internal press-run entry is removed. Ready goods recorded on this old job ({(selectedJob.pressRuns || []).length} runs) are preserved below.
+                  </p>
+                  {(selectedJob.pressRuns || []).length > 0 && (
+                    <ul className="list-disc pl-4">
+                      {selectedJob.pressRuns.map((run) => (
+                        <li key={run.id}>
+                          {run.sizeId} / {run.thickness} · Good {run.goodQty} · Reject {run.rejectedQty}
+                        </li>
                       ))}
-                    </select>
-                    {[
-                      ['cycles', 'Cycles'],
-                      ['goodQty', 'Good units'],
-                      ['rejectedQty', 'Rejected units'],
-                    ].map(([key, label]) => (
-                      <input
-                        key={key}
-                        aria-label={label}
-                        required={key === 'cycles'}
-                        className={field}
-                        type="number"
-                        step="1"
-                        min={key === 'cycles' ? 1 : 0}
-                        placeholder={label}
-                        value={press[key]}
-                        onChange={(e) => setPress({ ...press, [key]: e.target.value, productionReference: '', duplicateReviewReason: '' })}
-                      />
-                    ))}
-                    {pressOverlap.length > 0 && (
-                      <div className="col-span-full space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">
-                        <p role="alert" className="font-semibold">Possible double count: {pressOverlap.join(' ')} If this is the same work do not record it again.</p>
-                        <input required className={field} aria-label="Separate production reference" placeholder="Distinct batch / lot / shift reference" value={press.productionReference} onChange={(e) => setPress({ ...press, productionReference: e.target.value })} />
-                        <input required className={field} aria-label="Duplicate review reason" placeholder="Explain how this work is separate" value={press.duplicateReviewReason} onChange={(e) => setPress({ ...press, duplicateReviewReason: e.target.value })} />
-                      </div>
-                    )}
-                    <button className={button}>Record press run</button>
-                  </form>
-                  <ul className="text-xs">
-                    {(selectedJob.pressRuns || []).map((run) => (
-                      <li key={run.id}>
-                        {run.machine} · {run.start.replace('T', ' ')} to {run.end.replace('T', ' ')} · {run.cycles} cycles · {run.sizeId} / {run.thickness} ·
-                        Good {run.goodQty} · Reject {run.rejectedQty}
-                        {run.productionReference && <span> · Ref {run.productionReference}</span>}
-                        {run.duplicateReview?.reason && <span> · Reviewed: {run.duplicateReview.reason}</span>}
-                      </li>
-                    ))}
-                  </ul>
-                </>
+                    </ul>
+                  )}
+                </div>
               ) : (
                 <>
                   <div className="grid gap-2 sm:grid-cols-4">

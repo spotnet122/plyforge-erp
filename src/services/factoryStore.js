@@ -268,6 +268,7 @@ export class FactoryStore {
       'defaultGstRate', 'hsnCode', 'activeTheme', 'activeRole',
       'ceoTargetMarginPct', 'ceoLeadDays', 'ceoBufferDays', 'ceoQuoteDays',
       'ceoCreditDays', 'ceoDeadStockDays', 'ceoDieselSpikePct',
+      'trackContractorInternals',
     ]);
     const cleanPatch = {};
     for (const [k, v] of Object.entries(patch)) {
@@ -403,6 +404,7 @@ export class FactoryStore {
     paidNow = 0,
     creditAmount = 0,
     vehicleNo = '',
+    broughtBy = '',
     date,
     purchaseOrderId,
     expectedReceived,
@@ -516,6 +518,20 @@ export class FactoryStore {
       paidAmt: round2(Math.max(0, totalAmt - unpaid)),
       creditAmt: unpaid,
       vehicleNo: (vehicleNo || '').trim().toUpperCase(),
+      ...(String(broughtBy || '').trim() ? { broughtBy: String(broughtBy).trim().slice(0, 120) } : {}),
+      ...(order && line
+        ? {
+            poVariance: {
+              orderedQty: Number(line.qty || 0),
+              orderedRate: Number(line.rate || 0),
+              actualRate: cost,
+              rateDiff: round2(cost - Number(line.rate || 0)),
+              valueDiff: round2((cost - Number(line.rate || 0)) * qty),
+              receivedBefore: Number(line.receivedQty || 0),
+              pendingAfter: round2(Math.max(0, Number(line.qty || 0) - Number(line.receivedQty || 0) - qty)),
+            },
+          }
+        : {}),
     };
 
     this._save({

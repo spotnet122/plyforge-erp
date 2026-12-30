@@ -23,3 +23,36 @@ test('aged contractor and delivery records trigger actionable alerts', () => {
   assert.ok(report.findings.some((item) => item.title.includes('awaiting receipt')));
   assert.ok(report.findings.some((item) => item.title.includes('no delivery confirmation')));
 });
+
+test('PO receipt tracks broughtBy, poVariance and feeds growth alerts', async () => {
+  const { FactoryStore } = await import('../src/services/factoryStore.js');
+  const store = new FactoryStore(null);
+  const raw = store.getState().rawMaterials[0];
+  const sup = store.getState().suppliers[0];
+  const po = store.createPurchaseOrder({
+    supplierId: sup.id,
+    date: '2026-12-01',
+    items: [{ rawId: raw.id, qty: 100, rate: 50 }],
+  });
+  const grn = store.inwardRawMaterial({
+    id: raw.id,
+    addQty: 80,
+    unitCost: 60,
+    freight: 0,
+    vehicleNo: 'up32ab1234',
+    broughtBy: 'Ramesh Driver',
+    date: '2026-12-02',
+    purchaseOrderId: po.id,
+    expectedReceived: 0,
+  });
+  assert.equal(grn.broughtBy, 'Ramesh Driver');
+  assert.equal(grn.poVariance.rateDiff, 10);
+  assert.equal(grn.poVariance.valueDiff, 800);
+  assert.equal(grn.poVariance.pendingAfter, 20);
+  store.updateSettings({ trackContractorInternals: true });
+  assert.equal(store.getState().settings.trackContractorInternals, true);
+  const report = analyzeFactory(store.getState(), '2026-12-10');
+  assert.equal(report.growth.poVariances.length, 1);
+  assert.ok(report.findings.some((f) => f.title.includes('Bill rate higher than PO')));
+  assert.ok(report.findings.some((f) => f.title.includes('Short delivery vs PO')));
+});

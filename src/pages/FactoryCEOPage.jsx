@@ -30,6 +30,7 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
   const actual = dailyActual(data, day, sku);
   const alerts = factoryExceptions(data, day, days);
   const insights = analyzeFactory(data, day, { fromDate: day, toDate: day });
+  const growthAll = analyzeFactory(data, day).growth;
   const panel = (t?.cardBg || 'bg-white') + ' rounded-2xl border p-4 space-y-3';
   const field = 'rounded border px-2 py-1.5 w-full ' + (t?.inputBg || '');
   const tasks = data.ceoActions || [];
@@ -68,12 +69,83 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
         )}
       </section>
       <CEOIntelligencePanel data={data} theme={t} day={day} showToast={showToast} onNavigate={onNavigate} onSaveSettings={onSaveSettings} />
+      {growthAll && (
+        <section className={panel}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-black text-sm">Growth, Accountability &amp; Profit Radar</h3>
+              <p className="text-[11px] opacity-75">PO differences, contractor supply-vs-output, expense spikes, own staff balance &amp; party follow-ups.</p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-black">Live DB</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            <div className={`rounded-xl p-3 space-y-1 ${t?.subtleBg || 'bg-stone-50'}`}>
+              <div className="font-black text-teal-800">PO vs Bill Differences ({growthAll.poVariances.length})</div>
+              {growthAll.poVariances.length === 0 ? (
+                <p className="opacity-75">All received POs match ordered qty &amp; rate.</p>
+              ) : (
+                growthAll.poVariances.slice(0, 3).map((v) => (
+                  <p key={v.grnNumber}>
+                    <strong>{v.grnNumber}</strong> ({v.supplierName}): {v.rateDiff !== 0 ? `₹${v.rateDiff}/${v.unit} diff` : ''} {v.pendingAfter > 0 ? `· ${v.pendingAfter} short` : ''}
+                    {v.broughtBy ? ` · ${v.broughtBy}` : ''}
+                  </p>
+                ))
+              )}
+            </div>
+            <div className={`rounded-xl p-3 space-y-1 ${t?.subtleBg || 'bg-stone-50'}`}>
+              <div className="font-black text-amber-800">Contractor Supply vs Output ({growthAll.contractors.length})</div>
+              {growthAll.contractors.length === 0 ? (
+                <p className="opacity-75">No contractor jobs recorded yet.</p>
+              ) : (
+                growthAll.contractors.slice(0, 3).map((c) => (
+                  <p key={c.contractorId}>
+                    <strong>{c.name}</strong>: {c.goodQty} ok / {c.rejectedQty} rej ({c.rejectPct}%) · ₹{c.issuedValue} issued
+                    {c.issuedJobs > 0 ? ` · ${c.issuedJobs} pending` : ''}
+                  </p>
+                ))
+              )}
+            </div>
+            <div className={`rounded-xl p-3 space-y-1 ${t?.subtleBg || 'bg-stone-50'}`}>
+              <div className="font-black text-rose-800">Expense Spikes ({growthAll.expenseSpikes.length})</div>
+              {growthAll.expenseSpikes.length === 0 ? (
+                <p className="opacity-75">No sudden category expense jumps this month.</p>
+              ) : (
+                growthAll.expenseSpikes.slice(0, 3).map((e) => (
+                  <p key={e.category}>
+                    <strong>{e.category}</strong>: +{e.pct}% ({fmtINR(e.current)} vs {fmtINR(e.previous)})
+                  </p>
+                ))
+              )}
+            </div>
+            <div className={`rounded-xl p-3 space-y-1 ${t?.subtleBg || 'bg-stone-50'}`}>
+              <div className="font-black text-indigo-800">Own Staff Check (No Contractor Labour)</div>
+              <p>
+                <strong>{growthAll.staffing.activeStaffCount}</strong> own workers · {fmtINR(growthAll.staffing.activeWages)} wages · {growthAll.staffing.dryingHours} dry hrs
+              </p>
+              <p className="font-bold">{growthAll.staffing.verdict}</p>
+            </div>
+            <div className={`rounded-xl p-3 space-y-1 sm:col-span-2 ${t?.subtleBg || 'bg-stone-50'}`}>
+              <div className="font-black text-violet-800">Party Touch &amp; Sales Follow-ups</div>
+              <p>
+                Regular (active 30d): <strong>{growthAll.partySegments.regular.length}</strong> · New: <strong>{growthAll.partySegments.newParties.length}</strong> · Inactive (30d+):{' '}
+                <strong className="text-amber-700">{growthAll.partySegments.inactive.length}</strong> · Overdue dues:{' '}
+                <strong className="text-rose-700">{growthAll.partySegments.overdue.length}</strong>
+              </p>
+              {growthAll.partySegments.inactive.slice(0, 2).map((p) => (
+                <p key={p.id} className="text-[11px] opacity-80">
+                  Follow up: {p.name} (last bill {p.idleDays} days ago)
+                </p>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
       {!((data.rawMaterials || []).length && (data.finishedProducts || []).length && (data.contractors || []).length) && (
         <section className={panel}>
           <h3 className="font-black">Start here · factory setup</h3>
           <p className="text-sm">
-            Start with suppliers and raw materials in Purchase &amp; Press, plywood/door SKUs in Godown Stock, and onsite teams in Contractor Jobs. Receive the
-            first real lot before recording drying or an issue.{' '}
+            Start with suppliers and POs in Purchase &amp; Raw, plywood/door items in Godown Stock, and contractors in Contractors. Receive the
+            first real lot before recording drying or issuing to a contractor.{' '}
           </p>
         </section>
       )}

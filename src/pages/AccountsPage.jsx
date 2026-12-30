@@ -25,7 +25,7 @@ function gstRegister(data) {
     }));
   return [...bills.map((b) => ({ ...b, subTaxable: invoiceBeforeTax(b) })), ...notes];
 }
-export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme, activeRole = 'OWNER', showToast, controlledSubTab, onSubTabChange }) {
+export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme, activeRole = 'OWNER', showToast, controlledSubTab, onSubTabChange, onOpenUserAdmin }) {
   const [internalSubTab, setInternalSubTab] = useState('accounts'); // 'accounts' | 'ca' | 'themes'
   const subTab = controlledSubTab || internalSubTab;
   const setSubTab = onSubTabChange || setInternalSubTab;
@@ -489,10 +489,40 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
         </div>
       )}
 
-      {/* TAB 3: THEME STUDIO & PROFILE SETTINGS */}
+      {/* TAB 3: OWNER-ONLY SETTINGS (STAFF ACCESS, THEMES, GST, BACKUPS, PREFERENCES) */}
       {subTab === 'themes' && activeRole === 'OWNER' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <div className="lg:col-span-5 space-y-4">
+            <div className={`${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs border-t-4 border-t-indigo-600`}>
+              <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Staff, Operator Access &amp; Logs</h3>
+              <p className={theme.textMuted}>
+                Manage the single Operator account, reset codes, permissions, and review the full factory activity log.
+              </p>
+              {onOpenUserAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenUserAdmin}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black cursor-pointer"
+                >
+                  Open Staff &amp; Access Manager
+                </button>
+              )}
+              <label className={`flex items-start gap-2 pt-2 border-t border-stone-200/70 cursor-pointer ${theme.textSoft}`}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(data.settings?.trackContractorInternals)}
+                  onChange={(e) => {
+                    factoryStore.updateSettings({ trackContractorInternals: e.target.checked });
+                    showToast(e.target.checked ? 'Contractor internal tracking enabled.' : 'Contractor internal tracking kept OFF.');
+                  }}
+                  className="mt-0.5"
+                />
+                <span>
+                  <strong className={theme.textMain}>Track contractor internal labour (optional)</strong>
+                  <span className="block text-[11px] opacity-80">Keep OFF unless you want to track contractor&apos;s own workers.</span>
+                </span>
+              </label>
+            </div>
             <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
               <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
                 <Palette className="w-4 h-4 text-orange-500" /> Personal theme on this device

@@ -78,6 +78,82 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
       );
     }
   }
+  const poVariances = [];
+  const loadIssues = new Map();
+  for (const bill of (data.purchaseBills || []).filter((b) => inPeriod(b.date))) {
+    const pv = bill.poVariance;
+    const carrier = [bill.broughtBy, bill.vehicleNo].filter(Boolean).join(' / ') || bill.supplierName || 'Unknown';
+    if (pv && (Math.abs(Number(pv.rateDiff || 0)) > 0.01 || Number(pv.pendingAfter || 0) > 0)) {
+      poVariances.push({
+        grnNumber: bill.grnNumber,
+        orderNumber: bill.orderNumber,
+        supplierName: bill.supplierName,
+        rawName: bill.rawName,
+        unit: bill.unit,
+        date: bill.date,
+        broughtBy: bill.broughtBy || '',
+        vehicleNo: bill.vehicleNo || '',
+        orderedRate: pv.orderedRate,
+        actualRate: pv.actualRate,
+        rateDiff: pv.rateDiff,
+        valueDiff: pv.valueDiff,
+        pendingAfter: pv.pendingAfter,
+        rejectedQty: Number(bill.rejectedQty || 0),
+      });
+      if (Number(pv.rateDiff || 0) > 0.01) {
+        add(
+          Math.abs(Number(pv.valueDiff || 0)) >= 1000 ? 'High' : 'Medium',
+          'Purchase',
+          `${bill.grnNumber}: Bill rate higher than PO (${bill.orderNumber})`,
+          `${bill.supplierName} billed ₹${pv.actualRate}/${bill.unit} vs PO ₹${pv.orderedRate} (+₹${pv.valueDiff})${bill.broughtBy ? ` · Brought by ${bill.broughtBy}` : ''}${bill.vehicleNo ? ` (${bill.vehicleNo})` : ''}.`,
+          'Verify bill against approved PO before clearing supplier balance.',
+          bill.grnNumber
+        );
+      }
+      if (Number(pv.pendingAfter || 0) > 0) {
+        add(
+          'Medium',
+          'Purchase',
+          `${bill.grnNumber}: Short delivery vs PO (${bill.orderNumber})`,
+          `${pv.pendingAfter} ${bill.unit} of ${bill.rawName} still pending from ${bill.supplierName}.`,
+          'Follow up with supplier or close the PO if remaining qty is cancelled.',
+          bill.orderNumber || bill.grnNumber
+        );
+      }
+    }
+    if (Number(bill.rejectedQty || 0) > 0) {
+      const rec = loadIssues.get(carrier) || { carrier, count: 0, rejected: 0 };
+      rec.count += 1;
+      rec.rejected += Number(bill.rejectedQty || 0);
+      loadIssues.set(carrier, rec);
+    }
+  }
+  for (const issue of loadIssues.values()) {
+    if (issue.count >= 2) {
+      add(
+        'Medium',
+        'Purchase',
+        `Repeat rejections on loads from ${issue.carrier}`,
+        `${issue.count} purchase loads had rejected material (${round2(issue.rejected)} units total).`,
+        'Check material quality at loading point before dispatch.',
+        issue.carrier
+      );
+    }
+  }
+  for (const lot of (data.purchaseBills || []).filter((b) => b.drying && inPeriod(b.drying.date))) {
+    const baseQty = Number(lot.drying.dryQty || 0) + Number(lot.drying.lossQty || 0);
+    const lossPct = baseQty > 0 ? round2((Number(lot.drying.lossQty || 0) / baseQty) * 100) : 0;
+    if (lossPct > 8) {
+      add(
+        lossPct > 15 ? 'High' : 'Medium',
+        'Material',
+        `${lot.grnNumber} drying loss is high (${lossPct}%)`,
+        `Dry ${lot.drying.dryQty} ${lot.unit}, lost ${lot.drying.lossQty} ${lot.unit}${lot.drying.lossCost != null ? ` (₹${round2(lot.drying.lossCost)} value)` : ''}.`,
+        'Check moisture at purchase time and floor drying handling.',
+        lot.grnNumber
+      );
+    }
+  }
   for (const order of data.salesOrders || []) {
     if (order.status === 'OPEN' && order.deliveryDate < asOf) {
       add(
@@ -92,13 +168,14 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
   }
 
   for (const job of data.contractJobs || []) {
-    if (job.status === 'ISSUED' && daysSince(job.date, asOf) >= 3) {
+    if (job.status === 'ISSUED' && daysSince(job.date, asOf) >= 2) {
+      const issuedVal = round2((job.materials || []).reduce((s, m) => s + Number(m.qty || 0) * Number(m.unitCost || 0), 0));
       add(
-        'High',
+        daysSince(job.date, asOf) >= 3 ? 'High' : 'Medium',
         'Contractor',
         `${job.number} is awaiting receipt`,
-        `${job.contractorName} has held issued material for ${daysSince(job.date, asOf)} days.`,
-        'Ask for the finished, rejected, returned, consumed and wasted quantities.',
+        `${job.contractorName} has held ₹${issuedVal} of raw material for ${daysSince(job.date, asOf)} days with no ready goods.`,
+        'Follow up for ready output, rejects, waste, and unused material balance.',
         job.number
       );
     }
@@ -379,10 +456,123 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
   // snapshot of the cost on the drying date, so don't estimate it retroactively.
   const dryingLossValue = round2(dryLots.reduce((s, l) => s + Number(l.drying.lossCost || 0), 0));
   const dryingLossUnknown = dryLots.filter(l => Number(l.drying.lossQty || 0) > 0 && l.drying.lossCost == null).length;
+
+  // Expense spikes (current month vs previous month)
+  const monthKey = String(asOf || todayISO()).slice(0, 7);
+  const [yr, mo] = monthKey.split('-').map(Number);
+  const prevMonthKey = mo === 1 ? `${yr - 1}-12` : `${yr}-${String(mo - 1).padStart(2, '0')}`;
+  const expByCatCur = new Map();
+  const expByCatPrev = new Map();
+  for (const exp of (data.expenses || []).filter((e) => e.status !== 'VOID')) {
+    const m = String(exp.date || '').slice(0, 7);
+    const cat = exp.category || 'General';
+    if (m === monthKey) expByCatCur.set(cat, (expByCatCur.get(cat) || 0) + Number(exp.amount || 0));
+    if (m === prevMonthKey) expByCatPrev.set(cat, (expByCatPrev.get(cat) || 0) + Number(exp.amount || 0));
+  }
+  const expenseSpikes = [];
+  for (const [cat, curAmt] of expByCatCur.entries()) {
+    const prevAmt = expByCatPrev.get(cat) || 0;
+    if (prevAmt > 0 && curAmt > prevAmt * 1.25 && curAmt - prevAmt >= 500) {
+      const pct = round2(((curAmt - prevAmt) / prevAmt) * 100);
+      expenseSpikes.push({ category: cat, current: round2(curAmt), previous: round2(prevAmt), pct });
+      add(
+        pct >= 50 ? 'High' : 'Medium',
+        'Expenses',
+        `${cat} spend jumped ${pct}% vs last month`,
+        `₹${round2(curAmt)} this month vs ₹${round2(prevAmt)} last month.`,
+        'Review vouchers in Expenses to stop unnecessary leaks.',
+        cat
+      );
+    }
+  }
+
+  // Own factory employee staffing check (never contractor labour)
+  const ownEmployees = (data.employees || []).filter((e) => !e.inContract);
+  const activeWages = round2(
+    (data.salaryPayouts || []).filter((p) => inPeriod(p.date)).reduce((s, p) => s + Number(p.netPaid || 0), 0)
+  );
+  const dryingHours = round2(dryLots.reduce((s, l) => s + Number(l.drying?.workerHours || 0), 0));
+  const openOrdersQty = (data.salesOrders || [])
+    .filter((o) => o.status === 'OPEN')
+    .reduce((s, o) => s + (o.items || []).reduce((a, i) => a + Number(i.qty || 0), 0), 0);
+  const activeStaffCount = ownEmployees.length;
+  const staffingVerdict =
+    activeStaffCount === 0
+      ? 'No own staff added yet'
+      : activeWages > 0 && dryingHours === 0 && acceptedTotal === 0 && openOrdersQty === 0
+        ? 'Check workload — wages paid with no logged drying/output'
+        : openOrdersQty > 0 && activeStaffCount <= 2
+          ? 'Possible understaffing vs open orders'
+          : 'Balanced';
+
+  // Party touch / follow-up segmentation
+  const lastBillByParty = new Map();
+  const billCountByParty = new Map();
+  for (const b of (data.bills || []).filter((x) => x.status !== 'VOID')) {
+    if (!b.partyId) continue;
+    billCountByParty.set(b.partyId, (billCountByParty.get(b.partyId) || 0) + 1);
+    const prev = lastBillByParty.get(b.partyId);
+    if (!prev || b.date > prev) lastBillByParty.set(b.partyId, b.date);
+  }
+  const partySegments = { regular: [], newParties: [], inactive: [], overdue: [] };
+  for (const p of data.parties || []) {
+    const cnt = billCountByParty.get(p.id) || 0;
+    const last = lastBillByParty.get(p.id);
+    if (Number(p.balance || 0) > 0 && (!last || daysSince(last, asOf) >= 14)) partySegments.overdue.push(p);
+    if (cnt >= 2 && last && daysSince(last, asOf) <= 30) partySegments.regular.push(p);
+    else if (cnt <= 1) partySegments.newParties.push(p);
+    else if (last && daysSince(last, asOf) > 30) partySegments.inactive.push({ ...p, lastBillDate: last, idleDays: daysSince(last, asOf) });
+  }
+
+  // Contractor accountability summary
+  const contractorMap = new Map();
+  for (const job of (data.contractJobs || []).filter((j) => inPeriod(j.date))) {
+    const rec = contractorMap.get(job.contractorId) || {
+      contractorId: job.contractorId,
+      name: job.contractorName,
+      jobs: 0,
+      issuedJobs: 0,
+      issuedValue: 0,
+      goodQty: 0,
+      rejectedQty: 0,
+      wasteValue: 0,
+      charge: 0,
+    };
+    rec.jobs += 1;
+    if (job.status === 'ISSUED') rec.issuedJobs += 1;
+    rec.issuedValue += (job.materials || []).reduce((s, m) => s + Number(m.qty || 0) * Number(m.unitCost || 0), 0);
+    rec.goodQty += (job.outputs || []).reduce((s, o) => s + Number(o.goodQty || 0), 0);
+    rec.rejectedQty += (job.outputs || []).reduce((s, o) => s + Number(o.rejectedQty || 0), 0);
+    rec.wasteValue += (job.rawReturns || []).reduce(
+      (s, r) => s + Number(r.wasteQty || 0) * Number((job.materials || []).find((m) => m.rawId === r.rawId)?.unitCost || 0),
+      0
+    );
+    rec.charge += Number(job.charge || 0);
+    contractorMap.set(job.contractorId, rec);
+  }
+  const contractors = [...contractorMap.values()].map((c) => {
+    const out = c.goodQty + c.rejectedQty;
+    return {
+      ...c,
+      issuedValue: round2(c.issuedValue),
+      wasteValue: round2(c.wasteValue),
+      charge: round2(c.charge),
+      rejectPct: out > 0 ? round2((c.rejectedQty / out) * 100) : 0,
+      costPerSheet: c.goodQty > 0 ? round2(c.charge / c.goodQty) : null,
+    };
+  });
+
   return {
     findings,
     products: productsRanked,
     customers: customersRanked,
+    growth: {
+      poVariances,
+      expenseSpikes,
+      contractors,
+      staffing: { activeStaffCount, activeWages, dryingHours, openOrdersQty, verdict: staffingVerdict },
+      partySegments,
+    },
     metrics: {
       salesExTax: round2(salesExTax),
       invoiced: salesBreakdown(activeBills, data.creditNotes),
