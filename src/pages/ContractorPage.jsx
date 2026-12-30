@@ -1,1058 +1,1092 @@
+import React, { useMemo, useState } from 'react';
+import { Hammer, Plus, Send, PackageCheck, Wallet, Eye } from 'lucide-react';
+import { factoryStore } from '../services/factoryStore';
 import { JobLedger, JobRates, JobBalance, Mode } from '../components/Operations.jsx';
+import { AppModal, DataCard, DataTable, Field, KpiRow, PageHeader, StatusBadge, TabBar, themeOf } from '../components/ErpUI.jsx';
 import { contractorSettlement } from '../utils/handover.js';
 import { contractorAccountSummary, undriedReceiptQty } from '../utils/workforceAudit.js';
-import React, { useState } from 'react';
-import { Hammer, Wallet, AlertTriangle, CheckCircle2, Lock } from 'lucide-react';
-import { factoryStore } from '../services/factoryStore';
 import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
 
-export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER', showToast }) {
-  const [step, setStep] = useState('give'); // 'give' | 'receive' | 'hisab'
-  const [used, setUsed] = useState({}),
-    [lines, setLines] = useState([]),
-    [costs, setCosts] = useState([]),
-    [modes, setModes] = useState({});
-  const t = {
-    cardBg: theme.cardBg || 'bg-white border border-stone-200 shadow-sm',
-    inputBg: theme.inputBg || 'border border-stone-300 bg-white text-stone-900',
-    subtleBg: theme.subtleBg || 'bg-stone-50',
-    tableHead: theme.tableHead || 'bg-stone-100 text-stone-700',
-    tableRowHover: theme.tableRowHover || 'hover:bg-stone-50',
-    divideCls: theme.divideCls || 'divide-stone-200',
-    textMain: theme.textMain || 'text-stone-900',
-    textSoft: theme.textSoft || 'text-stone-700',
-    textMuted: theme.textMuted || 'text-stone-500',
-  };
-  const field = `rounded-xl px-3 py-2 text-xs ${t.inputBg}`;
-  const button = 'rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 py-2 text-xs font-extrabold text-white cursor-pointer transition';
+const statusTone = (status) =>
+  status === 'SETTLED' ? 'emerald' : status === 'APPROVED' ? 'indigo' : status === 'RECEIVED' ? 'amber' : 'sky';
 
-  const [error, setError] = useState('');
-  const errorRef = React.useRef(null);
-  React.useEffect(() => {
-    if (error) errorRef.current?.focus();
-  }, [error]);
-  const [issueError, setIssueError] = useState('');
-  const [contractor, setContractor] = useState({ name: '', phone: '', ratePerSheet: '' });
-  const [issue, setIssue] = useState({ contractorId: '', rawId: '', qty: '', date: todayISO(), note: '' });
-  const [materials, setMaterials] = useState([]);
+export default function ContractorPage({ data, theme, activeRole = 'OWNER', showToast }) {
+  const t = themeOf(theme);
+  const inputCls = `w-full px-3 py-2 rounded-xl text-xs ${t.inputBg}`;
+  const btnPrimary = 'px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap';
+  const btnGreen = 'px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap';
+  const btnSubtle = `px-3 py-2 rounded-xl text-xs font-bold cursor-pointer transition whitespace-nowrap ${t.subtleBg} ${t.textSoft}`;
+
+  const [tab, setTab] = useState('contractors'); // 'dry' | 'contractors' | 'receive' | 'hisab' | 'rework'
+  const [search, setSearch] = useState('');
+  const [modal, setModal] = useState(null); // 'dry' | 'addContractor' | 'issue' | 'receive' | 'adj' | 'jobDetail' | 'pay' | 'rework'
+  const [modalError, setModalError] = useState('');
+
+  // Forms
   const [drying, setDrying] = useState({ lotId: '', dryQty: '', workerHours: '', note: '' });
-  const [press, setPress] = useState({ machine: '', start: '', end: '', cycles: '', productId: '', goodQty: '', rejectedQty: '', productionReference: '', duplicateReviewReason: '' });
-  const [ownerReview, setOwnerReview] = useState({});
-  const receipts = data.purchaseBills || [];
-  const lotLabel = (lot) => `${lot.purchaseDetails?.lotReference || lot.grnNumber} · ${lot.rawName}`;
-  const [receipt, setReceipt] = useState({ jobId: '', productId: '', goodQty: '', rejectedQty: '' });
+  const [contractorForm, setContractorForm] = useState({ name: '', phone: '', ratePerSheet: '' });
+  const [issue, setIssue] = useState({ contractorId: '', rawId: '', lotId: '', qty: '', date: todayISO(), note: '', costBasis: 'AREA' });
+  const [materials, setMaterials] = useState([]);
+
+  const [activeJob, setActiveJob] = useState(null);
+  const [outputDraft, setOutputDraft] = useState({ productId: '', goodQty: '', rejectedQty: '' });
   const [outputs, setOutputs] = useState([]);
+  const [used, setUsed] = useState({});
   const [returns, setReturns] = useState({});
   const [waste, setWaste] = useState({});
-  const [payment, setPayment] = useState({});
-  const [allocation, setAllocation] = useState({});
+  const [lines, setLines] = useState([]);
+  const [costs, setCosts] = useState([]);
+
   const [adj, setAdj] = useState({ contractorId: '', jobId: '', type: 'ADVANCE', amount: '', mode: 'Cash', note: '' });
+  const [payAmount, setPayAmount] = useState('');
+  const [payMode, setPayMode] = useState('Bank');
+  const [ownerReview, setOwnerReview] = useState('');
+
   const [quality, setQuality] = useState({ target: '', qty: '', outcome: 'REWORK', reason: '' });
-  const [rework, setRework] = useState({});
-  const selectedJob = (data.contractJobs || []).find((job) => job.id === receipt.jobId);
+  const [reworkDraft, setReworkDraft] = useState({});
+  const [allocations, setAllocations] = useState({});
 
-  const pressOverlap = factoryStore.contractPressReview?.(press) || [];
-  const availableDryingQty = (lot) => undriedReceiptQty(data, lot);
+  const receipts = data.purchaseBills || [];
+  const contractors = data.contractors || [];
+  const jobs = data.contractJobs || [];
+  const rawList = data.rawMaterials || [];
+  const products = data.finishedProducts || [];
+  const advances = data.contractorAdvances || [];
+  const dispositions = data.qualityDispositions || [];
 
-  const run = (action, message, report = setError) => {
+  const availableDryQty = (lot) => undriedReceiptQty(data, lot);
+  const lotLabel = (lot) => `${lot.purchaseDetails?.lotReference || lot.grnNumber} · ${lot.rawName}`;
+
+  const undriedLots = receipts.filter((l) => !l.drying && availableDryQty(l) > 0);
+  const driedLots = receipts.filter((l) => l.drying);
+  const issuedJobs = jobs.filter((j) => j.status === 'ISSUED');
+  const hisabJobs = jobs.filter((j) => ['RECEIVED', 'APPROVED', 'SETTLED'].includes(j.status));
+  const pendingApprovalCount = jobs.filter((j) => j.status === 'RECEIVED').length;
+  const totalNetPayable = round2(contractors.reduce((s, c) => s + Math.max(0, contractorAccountSummary(data, c).net), 0));
+
+  const q = search.trim().toLowerCase();
+  const closeModal = () => {
+    setModal(null);
+    setModalError('');
+    setActiveJob(null);
+  };
+
+  // Openers
+  const openDry = (lot = null) => {
+    setModalError('');
+    setDrying({ lotId: lot?.id || undriedLots[0]?.id || '', dryQty: '', workerHours: '', note: '' });
+    setModal('dry');
+  };
+  const openIssue = (c = null) => {
+    setModalError('');
+    setIssue({ contractorId: c?.id || contractors[0]?.id || '', rawId: '', lotId: '', qty: '', date: todayISO(), note: '', costBasis: 'AREA' });
+    setMaterials([]);
+    setModal('issue');
+  };
+  const openReceive = (job) => {
+    setModalError('');
+    setActiveJob(job);
+    setOutputDraft({ productId: '', goodQty: '', rejectedQty: '' });
+    setOutputs([]);
+    setUsed({});
+    setReturns({});
+    setWaste({});
+    setLines([]);
+    setCosts([]);
+    setModal('receive');
+  };
+  const openJobDetail = (job) => {
+    setModalError('');
+    setActiveJob(job);
+    setOwnerReview('');
+    setModal('jobDetail');
+  };
+  const openPay = (job) => {
+    setModalError('');
+    setActiveJob(job);
+    setPayAmount(String(contractorSettlement(data, job).payable));
+    setPayMode('Bank');
+    setModal('pay');
+  };
+
+  // Submitters
+  const submitDry = (e) => {
+    e.preventDefault();
     try {
-      action();
-      setError('');
-      setIssueError('');
-      showToast(message);
-    } catch (cause) {
-      report(cause.message);
+      factoryStore.recordLotDrying(drying);
+      closeModal();
+      showToast('Drying recorded and usable balance updated.');
+    } catch (err) {
+      setModalError(err.message);
+    }
+  };
+  const submitAddContractor = (e) => {
+    e.preventDefault();
+    try {
+      factoryStore.addContractor(contractorForm);
+      setContractorForm({ name: '', phone: '', ratePerSheet: '' });
+      closeModal();
+      showToast('Contractor added.');
+    } catch (err) {
+      setModalError(err.message);
+    }
+  };
+  const addMaterialLine = () => {
+    if (!issue.rawId || Number(issue.qty) <= 0) return setModalError('Select a raw material and quantity.');
+    setModalError('');
+    setMaterials([...materials, { rawId: issue.rawId, qty: Number(issue.qty), lotId: issue.lotId }]);
+    setIssue({ ...issue, rawId: '', lotId: '', qty: '' });
+  };
+  const submitIssue = (e) => {
+    e.preventDefault();
+    try {
+      factoryStore.issueContractJob({ ...issue, process: 'DIRECT', materials });
+      closeModal();
+      setTab('receive');
+      showToast('Material issued to contractor.');
+    } catch (err) {
+      setModalError(err.message);
+    }
+  };
+  const submitReceive = (e) => {
+    e.preventDefault();
+    if (!activeJob) return;
+    try {
+      factoryStore.receiveContractJob({
+        jobId: activeJob.id,
+        outputs,
+        rawUsed: used,
+        rateLines: lines,
+        expenseIds: costs,
+        rawReturns: activeJob.materials.map((m) => ({ rawId: m.rawId, qty: Number(returns[m.rawId] || 0) })),
+        rawWaste: activeJob.materials.map((m) => ({ rawId: m.rawId, qty: Number(waste[m.rawId] || 0) })),
+      });
+      closeModal();
+      setTab('hisab');
+      showToast('Ready goods received. Approve to add to Godown Stock.');
+    } catch (err) {
+      setModalError(err.message);
+    }
+  };
+  const submitPay = (e) => {
+    e.preventDefault();
+    if (!activeJob) return;
+    try {
+      factoryStore.payContractor({ jobId: activeJob.id, mode: payMode, amount: Number(payAmount) });
+      closeModal();
+      showToast('Contractor payment recorded.');
+    } catch (err) {
+      setModalError(err.message);
+    }
+  };
+  const submitAdj = (e) => {
+    e.preventDefault();
+    try {
+      factoryStore.recordContractorAdjustment({
+        contractorId: adj.contractorId,
+        jobId: adj.jobId,
+        type: adj.type,
+        amount: Number(adj.amount),
+        mode: adj.mode,
+        note: adj.note,
+      });
+      setAdj({ contractorId: '', jobId: '', type: 'ADVANCE', amount: '', mode: 'Cash', note: '' });
+      closeModal();
+      showToast('Advance / deduction saved.');
+    } catch (err) {
+      setModalError(err.message);
+    }
+  };
+  const submitQuality = (e) => {
+    e.preventDefault();
+    try {
+      const [jobId, productId] = quality.target.split(':');
+      factoryStore.classifyRejectedGoods({ jobId, productId, qty: Number(quality.qty), outcome: quality.outcome, reason: quality.reason });
+      setQuality({ target: '', qty: '', outcome: 'REWORK', reason: '' });
+      closeModal();
+      showToast('Rejected goods classified.');
+    } catch (err) {
+      setModalError(err.message);
     }
   };
 
-  const undriedLots = receipts.filter((lot) => !lot.drying && availableDryingQty(lot) > 0);
-  const issuedCount = (data.contractJobs || []).filter((j) => j.status === 'ISSUED').length;
-  const openHisabCount = (data.contractJobs || []).filter((j) => ['RECEIVED', 'APPROVED'].includes(j.status)).length;
+  const filteredContractors = useMemo(
+    () => contractors.filter((c) => !q || [c.name, c.phone].join(' ').toLowerCase().includes(q)),
+    [contractors, q]
+  );
+  const filteredIssued = useMemo(
+    () => issuedJobs.filter((j) => !q || [j.number, j.contractorName, j.note].join(' ').toLowerCase().includes(q)),
+    [issuedJobs, q]
+  );
+  const filteredHisab = useMemo(
+    () => hisabJobs.filter((j) => !q || [j.number, j.contractorName, j.status].join(' ').toLowerCase().includes(q)),
+    [hisabJobs, q]
+  );
+
+  const activeWarnings = activeJob && activeJob.status === 'RECEIVED' ? factoryStore.contractJobReview?.(activeJob.id) || [] : [];
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="p-2 rounded-xl bg-amber-100 text-amber-800 shrink-0">
-            <Hammer className="w-4 h-4" />
-          </span>
-          <div className="min-w-0">
-            <h2 className={`text-base sm:text-lg font-black truncate ${t.textMain}`}>Contractors &amp; Drying</h2>
-            <p className={`text-[11px] truncate ${t.textMuted}`}>
-              Dry with own staff, give raw material, receive ready/waste goods, and settle hisab.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-amber-950/10 border border-amber-500/20 overflow-x-auto scrollbar-none shrink-0">
-          {[
-            { id: 'dry', label: `1. Dry / Sort${undriedLots.length ? ` (${undriedLots.length})` : ''}` },
-            { id: 'give', label: '2. Give Material' },
-            { id: 'receive', label: `3. Receive Ready${issuedCount ? ` (${issuedCount})` : ''}` },
-            { id: 'hisab', label: `4. Hisab & Pay${openHisabCount ? ` (${openHisabCount})` : ''}` },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setStep(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition ${
-                step === tab.id ? 'bg-amber-600 text-white shadow' : `${t.textSoft} hover:bg-amber-500/10`
-              }`}
-            >
-              {tab.label}
+    <div className="space-y-4 animate-enter">
+      <PageHeader
+        icon={Hammer}
+        iconCls="bg-amber-100 text-amber-800"
+        title="Contractors & Drying"
+        subtitle="Dry with own staff, give raw material, receive ready/waste goods, and settle hisab."
+        theme={theme}
+        actions={
+          <>
+            <button type="button" onClick={() => openIssue()} className={btnPrimary}>
+              <Send className="w-3.5 h-3.5" /> Give Material
             </button>
-          ))}
-        </div>
-      </header>
-      {error && (
-        <p role="alert" tabIndex={-1} ref={errorRef} className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
-          {error}
-        </p>
-      )}
-      {step === 'dry' && (
-        <div className="space-y-4">
-          <form
-            className={`rounded-2xl p-4 space-y-3 text-xs ${t.cardBg}`}
-            onSubmit={(e) => {
-              e.preventDefault();
-              run(() => {
-                factoryStore.recordLotDrying(drying);
-                setDrying({ lotId: '', dryQty: '', workerHours: '', note: '' });
-              }, 'Drying recorded and usable balance updated.');
+            <button
+              type="button"
+              onClick={() => {
+                setModalError('');
+                setAdj({ contractorId: contractors[0]?.id || '', jobId: '', type: 'ADVANCE', amount: '', mode: 'Cash', note: '' });
+                setModal('adj');
+              }}
+              className={btnSubtle}
+            >
+              + Advance / Deduction
+            </button>
+          </>
+        }
+        tabs={
+          <TabBar
+            theme={theme}
+            active={tab}
+            onChange={(next) => {
+              setTab(next);
+              setSearch('');
             }}
+            accentCls="bg-amber-600 text-white shadow-sm"
+            items={[
+              { id: 'dry', label: '1. Drying / Sorting', count: undriedLots.length },
+              { id: 'contractors', label: '2. Contractors', count: contractors.length },
+              { id: 'receive', label: '3. Receive Ready', count: issuedJobs.length },
+              { id: 'hisab', label: '4. Hisab & Pay', count: pendingApprovalCount || hisabJobs.length },
+              { id: 'rework', label: 'Rework & Ledger', count: dispositions.filter((d) => d.status === 'OPEN').length || undefined },
+            ]}
+          />
+        }
+      />
+
+      <KpiRow
+        theme={theme}
+        items={[
+          { label: 'Undried Lots', value: undriedLots.length, hint: `${driedLots.length} dried lots`, tone: 'teal' },
+          { label: 'Pending Jobs', value: issuedJobs.length, hint: 'With contractors now', tone: issuedJobs.length ? 'amber' : 'sky' },
+          { label: 'Awaiting Approval', value: pendingApprovalCount, hint: 'Check before Godown Stock', tone: pendingApprovalCount ? 'indigo' : 'emerald' },
+          { label: 'Total Net Payable', value: fmtINR(totalNetPayable), hint: `${contractors.length} contractors`, tone: totalNetPayable > 0 ? 'orange' : 'emerald', valueCls: totalNetPayable > 0 ? 'text-orange-600' : 'text-emerald-600' },
+        ]}
+      />
+
+      {/* TAB 1: DRYING / SORTING */}
+      {tab === 'dry' && (
+        <div className="space-y-4">
+          <DataCard
+            theme={theme}
+            title="Raw Lots Ready for Drying / Sorting (Own Factory Staff)"
+            subtitle="Record usable dry quantity and own worker hours before giving to contractors."
+            toolbar={
+              <button type="button" onClick={() => openDry()} disabled={!undriedLots.length} className={`${btnPrimary} disabled:opacity-50`}>
+                <Plus className="w-3.5 h-3.5" /> Record Drying
+              </button>
+            }
           >
-            <div>
-              <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Dry / Sort Raw Material (Own Factory Employees)</h3>
-              <p className={`text-[11px] mt-0.5 ${t.textMuted}`}>
-                Record raw lots dried or sorted on the factory floor by your own workers before issuing to contractors.
-              </p>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              <select
-                required
-                aria-label="Purchase receipt lot"
-                className={field}
-                value={drying.lotId}
-                onChange={(e) => setDrying({ ...drying, lotId: e.target.value })}
-              >
-                <option value="">Choose purchase lot</option>
-                {undriedLots.map((lot) => (
-                  <option value={lot.id} key={lot.id}>
-                    {lotLabel(lot)} · {availableDryingQty(lot)} {lot.unit} available
-                  </option>
+            <DataTable
+              theme={theme}
+              minWidth="min-w-[600px]"
+              emptyText="No undried purchase lots available right now."
+              headers={[
+                { label: 'Lot / GRN' },
+                { label: 'Date' },
+                { label: 'Material' },
+                { label: 'Available Qty', align: 'right' },
+                { label: 'Action', align: 'right' },
+              ]}
+              rows={undriedLots.map((lot) => (
+                <tr key={lot.id} className={t.tableRowHover}>
+                  <td className="px-3.5 py-2.5 font-mono font-black text-teal-700">{lot.grnNumber}</td>
+                  <td className={`px-3.5 py-2.5 ${t.textMuted}`}>{lot.date}</td>
+                  <td className="px-3.5 py-2.5 font-bold">{lot.rawName}</td>
+                  <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums">
+                    {availableDryQty(lot)} {lot.unit}
+                  </td>
+                  <td className="px-3.5 py-2.5 text-right">
+                    <button type="button" onClick={() => openDry(lot)} className={btnGreen}>
+                      Record Drying
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            />
+          </DataCard>
+
+          <DataCard theme={theme} title="Completed Drying Lots" subtitle="Loss is tracked as inventory shrinkage (not a second cash expense).">
+            <DataTable
+              theme={theme}
+              minWidth="min-w-[640px]"
+              emptyText="No completed drying records yet."
+              headers={[
+                { label: 'Lot / Material' },
+                { label: 'Dry Qty', align: 'right' },
+                { label: 'Remaining', align: 'right' },
+                { label: 'Own Hrs', align: 'right' },
+                { label: 'Loss % & Value', align: 'right' },
+              ]}
+              rows={driedLots.map((lot) => {
+                const total = Number(lot.drying.dryQty || 0) + Number(lot.drying.lossQty || 0);
+                const pct = total > 0 ? round2((Number(lot.drying.lossQty || 0) / total) * 100) : 0;
+                return (
+                  <tr key={lot.id} className={t.tableRowHover}>
+                    <td className="px-3.5 py-2.5 font-bold">{lotLabel(lot)}</td>
+                    <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">{lot.drying.dryQty} {lot.unit}</td>
+                    <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">{lot.drying.remainingQty} {lot.unit}</td>
+                    <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">{lot.drying.workerHours || 0}</td>
+                    <td className="px-3.5 py-2.5 text-right">
+                      <StatusBadge tone={pct > 8 ? 'rose' : 'emerald'}>
+                        {lot.drying.lossQty || 0} ({pct}%){lot.drying.lossCost != null ? ` · ${fmtINR(lot.drying.lossCost)}` : ''}
+                      </StatusBadge>
+                    </td>
+                  </tr>
+                );
+              })}
+            />
+          </DataCard>
+        </div>
+      )}
+
+      {/* TAB 2: CONTRACTORS */}
+      {tab === 'contractors' && (
+        <DataCard
+          theme={theme}
+          title="Contractors & Balances"
+          subtitle={data.settings?.trackContractorInternals ? 'Internal tracking toggle is ON.' : 'Only contractor output & hisab tracked (not internal workers).'}
+          search={search}
+          onSearch={setSearch}
+          searchPlaceholder="Search contractor, phone..."
+          toolbar={
+            <button
+              type="button"
+              onClick={() => {
+                setModalError('');
+                setContractorForm({ name: '', phone: '', ratePerSheet: '' });
+                setModal('addContractor');
+              }}
+              className={btnPrimary}
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Contractor
+            </button>
+          }
+        >
+          <DataTable
+            theme={theme}
+            minWidth="min-w-[740px]"
+            emptyText="No contractors added yet. Click Add Contractor."
+            headers={[
+              { label: 'Contractor' },
+              { label: 'Rate / Sheet', align: 'right' },
+              { label: 'Approved Work', align: 'right' },
+              { label: 'Paid', align: 'right' },
+              { label: 'Adv / Ded', align: 'right' },
+              { label: 'Net Payable', align: 'right' },
+              { label: 'Action', align: 'right' },
+            ]}
+            rows={filteredContractors.map((c) => {
+              const acc = contractorAccountSummary(data, c);
+              return (
+                <tr key={c.id} className={t.tableRowHover}>
+                  <td className="px-3.5 py-2.5 whitespace-nowrap">
+                    <div className="font-black">{c.name}</div>
+                    <div className={`text-[10px] font-mono ${t.textMuted}`}>{c.phone}</div>
+                  </td>
+                  <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">{fmtINR(c.ratePerSheet)}</td>
+                  <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">{fmtINR(acc.approved)}</td>
+                  <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-emerald-700">{fmtINR(acc.paid)}</td>
+                  <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-rose-600">{fmtINR(acc.advances + acc.deductions)}</td>
+                  <td className={`px-3.5 py-2.5 text-right font-mono font-black tabular-nums ${acc.net > 0 ? 'text-orange-600' : 'text-emerald-600'}`}>
+                    {acc.net < 0 ? `Adv ${fmtINR(Math.abs(acc.net))}` : fmtINR(acc.net)}
+                  </td>
+                  <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                    <button type="button" onClick={() => openIssue(c)} className={btnGreen}>
+                      <Send className="w-3 h-3" /> Give Material
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          />
+        </DataCard>
+      )}
+
+      {/* TAB 3: RECEIVE READY */}
+      {tab === 'receive' && (
+        <DataCard
+          theme={theme}
+          title="Pending Jobs With Contractors"
+          subtitle="Click Receive Ready to log finished sheets, rejects, waste, and returns."
+          search={search}
+          onSearch={setSearch}
+          searchPlaceholder="Search job no, contractor..."
+        >
+          <DataTable
+            theme={theme}
+            minWidth="min-w-[700px]"
+            emptyText="No pending jobs right now. Give material from Contractors tab."
+            headers={[
+              { label: 'Job No / Date' },
+              { label: 'Contractor' },
+              { label: 'Materials Issued' },
+              { label: 'Est. Issue Value', align: 'right' },
+              { label: 'Action', align: 'right' },
+            ]}
+            rows={filteredIssued.map((job) => {
+              const est = round2((job.materials || []).reduce((s, m) => s + Number(m.qty || 0) * Number(m.unitCost || 0), 0));
+              return (
+                <tr key={job.id} className={t.tableRowHover}>
+                  <td className="px-3.5 py-2.5 whitespace-nowrap">
+                    <div className="font-mono font-black text-amber-700">{job.number}</div>
+                    <div className={`text-[10px] ${t.textMuted}`}>{job.date}</div>
+                  </td>
+                  <td className="px-3.5 py-2.5 font-bold whitespace-nowrap">{job.contractorName}</td>
+                  <td className="px-3.5 py-2.5 text-[11px]">
+                    {(job.materials || []).map((m) => `${m.name}: ${m.qty} ${m.unit}`).join(' · ')}
+                  </td>
+                  <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums">{fmtINR(est)}</td>
+                  <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                    <button type="button" onClick={() => openReceive(job)} className={btnGreen}>
+                      <PackageCheck className="w-3.5 h-3.5" /> Receive Ready
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          />
+        </DataCard>
+      )}
+
+      {/* TAB 4: HISAB & PAY */}
+      {tab === 'hisab' && (
+        <div className="space-y-4">
+          <DataCard
+            theme={theme}
+            title="Jobs Hisab, QC Approval & Payouts"
+            subtitle="Inspect received goods, approve into Godown Stock, and pay net contractor balance."
+            search={search}
+            onSearch={setSearch}
+            searchPlaceholder="Search job no, contractor, status..."
+          >
+            <DataTable
+              theme={theme}
+              minWidth="min-w-[800px]"
+              emptyText="No received or settled jobs yet."
+              headers={[
+                { label: 'Job / Date' },
+                { label: 'Contractor' },
+                { label: 'Output (OK / Rej)', align: 'right' },
+                { label: 'Waste %', align: 'right' },
+                { label: 'Charge / Net Due', align: 'right' },
+                { label: 'Status', align: 'center' },
+                { label: 'Actions', align: 'right' },
+              ]}
+              rows={filteredHisab.map((job) => {
+                const st = contractorSettlement(data, job);
+                const good = (job.outputs || []).reduce((s, o) => s + Number(o.goodQty || 0), 0);
+                const rej = (job.outputs || []).reduce((s, o) => s + Number(o.rejectedQty || 0), 0);
+                const totalIssued = (job.materials || []).reduce((s, m) => s + Number(m.qty || 0) * Number(m.unitCost || 0), 0);
+                const totalWaste = (job.rawReturns || []).reduce(
+                  (s, r) => s + Number(r.wasteQty || 0) * Number((job.materials || []).find((m) => m.rawId === r.rawId)?.unitCost || 0),
+                  0
+                );
+                const wPct = totalIssued > 0 ? round2((totalWaste / totalIssued) * 100) : 0;
+                return (
+                  <tr key={job.id} className={t.tableRowHover}>
+                    <td className="px-3.5 py-2.5 whitespace-nowrap">
+                      <div className="font-mono font-black">{job.number}</div>
+                      <div className={`text-[10px] ${t.textMuted}`}>{job.receivedOn || job.date}</div>
+                    </td>
+                    <td className="px-3.5 py-2.5 font-bold whitespace-nowrap">{job.contractorName}</td>
+                    <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                      <span className="text-emerald-700 font-bold">{good}</span> / <span className={rej > 0 ? 'text-rose-600 font-bold' : ''}>{rej}</span>
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right">
+                      <StatusBadge tone={wPct > 5 ? 'rose' : 'emerald'}>{wPct}%</StatusBadge>
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                      <div className="font-bold">{fmtINR(job.charge || 0)}</div>
+                      <div className={`text-[10px] ${st.payable > 0 ? 'text-orange-600 font-bold' : t.textMuted}`}>Due {fmtINR(st.payable)}</div>
+                    </td>
+                    <td className="px-3.5 py-2.5 text-center">
+                      <StatusBadge tone={statusTone(job.status)}>{job.status}</StatusBadge>
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right whitespace-nowrap space-x-1">
+                      <button type="button" onClick={() => openJobDetail(job)} className="px-2 py-1 rounded-lg bg-stone-200 hover:bg-stone-300 text-stone-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer">
+                        <Eye className="w-3 h-3" /> {job.status === 'RECEIVED' ? 'Approve' : 'View'}
+                      </button>
+                      {job.status === 'APPROVED' && st.payable > 0 && (
+                        <button type="button" onClick={() => openPay(job)} className={btnGreen}>
+                          <Wallet className="w-3 h-3" /> Pay
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            />
+          </DataCard>
+
+          {advances.length > 0 && (
+            <DataCard theme={theme} title="Advances & Deductions Ledger">
+              <DataTable
+                theme={theme}
+                minWidth="min-w-[600px]"
+                headers={[
+                  { label: 'Contractor' },
+                  { label: 'Type' },
+                  { label: 'Linked Job / Allocate' },
+                  { label: 'Note' },
+                  { label: 'Amount', align: 'right' },
+                ]}
+                rows={advances.map((entry) => {
+                  const c = contractors.find((x) => x.id === entry.contractorId);
+                  const jobNo = jobs.find((j) => j.id === entry.jobId)?.number;
+                  return (
+                    <tr key={entry.id} className={t.tableRowHover}>
+                      <td className="px-3.5 py-2 font-bold">{c?.name || 'Contractor'}</td>
+                      <td className="px-3.5 py-2">
+                        <StatusBadge tone={entry.type === 'ADVANCE' ? 'amber' : 'rose'}>{entry.type}</StatusBadge>
+                      </td>
+                      <td className="px-3.5 py-2">
+                        {jobNo || (
+                          <div className="flex items-center gap-1">
+                            <select
+                              className={`px-2 py-1 rounded-lg text-[11px] ${t.inputBg}`}
+                              value={allocations[entry.id] || ''}
+                              onChange={(e) => setAllocations({ ...allocations, [entry.id]: e.target.value })}
+                            >
+                              <option value="">Unallocated</option>
+                              {jobs
+                                .filter((j) => j.contractorId === entry.contractorId && j.status === 'APPROVED' && contractorSettlement(data, j).net >= entry.amount)
+                                .map((j) => <option key={j.id} value={j.id}>{j.number}</option>)}
+                            </select>
+                            {allocations[entry.id] && (
+                              <button
+                                type="button"
+                                className="px-2 py-1 rounded-lg bg-amber-600 text-white text-[10px] font-bold cursor-pointer"
+                                onClick={() => {
+                                  try {
+                                    factoryStore.allocateContractorAdjustment({ adjustmentId: entry.id, jobId: allocations[entry.id] });
+                                    showToast('Adjustment allocated.');
+                                  } catch (err) {
+                                    showToast(err.message, true);
+                                  }
+                                }}
+                              >
+                                Link
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className={`px-3.5 py-2 text-[11px] ${t.textMuted}`}>{entry.note || '—'}</td>
+                      <td className="px-3.5 py-2 text-right font-mono font-bold text-rose-600">{fmtINR(entry.amount)}</td>
+                    </tr>
+                  );
+                })}
+              />
+            </DataCard>
+          )}
+        </div>
+      )}
+
+      {/* TAB 5: REWORK & FULL HISTORY */}
+      {tab === 'rework' && (
+        <div className="space-y-4">
+          <DataCard
+            theme={theme}
+            title="Rejected Sheets & Rework"
+            subtitle="Only recovered sheets enter Godown Stock after rework closes."
+            toolbar={
+              <button type="button" onClick={() => { setModalError(''); setModal('rework'); }} className={btnPrimary}>
+                <Plus className="w-3.5 h-3.5" /> Classify Rejected
+              </button>
+            }
+          >
+            <DataTable
+              theme={theme}
+              minWidth="min-w-[660px]"
+              emptyText="No rejected classifications recorded."
+              headers={[
+                { label: 'Job / Product' },
+                { label: 'Qty', align: 'right' },
+                { label: 'Outcome' },
+                { label: 'Reason' },
+                { label: 'Action', align: 'right' },
+              ]}
+              rows={dispositions.map((rec) => {
+                const draft = reworkDraft[rec.id] || { recoveredQty: '', scrappedQty: '', additionalCost: '0', note: '' };
+                const jNo = jobs.find((j) => j.id === rec.jobId)?.number || 'Job';
+                return (
+                  <tr key={rec.id} className={t.tableRowHover}>
+                    <td className="px-3.5 py-2.5 font-bold">{jNo} · {rec.productName}</td>
+                    <td className="px-3.5 py-2.5 text-right font-mono">{rec.qty}</td>
+                    <td className="px-3.5 py-2.5">
+                      <StatusBadge tone={rec.status === 'OPEN' ? 'amber' : 'emerald'}>{rec.outcome} · {rec.status}</StatusBadge>
+                    </td>
+                    <td className={`px-3.5 py-2.5 text-[11px] ${t.textMuted}`}>{rec.reason || '—'}</td>
+                    <td className="px-3.5 py-2.5 text-right">
+                      {rec.status === 'OPEN' ? (
+                        <div className="flex flex-wrap justify-end gap-1">
+                          <input type="number" min="0" placeholder="OK" className={`w-14 px-1.5 py-1 rounded-lg text-[11px] ${t.inputBg}`} value={draft.recoveredQty} onChange={(e) => setReworkDraft({ ...reworkDraft, [rec.id]: { ...draft, recoveredQty: e.target.value } })} />
+                          <input type="number" min="0" placeholder="Scrap" className={`w-14 px-1.5 py-1 rounded-lg text-[11px] ${t.inputBg}`} value={draft.scrappedQty} onChange={(e) => setReworkDraft({ ...reworkDraft, [rec.id]: { ...draft, scrappedQty: e.target.value } })} />
+                          <button
+                            type="button"
+                            className={btnGreen}
+                            onClick={() => {
+                              try {
+                                factoryStore.completeRework({ dispositionId: rec.id, ...draft });
+                                showToast('Rework closed.');
+                              } catch (err) {
+                                showToast(err.message, true);
+                              }
+                            }}
+                          >
+                            Close
+                          </button>
+                        </div>
+                      ) : (
+                        <span className={`text-[10px] ${t.textMuted}`}>Done</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            />
+          </DataCard>
+          <JobLedger data={data} theme={theme} showToast={showToast} />
+        </div>
+      )}
+
+      {/* MODAL: RECORD DRYING */}
+      <AppModal
+        open={modal === 'dry'}
+        title="Record Drying / Sorting"
+        subtitle="Own factory employees drying raw material before issuing to contractors."
+        theme={theme}
+        maxWidth="max-w-lg"
+        error={modalError}
+        onClose={closeModal}
+        onSubmit={submitDry}
+        footer={<><button type="button" onClick={closeModal} className={btnSubtle}>Cancel</button><button type="submit" className={btnPrimary}>Save Drying</button></>}
+      >
+        <Field label="Purchase Lot">
+          <select required value={drying.lotId} onChange={(e) => setDrying({ ...drying, lotId: e.target.value })} className={inputCls}>
+            <option value="">Choose purchase lot</option>
+            {undriedLots.map((lot) => (
+              <option key={lot.id} value={lot.id}>
+                {lotLabel(lot)} · {availableDryQty(lot)} {lot.unit} available
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="Usable Dry Qty">
+            <input required type="number" min="0" step="0.01" max={drying.lotId ? availableDryQty(receipts.find((l) => l.id === drying.lotId) || {}) : undefined} value={drying.dryQty} onChange={(e) => setDrying({ ...drying, dryQty: e.target.value })} className={`${inputCls} font-mono font-bold`} />
+          </Field>
+          <Field label="Own Worker Hours">
+            <input required type="number" min="0" step="0.01" value={drying.workerHours} onChange={(e) => setDrying({ ...drying, workerHours: e.target.value })} className={`${inputCls} font-mono`} />
+          </Field>
+        </div>
+        <Field label="Notes (moisture / floor)">
+          <input type="text" value={drying.note} onChange={(e) => setDrying({ ...drying, note: e.target.value })} className={inputCls} />
+        </Field>
+      </AppModal>
+
+      {/* MODAL: ADD CONTRACTOR */}
+      <AppModal
+        open={modal === 'addContractor'}
+        title="Add Contractor"
+        theme={theme}
+        maxWidth="max-w-md"
+        error={modalError}
+        onClose={closeModal}
+        onSubmit={submitAddContractor}
+        footer={<><button type="button" onClick={closeModal} className={btnSubtle}>Cancel</button><button type="submit" className={btnPrimary}>Save Contractor</button></>}
+      >
+        <Field label="Contractor Name">
+          <input required type="text" value={contractorForm.name} onChange={(e) => setContractorForm({ ...contractorForm, name: e.target.value })} className={inputCls} />
+        </Field>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="10-Digit Mobile">
+            <input required type="tel" value={contractorForm.phone} onChange={(e) => setContractorForm({ ...contractorForm, phone: e.target.value })} className={inputCls} />
+          </Field>
+          <Field label="Default Rate / Sheet ₹">
+            <input required type="number" min="0" step="0.01" value={contractorForm.ratePerSheet} onChange={(e) => setContractorForm({ ...contractorForm, ratePerSheet: e.target.value })} className={`${inputCls} font-mono`} />
+          </Field>
+        </div>
+      </AppModal>
+
+      {/* MODAL: GIVE MATERIAL */}
+      <AppModal
+        open={modal === 'issue'}
+        title="Give Raw Material to Contractor"
+        subtitle="Direct material issue — stock deducts immediately."
+        theme={theme}
+        maxWidth="max-w-xl"
+        error={modalError}
+        onClose={closeModal}
+        onSubmit={submitIssue}
+        footer={<><button type="button" onClick={closeModal} className={btnSubtle}>Cancel</button><button type="submit" className={btnPrimary}>Issue Material</button></>}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <Field label="Contractor">
+            <select required value={issue.contractorId} onChange={(e) => setIssue({ ...issue, contractorId: e.target.value })} className={inputCls}>
+              <option value="">Select contractor</option>
+              {contractors.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Issue Date">
+            <input type="date" required value={issue.date} onChange={(e) => setIssue({ ...issue, date: e.target.value })} className={inputCls} />
+          </Field>
+        </div>
+
+        <div className={`rounded-xl p-3 space-y-2 ${t.subtleBg}`}>
+          <div className="grid grid-cols-12 gap-2 items-end">
+            <Field label="Raw Material" className="col-span-12 sm:col-span-5">
+              <select value={issue.rawId} onChange={(e) => setIssue({ ...issue, rawId: e.target.value, lotId: '' })} className={inputCls}>
+                <option value="">Choose material</option>
+                {rawList.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.stockQty} {r.unit})</option>)}
+              </select>
+            </Field>
+            <Field label="Dried Lot (opt)" className="col-span-6 sm:col-span-3">
+              <select value={issue.lotId} onChange={(e) => setIssue({ ...issue, lotId: e.target.value })} className={inputCls}>
+                <option value="">General</option>
+                {receipts.filter((l) => l.rawId === issue.rawId && l.drying?.remainingQty > 0).map((l) => (
+                  <option key={l.id} value={l.id}>{l.grnNumber} ({l.drying.remainingQty})</option>
                 ))}
               </select>
-              <input
-                required
-                type="number"
-                min="0"
-                step="0.01"
-                aria-label="Usable dry quantity"
-                max={drying.lotId ? availableDryingQty(receipts.find((l) => l.id === drying.lotId) || {}) : undefined}
-                placeholder="Usable dry qty"
-                className={field}
-                value={drying.dryQty}
-                onChange={(e) => setDrying({ ...drying, dryQty: e.target.value })}
-              />
-              <input
-                required
-                type="number"
-                min="0"
-                step="0.01"
-                aria-label="Own worker hours"
-                placeholder="Own worker hours"
-                className={field}
-                value={drying.workerHours}
-                onChange={(e) => setDrying({ ...drying, workerHours: e.target.value })}
-              />
-              <input
-                aria-label="Drying note"
-                placeholder="Floor / moisture note"
-                className={field}
-                value={drying.note}
-                onChange={(e) => setDrying({ ...drying, note: e.target.value })}
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button className={button}>Save Drying Record</button>
-              <button type="button" onClick={() => setStep('give')} className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${t.subtleBg} ${t.textSoft}`}>
-                Next: Give to Contractor →
+            </Field>
+            <Field label="Qty" className="col-span-4 sm:col-span-2">
+              <input type="number" min="0.01" step="0.01" value={issue.qty} onChange={(e) => setIssue({ ...issue, qty: e.target.value })} className={`${inputCls} font-mono`} />
+            </Field>
+            <div className="col-span-2 pb-0.5">
+              <button type="button" onClick={addMaterialLine} className="w-full py-2 rounded-xl bg-teal-600 text-white font-bold text-xs cursor-pointer">
+                + Add
               </button>
             </div>
-            <p className={`text-[11px] ${t.textMuted}`}>Returned material is excluded. Drying loss is tracked as inventory loss (and flagged in Profit &amp; Advice if high).</p>
-          </form>
+          </div>
+          {materials.length > 0 && (
+            <div className="space-y-1 pt-1">
+              {materials.map((m, idx) => (
+                <div key={idx} className="flex items-center justify-between text-xs">
+                  <span>{rawList.find((r) => r.id === m.rawId)?.name} · <strong>{m.qty}</strong></span>
+                  <button type="button" onClick={() => setMaterials(materials.filter((_, i) => i !== idx))} className="text-rose-600 font-bold cursor-pointer">Remove</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
-          {receipts.some((lot) => lot.drying) && (
-            <div className={`rounded-2xl p-4 space-y-2 text-xs ${t.cardBg}`}>
-              <h4 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Completed Drying / Sorting Lots</h4>
-              <div className={`divide-y ${t.divideCls}`}>
-                {receipts.filter((lot) => lot.drying).map((lot) => {
-                  const total = Number(lot.drying.dryQty || 0) + Number(lot.drying.lossQty || 0);
-                  const lossPct = total > 0 ? round2((Number(lot.drying.lossQty || 0) / total) * 100) : 0;
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <Field label="Work / Description">
+            <input type="text" placeholder="e.g. 18mm commercial lot" value={issue.note} onChange={(e) => setIssue({ ...issue, note: e.target.value })} className={inputCls} />
+          </Field>
+          <Field label="Split Cost By">
+            <select value={issue.costBasis} onChange={(e) => setIssue({ ...issue, costBasis: e.target.value })} className={inputCls}>
+              <option value="AREA">Area (Sq.Ft)</option>
+              <option value="PIECE">Pieces (Sheets)</option>
+            </select>
+          </Field>
+        </div>
+      </AppModal>
+
+      {/* MODAL: RECEIVE READY */}
+      <AppModal
+        open={modal === 'receive' && Boolean(activeJob)}
+        title={`Receive Ready Goods — ${activeJob?.number || ''}`}
+        subtitle={activeJob?.contractorName || ''}
+        theme={theme}
+        maxWidth="max-w-2xl"
+        error={modalError}
+        onClose={closeModal}
+        onSubmit={submitReceive}
+        footer={<><button type="button" onClick={closeModal} className={btnSubtle}>Cancel</button><button type="submit" className={btnPrimary}>Record Receipt</button></>}
+      >
+        {activeJob && (
+          <>
+            {activeJob.workflow === 'SAME_SITE' ? (
+              <div className={`rounded-xl p-3 text-xs ${t.subtleBg}`}>
+                <strong>Legacy Job:</strong> {(activeJob.pressRuns || []).length} older press runs preserved.
+              </div>
+            ) : (
+              <div className={`rounded-xl p-3 space-y-2 ${t.subtleBg}`}>
+                <div className="text-[10px] font-black uppercase tracking-wider opacity-75">Ready Output by Product / Size</div>
+                <div className="grid grid-cols-12 gap-2 items-end">
+                  <Field label="Product" className="col-span-12 sm:col-span-5">
+                    <select value={outputDraft.productId} onChange={(e) => setOutputDraft({ ...outputDraft, productId: e.target.value })} className={inputCls}>
+                      <option value="">Choose product</option>
+                      {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.sizeId})</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Accepted" className="col-span-4 sm:col-span-2">
+                    <input type="number" min="0" step="1" value={outputDraft.goodQty} onChange={(e) => setOutputDraft({ ...outputDraft, goodQty: e.target.value })} className={`${inputCls} font-mono`} />
+                  </Field>
+                  <Field label="Rejected" className="col-span-4 sm:col-span-2">
+                    <input type="number" min="0" step="1" value={outputDraft.rejectedQty} onChange={(e) => setOutputDraft({ ...outputDraft, rejectedQty: e.target.value })} className={`${inputCls} font-mono`} />
+                  </Field>
+                  <div className="col-span-4 sm:col-span-3">
+                    <button
+                      type="button"
+                      className="w-full py-2 rounded-xl bg-teal-600 text-white font-bold text-xs cursor-pointer"
+                      onClick={() => {
+                        if (!outputDraft.productId || Number(outputDraft.goodQty || 0) + Number(outputDraft.rejectedQty || 0) <= 0) {
+                          return setModalError('Select a product and enter qty.');
+                        }
+                        setModalError('');
+                        setOutputs([...outputs, { productId: outputDraft.productId, goodQty: Number(outputDraft.goodQty || 0), rejectedQty: Number(outputDraft.rejectedQty || 0) }]);
+                        setOutputDraft({ productId: '', goodQty: '', rejectedQty: '' });
+                      }}
+                    >
+                      + Add Size
+                    </button>
+                  </div>
+                </div>
+                {outputs.map((o, idx) => (
+                  <div key={idx} className="flex items-center justify-between text-xs">
+                    <span>{products.find((p) => p.id === o.productId)?.name} · OK <strong>{o.goodQty}</strong> · Rej <strong>{o.rejectedQty}</strong></span>
+                    <button type="button" onClick={() => setOutputs(outputs.filter((_, i) => i !== idx))} className="text-rose-600 font-bold cursor-pointer">Remove</button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="text-[10px] font-black uppercase tracking-wider opacity-75">Material Account (Issued vs Used / Returned / Waste)</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {activeJob.materials.map((m) => {
+                  const left = round2(m.qty - Number(returns[m.rawId] || 0) - Number(waste[m.rawId] || 0) - Number(used[m.rawId] || 0));
                   return (
-                    <div key={lot.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <strong className={t.textMain}>{lotLabel(lot)}</strong>
-                        <span className={`ml-2 ${t.textMuted}`}>
-                          Dry {lot.drying.dryQty} {lot.unit} · Remaining {lot.drying.remainingQty} {lot.unit} · {lot.drying.workerHours || 0} hrs
-                        </span>
+                    <div key={m.rawId} className={`rounded-xl p-2.5 space-y-2 ${t.subtleBg}`}>
+                      <div className="flex justify-between font-bold">
+                        <span>{m.name}</span>
+                        <span className="font-mono text-[11px] opacity-75">Issued {m.qty} {m.unit}</span>
                       </div>
-                      <span className={`font-bold px-2 py-0.5 rounded-full text-[10px] ${lossPct > 8 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
-                        Loss {lot.drying.lossQty || 0} {lot.unit} ({lossPct}%)
-                        {lot.drying.lossCost != null ? ` · ${fmtINR(lot.drying.lossCost)}` : ''}
-                      </span>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <Field label="Used">
+                          <input type="number" min="0" step="0.01" required value={used[m.rawId] ?? ''} onChange={(e) => setUsed({ ...used, [m.rawId]: e.target.value })} className={`${inputCls} font-mono`} />
+                        </Field>
+                        <Field label="Returned">
+                          <input type="number" min="0" step="0.01" value={returns[m.rawId] || ''} onChange={(e) => setReturns({ ...returns, [m.rawId]: e.target.value })} className={`${inputCls} font-mono`} />
+                        </Field>
+                        <Field label="Waste">
+                          <input type="number" min="0" step="0.01" value={waste[m.rawId] || ''} onChange={(e) => setWaste({ ...waste, [m.rawId]: e.target.value })} className={`${inputCls} font-mono`} />
+                        </Field>
+                      </div>
+                      <div className={`text-[11px] font-bold ${left < 0 ? 'text-rose-600' : t.textSoft}`}>Left with contractor: {left} {m.unit}</div>
                     </div>
                   );
                 })}
               </div>
             </div>
-          )}
-        </div>
-      )}
-      {step === 'give' && (
-      <div className="space-y-4">
-        <div className="grid gap-4 lg:grid-cols-2">
-          <details className={`rounded-2xl p-4 ${t.cardBg}`} open={!(data.contractors || []).length}>
-            <summary className={`cursor-pointer text-xs font-black uppercase tracking-wider ${t.textMain}`}>
-              + Add Contractor ({(data.contractors || []).length} saved)
-            </summary>
-            <form
-              className="mt-3 space-y-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                run(() => {
-                  factoryStore.addContractor(contractor);
-                  setContractor({ name: '', phone: '', ratePerSheet: '' });
-                }, 'Contractor added.');
-              }}
-            >
-            <div className="grid gap-2 sm:grid-cols-3">
-              <input
-                aria-label="Name"
-                required
-                className={field}
-                placeholder="Name"
-                value={contractor.name}
-                onChange={(e) => setContractor({ ...contractor, name: e.target.value })}
-              />
-              <input
-                aria-label="Contractor mobile number"
-                required
-                className={field}
-                type="tel"
-                placeholder="10-digit mobile"
-                value={contractor.phone}
-                onChange={(e) => setContractor({ ...contractor, phone: e.target.value })}
-              />
-              <input
-                aria-label="Rate / sheet (₹)"
-                required
-                className={field}
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="Rate / sheet (₹)"
-                value={contractor.ratePerSheet}
-                onChange={(e) => setContractor({ ...contractor, ratePerSheet: e.target.value })}
-              />
-            </div>
-            <button className={button}>Save Contractor</button>
-          </form>
-          </details>
 
-          <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
-            <div className="flex items-center justify-between gap-2">
-              <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Give Raw Material to Contractor</h3>
-              {data.settings?.trackContractorInternals && (
-                <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold">Internal tracking ON</span>
-              )}
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <select
-                aria-label="Select contractor"
-                className={field}
-                value={issue.contractorId}
-                onChange={(e) => setIssue({ ...issue, contractorId: e.target.value })}
-              >
-                <option value="">Select contractor</option>
-                {(data.contractors || []).map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-              <input aria-label="Date" className={field} type="date" value={issue.date} onChange={(e) => setIssue({ ...issue, date: e.target.value })} />
-              <select
-                aria-label="Select raw material"
-                className={field}
-                value={issue.rawId}
-                onChange={(e) => setIssue({ ...issue, rawId: e.target.value, lotId: '' })}
-              >
-                <option value="">Select raw material</option>
-                {data.rawMaterials.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} · {item.stockQty} {item.unit}
-                  </option>
-                ))}
-              </select>
-              <input
-                aria-label="Issue quantity"
-                className={field}
-                type="number"
-                min="0.01"
-                step="0.01"
-                placeholder="Issue quantity"
-                value={issue.qty}
-                onChange={(e) => setIssue({ ...issue, qty: e.target.value })}
-              />
-            </div>
-            <details className={`rounded-xl border border-stone-200/70 p-2 text-xs ${t.subtleBg}`}>
-              <summary className={`cursor-pointer font-bold ${t.textSoft}`}>More options (Dried lot, Cost split)</summary>
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                <select aria-label="Drying lot" className={field} value={issue.lotId || ''} onChange={(e) => setIssue({ ...issue, lotId: e.target.value })}>
-                  <option value="">General raw stock</option>
-                  {receipts
-                    .filter((lot) => lot.rawId === issue.rawId && lot.drying?.remainingQty > 0)
-                    .map((lot) => (
-                      <option key={lot.id} value={lot.id}>
-                        {lotLabel(lot)} · {lot.drying.remainingQty} {lot.unit} dry
-                      </option>
-                    ))}
-                </select>
-                <select aria-label="Split cost by" className={field} value={issue.costBasis || 'AREA'} onChange={(e) => setIssue({ ...issue, costBasis: e.target.value })}>
-                  <option value="AREA">Split by Sq.Ft</option>
-                  <option value="PIECE">Split by sheets</option>
-                </select>
-              </div>
-            </details>
-            <button
-              type="button"
-              className={button}
-              onClick={() =>
-                run(() => {
-                  if (!issue.rawId || Number(issue.qty) <= 0) throw new Error('Select a material and quantity.');
-                  setMaterials([...materials, { rawId: issue.rawId, qty: Number(issue.qty), lotId: issue.lotId }]);
-                  setIssue({ ...issue, rawId: '', qty: '', lotId: '' });
-                }, 'Material added to the issue list.')
-              }
-            >
-              Add Material
-            </button>
-            <ul className="text-sm">
-              {materials.map((item, index) => (
-                <li key={index}>
-                  {data.rawMaterials.find((raw) => raw.id === item.rawId)?.name} · {item.qty}{' '}
-                  <button type="button" className="text-rose-700" onClick={() => setMaterials(materials.filter((_, position) => position !== index))}>
-                    Remove
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <input
-              aria-label="Job description"
-              className={field + ' w-full'}
-              placeholder="Job description"
-              value={issue.note}
-              onChange={(e) => setIssue({ ...issue, note: e.target.value })}
-            />
-            {issueError && (
-              <p role="alert" className="rounded-lg bg-rose-100 p-2 text-xs font-semibold text-rose-800">
-                {issueError}
-              </p>
-            )}
-            <button
-              type="button"
-              className={button}
-              onClick={() =>
-                run(
-                  () => {
-                    factoryStore.issueContractJob({ ...issue, process: 'DIRECT', materials });
-                    setMaterials([]);
-                    setStep('receive');
-                  },
-                  'Materials issued and stock updated.',
-                  setIssueError
-                )
-              }
-            >
-              Give Material to Contractor
-            </button>
-          </div>
-        </div>
-      </div>
-      )}
+            <JobRates data={data} lines={lines} setLines={setLines} costs={costs} setCosts={setCosts} field={inputCls} selectedJob={activeJob} outputs={outputs} />
+          </>
+        )}
+      </AppModal>
 
-      {step === 'receive' && (
-        <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
-          <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Receive Ready, Rejected &amp; Waste Goods</h3>
-          {!issuedCount && (
-            <p className={`text-xs rounded-xl p-3 ${t.subtleBg} ${t.textMuted}`}>
-              No pending contractor jobs right now. Give material in step 2 first.
-            </p>
-          )}
-          <select
-            aria-label="Select issued job"
-            className={field + ' w-full'}
-            value={receipt.jobId}
-            onChange={(e) => {
-              setReceipt({ jobId: e.target.value, productId: '', goodQty: '', rejectedQty: '' });
-              setOutputs([]);
-              setReturns({});
-              setUsed({});
-              setLines([]);
-              setCosts([]);
-              setWaste({});
-            }}
-          >
-            <option value="">Select issued job</option>
-            {(data.contractJobs || [])
-              .filter((job) => job.status === 'ISSUED')
-              .map((job) => (
-                <option key={job.id} value={job.id}>
-                  {job.number} · {job.contractorName}
-                </option>
-              ))}
-          </select>
-          {selectedJob && (
+      {/* MODAL: JOB DETAILS / QC APPROVAL */}
+      <AppModal
+        open={modal === 'jobDetail' && Boolean(activeJob)}
+        title={`Job ${activeJob?.number || ''} — ${activeJob?.contractorName || ''}`}
+        subtitle={`Status: ${activeJob?.status || ''} · Charge: ${fmtINR(activeJob?.charge || 0)}`}
+        theme={theme}
+        maxWidth="max-w-2xl"
+        error={modalError}
+        onClose={closeModal}
+        footer={
+          activeJob?.status === 'RECEIVED' ? (
             <>
-              {selectedJob.workflow === 'SAME_SITE' ? (
-                <div className={`rounded-xl border border-stone-200 p-3 text-xs space-y-1 ${t.subtleBg}`}>
-                  <strong className={t.textMain}>Legacy job · {selectedJob.number}</strong>
-                  <p className={t.textMuted}>
-                    Contractor internal press-run entry is removed. Ready goods recorded on this old job ({(selectedJob.pressRuns || []).length} runs) are preserved below.
-                  </p>
-                  {(selectedJob.pressRuns || []).length > 0 && (
-                    <ul className="list-disc pl-4">
-                      {selectedJob.pressRuns.map((run) => (
-                        <li key={run.id}>
-                          {run.sizeId} / {run.thickness} · Good {run.goodQty} · Reject {run.rejectedQty}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <div className="grid gap-2 sm:grid-cols-4">
-                    <select
-                      aria-label="Product / size"
-                      className={field}
-                      value={receipt.productId}
-                      onChange={(e) => setReceipt({ ...receipt, productId: e.target.value })}
-                    >
-                      <option value="">Product / size</option>
-                      {data.finishedProducts.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name} · {item.sizeId}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      aria-label="Accepted sheets"
-                      className={field}
-                      type="number"
-                      min="0"
-                      step="1"
-                      placeholder="Accepted sheets"
-                      value={receipt.goodQty}
-                      onChange={(e) => setReceipt({ ...receipt, goodQty: e.target.value })}
-                    />
-                    <input
-                      aria-label="Rejected sheets"
-                      className={field}
-                      type="number"
-                      min="0"
-                      step="1"
-                      placeholder="Rejected sheets"
-                      value={receipt.rejectedQty}
-                      onChange={(e) => setReceipt({ ...receipt, rejectedQty: e.target.value })}
-                    />
-                    <button
-                      type="button"
-                      className={button}
-                      onClick={() =>
-                        run(() => {
-                          if (!receipt.productId || Number(receipt.goodQty || 0) + Number(receipt.rejectedQty || 0) <= 0)
-                            throw new Error('Select a product and output quantity.');
-                          setOutputs([
-                            ...outputs,
-                            {
-                              productId: receipt.productId,
-                              goodQty: Number(receipt.goodQty || 0),
-                              rejectedQty: Number(receipt.rejectedQty || 0),
-                            },
-                          ]);
-                          setReceipt({ ...receipt, productId: '', goodQty: '', rejectedQty: '' });
-                        }, 'Product and size added.')
-                      }
-                    >
-                      Add Size
-                    </button>
-                  </div>
-                  <ul className="text-sm">
-                    {outputs.map((item, index) => (
-                      <li key={index}>
-                        {data.finishedProducts.find((product) => product.id === item.productId)?.name} · Accepted {item.goodQty} · Rejected {item.rejectedQty}
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              <div className="grid gap-2 sm:grid-cols-2">
-                {selectedJob.materials.map((item) => (
-                  <div key={item.rawId} className={`rounded-xl p-2.5 text-xs ${t.subtleBg}`}>
-                    <strong className={t.textMain}>{item.name}</strong>{' '}
-                    <span className={t.textMuted}>
-                      · Issued {item.qty} {item.unit}
-                    </span>
-                    <label className="block mt-2">
-                      Material used{' '}
-                      <input
-                        className={field + ' w-full'}
-                        type="number"
-                        min="0"
-                        step=".01"
-                        placeholder="Used · enter 0 if none"
-                        value={used[item.rawId] ?? ''}
-                        onChange={(e) => setUsed({ ...used, [item.rawId]: e.target.value })}
-                      />
-                    </label>
-                    <p className="font-semibold py-1">
-                      Left with contractor · {round2(item.qty - Number(returns[item.rawId] || 0) - Number(waste[item.rawId] || 0) - Number(used[item.rawId] || 0))}{' '}
-                      {item.unit}
-                    </p>
-                    <div className="flex gap-2">
-                      <input
-                        aria-label="Unused returned"
-                        className={field + ' w-1/2'}
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        placeholder="Unused returned"
-                        value={returns[item.rawId] || ''}
-                        onChange={(e) => setReturns({ ...returns, [item.rawId]: e.target.value })}
-                      />
-                      <input
-                        aria-label="Waste"
-                        className={field + ' w-1/2'}
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        placeholder="Waste"
-                        value={waste[item.rawId] || ''}
-                        onChange={(e) => setWaste({ ...waste, [item.rawId]: e.target.value })}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <JobRates {...{ data, lines, setLines, costs, setCosts, field, selectedJob, outputs }} />
+              <button type="button" onClick={closeModal} className={btnSubtle}>Cancel</button>
               <button
                 type="button"
-                className={button}
-                onClick={() =>
-                  run(() => {
-                    factoryStore.receiveContractJob({
-                      jobId: selectedJob.id,
-                      outputs,
-                      rawUsed: used,
-                      rateLines: lines,
-                      expenseIds: costs,
-                      rawReturns: selectedJob.materials.map((item) => ({ rawId: item.rawId, qty: Number(returns[item.rawId] || 0) })),
-                      rawWaste: selectedJob.materials.map((item) => ({ rawId: item.rawId, qty: Number(waste[item.rawId] || 0) })),
-                    });
-                    setReceipt({ jobId: '', productId: '', goodQty: '', rejectedQty: '' });
-                    setOutputs([]);
-                  }, 'Goods received. Approve after quality inspection.')
-                }
+                disabled={activeWarnings.length > 0 && (activeRole !== 'OWNER' || !ownerReview.trim())}
+                onClick={() => {
+                  try {
+                    factoryStore.approveContractJob(activeJob.id, { reviewReason: ownerReview });
+                    closeModal();
+                    showToast('Approved goods added to Godown Stock.');
+                  } catch (err) {
+                    setModalError(err.message);
+                  }
+                }}
+                className={`${btnPrimary} disabled:opacity-50`}
               >
-                Record Receipt
+                Approve &amp; Add to Stock
               </button>
             </>
-          )}
-        </div>
-      )}
-
-      {step === 'hisab' && (
-      <div className="space-y-4">
-      {/* Contractor Balance & Advance / Deduction Ledger */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
-          <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${t.textMain}`}>
-            <Wallet className="w-4 h-4 text-amber-600" /> Contractor Net Payable Summary
-          </h3>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {(data.contractors || []).map((c) => {
-              const account = contractorAccountSummary(data, c);
-              const netPayable = account.net;
-              return (
-                <div key={c.id} className={`rounded-xl p-3 text-xs ${t.subtleBg}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <strong className={t.textMain}>{c.name}</strong>
-                    <span className="font-mono text-[10px] text-amber-700 font-bold">{fmtINR(c.ratePerSheet)}/sh</span>
-                  </div>
-                  <div className={`text-[10px] ${t.textMuted}`}>📞 {c.phone}</div>
-                  <div className="mt-2 grid grid-cols-2 gap-1 text-[11px]">
-                    <span className={t.textSoft}>Approved work: {fmtINR(account.approved)}</span>
-                    <span className="text-emerald-700 font-semibold">Payments: {fmtINR(account.paid)}</span>
-                    <span className="text-rose-600 font-semibold">Advances: {fmtINR(account.advances)}</span>
-                    <span className="text-rose-600 font-semibold">Deductions: {fmtINR(account.deductions)}</span>
-                    {account.openingDifference !== 0 && <span className={t.textMuted}>Opening / prior balance: {fmtINR(account.openingDifference)}</span>}
-                    {account.unallocated > 0 && <span className={t.textMuted}>Unallocated: {fmtINR(account.unallocated)}</span>}
-                  </div>
-                  <div className={`mt-1 text-sm font-black font-mono ${netPayable > 0 ? 'text-emerald-600' : 'text-amber-600'}`}>
-                    {netPayable < 0 ? 'Credit / advance balance' : 'Net payable'}: {fmtINR(Math.abs(netPayable))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
-          <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Advance &amp; Deduction Ledger</h3>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <select
-              aria-label="Select contractor"
-              className={field}
-              value={adj.contractorId}
-              onChange={(e) => setAdj({ ...adj, contractorId: e.target.value, jobId: '' })}
-            >
-              <option value="">Select contractor</option>
-              {(data.contractors || []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <select aria-label="Contract adjustment type" className={field} value={adj.type} onChange={(e) => setAdj({ ...adj, type: e.target.value })}>
-              <option value="ADVANCE">Cash / UPI Advance</option>
-              <option value="DEDUCTION">Penalty / Shortage Deduction</option>
-            </select>
-            <select className={field} aria-label="Apply adjustment to job" value={adj.jobId} onChange={(e) => setAdj({ ...adj, jobId: e.target.value })}>
-              <option value="">Unallocated advance / deduction</option>
-              {(data.contractJobs || [])
-                .filter((job) => job.contractorId === adj.contractorId && job.status === 'APPROVED')
-                .map((job) => (
-                  <option key={job.id} value={job.id}>
-                    {job.number} · {fmtINR(contractorSettlement(data, job).net)} due
-                  </option>
-                ))}
-            </select>
-            <input
-              aria-label="Amount (₹)"
-              className={field}
-              type="number"
-              min="0.01"
-              step="0.01"
-              placeholder="Amount (₹)"
-              value={adj.amount}
-              onChange={(e) => setAdj({ ...adj, amount: e.target.value })}
+          ) : (
+            <button type="button" onClick={closeModal} className={btnSubtle}>Close</button>
+          )
+        }
+      >
+        {activeJob && (
+          <>
+            <DataTable
+              theme={theme}
+              minWidth="min-w-[500px]"
+              headers={[
+                { label: 'Issued Material' },
+                { label: 'Issued', align: 'right' },
+                { label: 'Used', align: 'right' },
+                { label: 'Returned', align: 'right' },
+                { label: 'Waste', align: 'right' },
+              ]}
+              rows={activeJob.materials.map((m) => {
+                const r = activeJob.rawReturns?.find((x) => x.rawId === m.rawId);
+                return (
+                  <tr key={m.rawId}>
+                    <td className="px-3 py-2 font-bold">{m.name}</td>
+                    <td className="px-3 py-2 text-right font-mono">{m.qty} {m.unit}</td>
+                    <td className="px-3 py-2 text-right font-mono">{r ? r.usedQty : '—'}</td>
+                    <td className="px-3 py-2 text-right font-mono">{r ? r.returnedQty : '—'}</td>
+                    <td className="px-3 py-2 text-right font-mono">{r ? r.wasteQty : '—'}</td>
+                  </tr>
+                );
+              })}
             />
-            <Mode className={field} value={adj.mode} onChange={(e) => setAdj({ ...adj, mode: e.target.value })} />
-            <input
-              aria-label="Note (e.g. weekly advance / shortage)"
-              className={field}
-              placeholder="Note (e.g. weekly advance / shortage)"
-              value={adj.note}
-              onChange={(e) => setAdj({ ...adj, note: e.target.value })}
-            />
-          </div>
-          <button
-            type="button"
-            className={button}
-            onClick={() =>
-              run(() => {
-                factoryStore.recordContractorAdjustment({
-                  contractorId: adj.contractorId,
-                  jobId: adj.jobId,
-                  type: adj.type,
-                  amount: Number(adj.amount),
-                  mode: adj.mode,
-                  note: adj.note,
-                });
-                setAdj({ contractorId: '', jobId: '', type: 'ADVANCE', amount: '', mode: 'Cash', note: '' });
-              }, 'Contractor advance / deduction recorded.')
-            }
-          >
-            Record Advance / Deduction
-          </button>
-          <div className={`max-h-32 overflow-y-auto divide-y ${t.divideCls} text-xs`}>
-            {(data.contractorAdvances || []).map((entry) => {
-              const c = (data.contractors || []).find((x) => x.id === entry.contractorId);
-              return (
-                <div key={entry.id} className="py-1.5 flex items-center justify-between gap-2">
-                  <div>
-                    <span className={`font-bold ${t.textMain}`}>{c?.name || 'Contractor'}</span>
-                    <span
-                      className={`ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-black ${entry.type === 'ADVANCE' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'}`}
-                    >
-                      {entry.type}
-                    </span>
-                    <span className={`ml-1.5 ${t.textMuted}`}>
-                      · {(data.contractJobs || []).find((job) => job.id === entry.jobId)?.number || 'Unallocated'}
-                    </span>
-                    {!entry.jobId && (
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        <select
-                          className={field}
-                          aria-label="Allocate an existing adjustment to a job"
-                          value={allocation[entry.id] || ''}
-                          onChange={(event) => setAllocation({ ...allocation, [entry.id]: event.target.value })}
-                        >
-                          <option value="">Select approved job</option>
-                          {(data.contractJobs || [])
-                            .filter(
-                              (job) =>
-                                job.contractorId === entry.contractorId && job.status === 'APPROVED' && contractorSettlement(data, job).net >= entry.amount
-                            )
-                            .map((job) => (
-                              <option key={job.id} value={job.id}>
-                                {job.number}
-                              </option>
-                            ))}
-                        </select>
-                        <button
-                          type="button"
-                          className={button}
-                          disabled={!allocation[entry.id]}
-                          onClick={() =>
-                            run(
-                              () => factoryStore.allocateContractorAdjustment({ adjustmentId: entry.id, jobId: allocation[entry.id] }),
-                              'Adjustment allocated.'
-                            )
-                          }
-                        >
-                          Allocate
-                        </button>
-                      </div>
-                    )}
-                    {entry.note && <span className={`ml-1.5 ${t.textMuted}`}>· {entry.note}</span>}
-                  </div>
-                  <span className="font-mono font-bold text-rose-600">{fmtINR(entry.amount)}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
-        <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Jobs and Contractor Ledger</h3>
-        {(data.contractJobs || []).map((job) => {
-          const settlement = contractorSettlement(data, job);
-          const totalIssued = job.materials.reduce((s, m) => s + Number(m.qty || 0) * Number(m.unitCost || 0), 0);
-          const totalWaste = (job.rawReturns || []).reduce(
-            (s, r) => s + Number(r.wasteQty || 0) * Number(job.materials.find((m) => m.rawId === r.rawId)?.unitCost || 0),
-            0
-          );
-          const wastePct = totalIssued > 0 ? round2((totalWaste / totalIssued) * 100) : 0;
-          const productionWarnings = job.status === 'RECEIVED' ? (factoryStore.contractJobReview?.(job.id) || []) : [];
-          return (
-            <div key={job.id} className={`rounded-xl border border-stone-200/70 p-3.5 text-xs ${t.subtleBg}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <strong className={`text-sm ${t.textMain}`}>
-                    {job.number} · {job.contractorName}
-                  </strong>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                      job.status === 'SETTLED'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : job.status === 'APPROVED'
-                          ? 'bg-indigo-100 text-indigo-800'
-                          : job.status === 'RECEIVED'
-                            ? 'bg-amber-100 text-amber-900'
-                            : 'bg-sky-100 text-sky-800'
-                    }`}
-                  >
-                    {job.status}
-                  </span>
-                  {!!job.rawReturns?.length && (
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${wastePct > 5 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}
-                    >
-                      {wastePct > 5 ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
-                      Waste by value {wastePct}%
-                    </span>
-                  )}
-                </div>
-                <span className={`font-mono font-bold ${t.textMain}`}>
-                  Charge {fmtINR(job.charge || 0)} · Net balance {fmtINR(settlement.net)}
-                </span>
+            {!!activeJob.outputs?.length && (
+              <div className={`rounded-xl p-3 text-xs ${t.subtleBg}`}>
+                <strong>Finished Goods:</strong> {activeJob.outputs.map((o) => `${o.name} (${o.sizeId}) OK ${o.goodQty}, Rej ${o.rejectedQty}`).join(' · ')}
               </div>
-              <p className={`mt-1 ${t.textMuted}`}>
-                Issued {job.date} · {job.materials.length} {job.materials.length === 1 ? 'material' : 'materials'} · Estimated issue value{' '}
-                {fmtINR(job.materials.reduce((sum, item) => sum + item.qty * item.unitCost, 0))}
-              </p>
-              <details className={`mt-2 rounded-xl p-3 ${t.cardBg}`}>
-                <summary className={`cursor-pointer font-bold ${t.textMain}`}>View material issue, reconciliation &amp; job details</summary>
-                {job.note && <p className={`mt-2 ${t.textSoft}`}>Work: {job.note}</p>}
-                <div className="mt-2 overflow-x-auto">
-                  <table className="w-full min-w-[680px] text-left text-xs">
-                    <thead className={t.tableHead}>
-                      <tr>
-                        <th className="px-2 py-2">Issued material</th>
-                        <th className="px-2 py-2">Quantity</th>
-                        <th className="px-2 py-2">Unit rate</th>
-                        <th className="px-2 py-2">Issue value</th>
-                        <th className="px-2 py-2">Returned</th>
-                        <th className="px-2 py-2">Consumed</th>
-                        <th className="px-2 py-2">Waste</th>
-                      </tr>
-                    </thead>
-                    <tbody className={`divide-y ${t.divideCls}`}>
-                      {job.materials.map((item) => {
-                        const account = job.rawReturns?.find((line) => line.rawId === item.rawId);
-                        return (
-                          <tr key={item.rawId} className={t.tableRowHover}>
-                            <td className={`px-2 py-2 font-semibold ${t.textMain}`}>{item.name}</td>
-                            <td>
-                              {item.qty} {item.unit}
-                            </td>
-                            <td>{fmtINR(item.unitCost || 0)}</td>
-                            <td>{fmtINR(item.qty * (item.unitCost || 0))}</td>
-                            <td>{account ? `${account.returnedQty} ${item.unit}` : 'Pending'}</td>
-                            <td>{account ? `${account.usedQty} ${item.unit}` : 'Pending'}</td>
-                            <td>{account ? `${account.wasteQty} ${item.unit}` : 'Pending'}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                {!!job.outputs?.length && (
-                  <p className={`mt-2 font-semibold ${t.textSoft}`}>
-                    Finished goods:{' '}
-                    {job.outputs.map((item) => `${item.name} (${item.sizeId}) Accepted ${item.goodQty}, Rejected ${item.rejectedQty}`).join(' · ')}
-                  </p>
+            )}
+            <JobBalance job={activeJob} field={inputCls} button={btnPrimary} run={(fn, msg) => { try { fn(); showToast(msg); } catch (e) { setModalError(e.message); } }} />
+            {activeWarnings.length > 0 && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-amber-950">
+                <strong>Owner review required before adding stock:</strong>
+                <ul className="list-disc pl-4">{activeWarnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+                {activeRole === 'OWNER' ? (
+                  <input value={ownerReview} onChange={(e) => setOwnerReview(e.target.value)} placeholder="Confirm material check & reason" className={inputCls} />
+                ) : (
+                  <p className="font-bold">Ask the Owner to approve this job.</p>
                 )}
-              </details>
-              {job.productionReview?.warnings?.length > 0 && (
-                <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">
-                  <strong>Production review</strong>
-                  <ul className="list-disc pl-4">{job.productionReview.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>
-                  <p>{job.productionReview.reason ? `Confirmed: ${job.productionReview.reason}` : 'Owner review pending'}</p>
-                </div>
-              )}
-              {job.status === 'RECEIVED' && (
-                <>
-                  {productionWarnings.length > 0 && (
-                    <div className="mt-2 space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">
-                      <strong>Owner confirmation required before adding stock</strong>
-                      <ul className="list-disc pl-4">{productionWarnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>
-                      <p>Confirm actual material use against the job and product size. No estimated consumption ratio is assumed.</p>
-                      {activeRole === 'OWNER' && (
-                        <input aria-label={job.number + ' production review reason'} className={field + ' w-full'} placeholder="Record checked material and owner confirmation" value={ownerReview[job.id] || ''} onChange={(e) => setOwnerReview({ ...ownerReview, [job.id]: e.target.value })} />
-                      )}
-                      {activeRole !== 'OWNER' && <p>Ask the owner to complete this review.</p>}
-                    </div>
-                  )}
-                  <button
-                    className={`${button} mt-2 disabled:opacity-50 disabled:cursor-not-allowed`}
-                    disabled={productionWarnings.length > 0 && (activeRole !== 'OWNER' || !ownerReview[job.id]?.trim())}
-                    onClick={() => run(() => factoryStore.approveContractJob(job.id, { reviewReason: ownerReview[job.id] || '' }), 'Approved goods added to finished stock.')}
-                  >
-                    Approve &amp; Add to Stock
-                  </button>
-                </>
-              )}
-              <JobBalance {...{ job, field, button, run }} />
-              {job.status === 'APPROVED' && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <Mode className={field} value={modes[job.id] || 'Bank'} onChange={(e) => setModes({ ...modes, [job.id]: e.target.value })} />
-                  <input
-                    aria-label={job.number + ' payment'}
-                    className={field}
-                    type="number"
-                    min="0.01"
-                    max={settlement.payable}
-                    disabled={settlement.payable <= 0}
-                    step="0.01"
-                    placeholder={'Up to ' + fmtINR(settlement.payable)}
-                    value={payment[job.id] || ''}
-                    onChange={(e) => setPayment({ ...payment, [job.id]: e.target.value })}
-                  />
-                  <button
-                    className={button}
-                    disabled={settlement.payable <= 0}
-                    onClick={() =>
-                      run(() => {
-                        factoryStore.payContractor({ jobId: job.id, mode: modes[job.id] || 'Bank', amount: Number(payment[job.id]) });
-                        setPayment({ ...payment, [job.id]: '' });
-                      }, 'Contractor payment approved & recorded.')
-                    }
-                  >
-                    Approve &amp; Pay
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+              </div>
+            )}
+          </>
+        )}
+      </AppModal>
 
-      <details className={`rounded-2xl p-4 ${t.cardBg}`}>
-        <summary className={`cursor-pointer text-xs font-black uppercase tracking-wider ${t.textMain}`}>
-          Rejected Sheets &amp; Rework (Optional)
-        </summary>
-        <div className="mt-3 space-y-3">
-        <p className={`text-xs ${t.textMuted}`}>
-          Classify each rejected size as scrap or rework. Only recovered sheets enter saleable stock after rework is closed.
-        </p>
-        <div className="grid grid-cols-1 min-w-0 gap-2 sm:grid-cols-4">
-          <select
-            className={field}
-            value={quality.target}
-            onChange={(event) => setQuality({ ...quality, target: event.target.value })}
-            aria-label="Rejected job and product"
-          >
+      {/* MODAL: PAY CONTRACTOR */}
+      <AppModal
+        open={modal === 'pay' && Boolean(activeJob)}
+        title={`Pay Contractor — ${activeJob?.number || ''}`}
+        subtitle={`${activeJob?.contractorName || ''} · Payable: ${activeJob ? fmtINR(contractorSettlement(data, activeJob).payable) : ''}`}
+        theme={theme}
+        maxWidth="max-w-sm"
+        error={modalError}
+        onClose={closeModal}
+        onSubmit={submitPay}
+        footer={<><button type="button" onClick={closeModal} className={btnSubtle}>Cancel</button><button type="submit" className={btnPrimary}>Approve &amp; Pay</button></>}
+      >
+        <Field label="Mode">
+          <Mode className={inputCls} value={payMode} onChange={(e) => setPayMode(e.target.value)} />
+        </Field>
+        <Field label="Amount ₹">
+          <input type="number" min="0.01" step="0.01" max={activeJob ? contractorSettlement(data, activeJob).payable : undefined} required value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className={`${inputCls} font-mono font-bold`} />
+        </Field>
+      </AppModal>
+
+      {/* MODAL: ADVANCE / DEDUCTION */}
+      <AppModal
+        open={modal === 'adj'}
+        title="Contractor Advance / Deduction"
+        theme={theme}
+        maxWidth="max-w-md"
+        error={modalError}
+        onClose={closeModal}
+        onSubmit={submitAdj}
+        footer={<><button type="button" onClick={closeModal} className={btnSubtle}>Cancel</button><button type="submit" className={btnPrimary}>Save Entry</button></>}
+      >
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="Contractor">
+            <select required value={adj.contractorId} onChange={(e) => setAdj({ ...adj, contractorId: e.target.value, jobId: '' })} className={inputCls}>
+              <option value="">Select</option>
+              {contractors.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Type">
+            <select value={adj.type} onChange={(e) => setAdj({ ...adj, type: e.target.value })} className={inputCls}>
+              <option value="ADVANCE">Advance</option>
+              <option value="DEDUCTION">Deduction</option>
+            </select>
+          </Field>
+        </div>
+        <Field label="Apply to Approved Job (optional)">
+          <select value={adj.jobId} onChange={(e) => setAdj({ ...adj, jobId: e.target.value })} className={inputCls}>
+            <option value="">Unallocated</option>
+            {jobs.filter((j) => j.contractorId === adj.contractorId && j.status === 'APPROVED').map((j) => (
+              <option key={j.id} value={j.id}>{j.number} · {fmtINR(contractorSettlement(data, j).net)} due</option>
+            ))}
+          </select>
+        </Field>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="Amount ₹">
+            <input required type="number" min="0.01" step="0.01" value={adj.amount} onChange={(e) => setAdj({ ...adj, amount: e.target.value })} className={`${inputCls} font-mono font-bold`} />
+          </Field>
+          <Field label="Mode">
+            <Mode className={inputCls} value={adj.mode} onChange={(e) => setAdj({ ...adj, mode: e.target.value })} />
+          </Field>
+        </div>
+        <Field label="Note">
+          <input type="text" placeholder="Weekly advance / shortage" value={adj.note} onChange={(e) => setAdj({ ...adj, note: e.target.value })} className={inputCls} />
+        </Field>
+      </AppModal>
+
+      {/* MODAL: CLASSIFY REJECTED */}
+      <AppModal
+        open={modal === 'rework'}
+        title="Classify Rejected Sheets"
+        theme={theme}
+        maxWidth="max-w-md"
+        error={modalError}
+        onClose={closeModal}
+        onSubmit={submitQuality}
+        footer={<><button type="button" onClick={closeModal} className={btnSubtle}>Cancel</button><button type="submit" className={btnPrimary}>Save Classification</button></>}
+      >
+        <Field label="Job & Rejected Product">
+          <select required value={quality.target} onChange={(e) => setQuality({ ...quality, target: e.target.value })} className={inputCls}>
             <option value="">Select rejected output</option>
-            {(data.contractJobs || [])
-              .filter((job) => ['APPROVED', 'SETTLED'].includes(job.status))
-              .flatMap((job) =>
-                job.outputs
-                  .filter((output) => output.rejectedQty > 0)
-                  .map((output) => {
-                    const classified = (data.qualityDispositions || [])
-                      .filter((item) => item.jobId === job.id && item.productId === output.productId)
-                      .reduce((sum, item) => sum + item.qty, 0);
+            {jobs
+              .filter((j) => ['APPROVED', 'SETTLED'].includes(j.status))
+              .flatMap((j) =>
+                (j.outputs || [])
+                  .filter((o) => o.rejectedQty > 0)
+                  .map((o) => {
+                    const done = dispositions.filter((d) => d.jobId === j.id && d.productId === o.productId).reduce((s, d) => s + d.qty, 0);
                     return (
-                      <option key={`${job.id}:${output.productId}`} value={`${job.id}:${output.productId}`} disabled={classified >= output.rejectedQty}>
-                        {job.number} · {output.name} ({output.sizeId}) · {output.rejectedQty - classified} unclassified
+                      <option key={`${j.id}:${o.productId}`} value={`${j.id}:${o.productId}`} disabled={done >= o.rejectedQty}>
+                        {j.number} · {o.name} ({o.sizeId}) · {o.rejectedQty - done} left
                       </option>
                     );
                   })
               )}
           </select>
-          <input
-            aria-label="Rejected sheets"
-            className={field}
-            type="number"
-            min="1"
-            step="1"
-            placeholder="Rejected sheets"
-            value={quality.qty}
-            onChange={(event) => setQuality({ ...quality, qty: event.target.value })}
-          />
-          <select
-            aria-label="Reject decision"
-            className={field}
-            value={quality.outcome}
-            onChange={(event) => setQuality({ ...quality, outcome: event.target.value })}
-          >
-            <option value="REWORK">Send to rework</option>
-            <option value="SCRAP">Scrap</option>
-          </select>
-          <input
-            aria-label="Quality reason *"
-            className={field}
-            placeholder="Quality reason *"
-            value={quality.reason}
-            onChange={(event) => setQuality({ ...quality, reason: event.target.value })}
-          />
+        </Field>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="Qty">
+            <input required type="number" min="1" step="1" value={quality.qty} onChange={(e) => setQuality({ ...quality, qty: e.target.value })} className={`${inputCls} font-mono`} />
+          </Field>
+          <Field label="Outcome">
+            <select value={quality.outcome} onChange={(e) => setQuality({ ...quality, outcome: e.target.value })} className={inputCls}>
+              <option value="REWORK">Rework</option>
+              <option value="SCRAP">Scrap</option>
+            </select>
+          </Field>
         </div>
-        <button
-          type="button"
-          className={button}
-          onClick={() =>
-            run(() => {
-              const [jobId, productId] = quality.target.split(':');
-              factoryStore.classifyRejectedGoods({
-                jobId,
-                productId,
-                qty: Number(quality.qty),
-                outcome: quality.outcome,
-                reason: quality.reason,
-              });
-              setQuality({ target: '', qty: '', outcome: 'REWORK', reason: '' });
-            }, 'Rejected goods classified.')
-          }
-        >
-          Record Quality Decision
-        </button>
-        {(data.qualityDispositions || []).map((record) => {
-          const job = data.contractJobs.find((item) => item.id === record.jobId);
-          const product = data.finishedProducts.find((item) => item.id === record.productId);
-          const draft = rework[record.id] || { recoveredQty: '', scrapQty: '', additionalCost: '', note: '' };
-          return (
-            <div key={record.id} className="rounded-lg border p-3 text-sm">
-              <strong>
-                {job?.number} · {product?.name} · {record.qty} sheets · {record.outcome} · {record.status}
-              </strong>
-              <p className="text-stone-600">
-                {record.date} · {record.reason}
-              </p>
-              {record.status === 'CLOSED' && record.outcome === 'REWORK' && (
-                <p>
-                  Recovered {record.recoveredQty} · Scrapped {record.scrapQty} · Extra rework cost {fmtINR(record.additionalCost)}
-                </p>
-              )}
-              {record.status === 'OPEN' && (
-                <div className="mt-2 space-y-2">
-                  <div className="grid gap-2 sm:grid-cols-4">
-                    <input
-                      aria-label="Recovered sheets"
-                      className={field}
-                      type="number"
-                      min="0"
-                      step="1"
-                      placeholder="Recovered sheets"
-                      value={draft.recoveredQty}
-                      onChange={(event) => setRework({ ...rework, [record.id]: { ...draft, recoveredQty: event.target.value } })}
-                    />
-                    <input
-                      aria-label="Scrapped sheets"
-                      className={field}
-                      type="number"
-                      min="0"
-                      step="1"
-                      placeholder="Scrapped sheets"
-                      value={draft.scrapQty}
-                      onChange={(event) => setRework({ ...rework, [record.id]: { ...draft, scrapQty: event.target.value } })}
-                    />
-                    <input
-                      aria-label="Extra cost ₹"
-                      className={field}
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="Extra cost ₹"
-                      value={draft.additionalCost}
-                      onChange={(event) => setRework({ ...rework, [record.id]: { ...draft, additionalCost: event.target.value } })}
-                    />
-                    <input
-                      aria-label="Completion note"
-                      className={field}
-                      placeholder="Completion note"
-                      value={draft.note}
-                      onChange={(event) => setRework({ ...rework, [record.id]: { ...draft, note: event.target.value } })}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className={button}
-                    onClick={() => run(() => factoryStore.completeRework({ dispositionId: record.id, ...draft }), 'Rework closed and recovered stock updated.')}
-                  >
-                    Close Rework
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })}
-        </div>
-      </details>
-
-      <details className={`rounded-2xl p-4 ${t.cardBg}`}>
-        <summary className={`cursor-pointer text-xs font-black uppercase tracking-wider ${t.textMain}`}>
-          View Full Material Custody &amp; Job History
-        </summary>
-        <div className="mt-3">
-          <JobLedger data={data} theme={theme} showToast={showToast} />
-        </div>
-      </details>
-      </div>
-      )}
+        <Field label="Reason">
+          <input required type="text" value={quality.reason} onChange={(e) => setQuality({ ...quality, reason: e.target.value })} className={inputCls} />
+        </Field>
+      </AppModal>
     </div>
   );
 }
