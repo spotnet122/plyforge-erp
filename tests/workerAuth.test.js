@@ -38,7 +38,7 @@ test('Only two roles have operational access', () => {
     const allowed = ['OWNER', 'OPERATOR'].includes(role);
     assert.equal(canWriteFactoryState(role), allowed);
     assert.equal(canManageUsers(role), role === 'OWNER');
-    assert.equal(canApproveContractorPayout(role), allowed);
+    assert.equal(canApproveContractorPayout(role), role === 'OWNER');
     assert.equal(filterFactoryStateForUser(SEED_FACTORY_DATA, { role }), allowed ? SEED_FACTORY_DATA : null);
   }
 });

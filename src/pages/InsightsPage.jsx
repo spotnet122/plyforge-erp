@@ -5,7 +5,8 @@ import { analyzeFactory } from '../utils/factoryInsights';
 import { analyzeEfficiencyAndTraps } from '../utils/ceoIntelligence';
 import { currentMonthISO, exportRowsToCSV, fmtINR, todayISO } from '../utils/plywoodMath';
 
-export default function InsightsPage({ data, theme = {}, showToast }) {
+export default function InsightsPage({ data, theme = {}, activeRole = 'OWNER', showToast }) {
+  const isOwner = activeRole === 'OWNER';
   const t = {
     cardBg: theme.cardBg || 'bg-white border border-stone-200 shadow-sm',
     inputBg: theme.inputBg || 'border border-stone-300 bg-white text-stone-900',
@@ -31,8 +32,12 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
 
   const report = useMemo(() => analyzeFactory(data, todayISO(), activePeriod), [data, activePeriod]);
   const traps = useMemo(() => analyzeEfficiencyAndTraps(data, todayISO()), [data]);
-  const areas = ['All', ...new Set(report.findings.map((item) => item.area))];
-  const findings = area === 'All' ? report.findings : report.findings.filter((item) => item.area === area);
+  const visibleFindings = useMemo(
+    () => (isOwner ? report.findings : report.findings.filter((item) => !/profit|margin|cash|financ|credit|pric|receiv|payabl|expense|sales/i.test(`${item.area} ${item.title}`))),
+    [isOwner, report.findings]
+  );
+  const areas = ['All', ...new Set(visibleFindings.map((item) => item.area))];
+  const findings = area === 'All' ? visibleFindings : visibleFindings.filter((item) => item.area === area);
   const metrics = report.metrics;
 
   const productionCost = new Map();
@@ -74,8 +79,12 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
             <BarChart3 className="w-4 h-4" />
           </span>
           <div className="min-w-0">
-            <h2 className={`text-base sm:text-lg font-black truncate ${t.textMain}`}>Factory Analytics &amp; Advisor</h2>
-            <p className={`text-[11px] truncate ${t.textMuted}`}>Yield, cashflow, product margins, customer profit &amp; evidence-backed action alerts</p>
+            <h2 className={`text-base sm:text-lg font-black truncate ${t.textMain}`}>{isOwner ? 'Factory Analytics & Advisor' : 'Operations Analytics'}</h2>
+            <p className={`text-[11px] truncate ${t.textMuted}`}>
+              {isOwner
+                ? 'Yield, cashflow, product margins, customer profit & evidence-backed action alerts'
+                : 'Yield, rejection, dead stock, contractor waste, diesel efficiency & operational alerts'}
+            </p>
           </div>
         </div>
 
@@ -120,21 +129,29 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
         </div>
       </header>
 
-      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4 2xl:grid-cols-6">
-        {[
-          ['Net sales before tax', fmtINR(metrics.documentSales.netBeforeTax)],
-          ['Est. Invoice Margin', fmtINR(metrics.estimatedGrossMargin)],
-          ['Net Cashflow', fmtINR(metrics.netCashflow)],
-          ['Yield / Rejection', `${metrics.yieldPct}% / ${metrics.rejectionPct}%`],
-          ['Customer dues', fmtINR(metrics.receivables)],
-          ['Pay suppliers / contractors', `${fmtINR(metrics.supplierDues)} / ${fmtINR(metrics.contractorDues)}`],
-          ['Due back from suppliers', fmtINR(metrics.supplierRefundsDue)],
-          ['Cash In / Out', `${fmtINR(metrics.cashIn)} / ${fmtINR(metrics.cashOut)}`],
-          ['Raw Stock Value', fmtINR(metrics.rawStockValue)],
-          ['Finished Stock Value', fmtINR(metrics.finishedStockValue)],
-          ['Recorded Expenses', fmtINR(metrics.expenses)],
-          ['Advisor Alerts', String(report.findings.length)],
-        ].map(([label, value]) => (
+      <div className={`grid gap-3 grid-cols-2 ${isOwner ? 'lg:grid-cols-4 2xl:grid-cols-6' : 'lg:grid-cols-4'}`}>
+        {(isOwner
+          ? [
+              ['Net sales before tax', fmtINR(metrics.documentSales.netBeforeTax)],
+              ['Est. Invoice Margin', fmtINR(metrics.estimatedGrossMargin)],
+              ['Net Cashflow', fmtINR(metrics.netCashflow)],
+              ['Yield / Rejection', `${metrics.yieldPct}% / ${metrics.rejectionPct}%`],
+              ['Customer dues', fmtINR(metrics.receivables)],
+              ['Pay suppliers / contractors', `${fmtINR(metrics.supplierDues)} / ${fmtINR(metrics.contractorDues)}`],
+              ['Due back from suppliers', fmtINR(metrics.supplierRefundsDue)],
+              ['Cash In / Out', `${fmtINR(metrics.cashIn)} / ${fmtINR(metrics.cashOut)}`],
+              ['Raw Stock Value', fmtINR(metrics.rawStockValue)],
+              ['Finished Stock Value', fmtINR(metrics.finishedStockValue)],
+              ['Recorded Expenses', fmtINR(metrics.expenses)],
+              ['Advisor Alerts', String(report.findings.length)],
+            ]
+          : [
+              ['Yield / Rejection', `${metrics.yieldPct}% / ${metrics.rejectionPct}%`],
+              ['Operational Alerts', String(visibleFindings.length)],
+              ['Dead Stock SKUs', String(traps.deadStock.length)],
+              ['Ranked Contractors', String(traps.contractorRanking.length)],
+            ]
+        ).map(([label, value]) => (
           <div key={label} className={`rounded-2xl p-3.5 min-w-0 ${t.cardBg}`}>
             <p className={`text-[10px] font-bold uppercase tracking-wider leading-tight ${t.textMuted}`}>{label}</p>
             <p className={`mt-1 text-sm sm:text-base font-black font-mono break-words ${t.textMain}`}>{value}</p>
@@ -155,7 +172,9 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
         ))}
       </div>
 
-      <p className={`text-[11px] px-1 ${t.textMuted}`}>Net sales uses each invoice and credit note’s own date. Product/customer margin tables instead track invoices issued in the selected period with their linked returns; they may differ. Dues and stock balances are current values.</p>
+      {isOwner && (
+        <p className={`text-[11px] px-1 ${t.textMuted}`}>Net sales uses each invoice and credit note’s own date. Product/customer margin tables instead track invoices issued in the selected period with their linked returns; they may differ. Dues and stock balances are current values.</p>
+      )}
 
       <section className={`rounded-2xl p-4 space-y-3 ${t.cardBg}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -215,6 +234,7 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
       </section>
 
       <div className="grid gap-4 xl:grid-cols-2 min-w-0">
+        {isOwner && (
         <section className={`rounded-2xl p-4 min-w-0 ${t.cardBg}`}>
           <h3 className={`mb-2 text-xs font-black uppercase tracking-wider ${t.textMain}`}>Billed Product Sales &amp; Indicative Margins</h3>
           <div className="overflow-x-auto">
@@ -256,7 +276,9 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
             </table>
           </div>
         </section>
+        )}
 
+        {isOwner && (
         <section className={`rounded-2xl p-4 min-w-0 ${t.cardBg}`}>
           <h3 className={`mb-2 text-xs font-black uppercase tracking-wider ${t.textMain}`}>Billed Customer Profit &amp; Margin</h3>
           <div className="overflow-x-auto">
@@ -299,10 +321,13 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
             </table>
           </div>
         </section>
+        )}
 
         <section className={`rounded-2xl p-4 min-w-0 ${t.cardBg}`}>
-          <h3 className={`mb-1 text-xs font-black uppercase tracking-wider ${t.textMain}`}>Dead Stock &amp; Cash Trap</h3>
-          <p className={`mb-2 text-[11px] ${t.textMuted}`}>Unsold SKUs tying up working capital ({fmtINR(traps.deadStockTotalValue)} total).</p>
+          <h3 className={`mb-1 text-xs font-black uppercase tracking-wider ${t.textMain}`}>{isOwner ? 'Dead Stock & Cash Trap' : 'Slow-Moving / Dead Stock'}</h3>
+          <p className={`mb-2 text-[11px] ${t.textMuted}`}>
+            {isOwner ? `Unsold SKUs tying up working capital (${fmtINR(traps.deadStockTotalValue)} total).` : 'Unsold SKUs sitting idle in godown.'}
+          </p>
           {traps.deadStock.length === 0 ? (
             <p className={`text-xs ${t.textMuted}`}>No dead stock flagged.</p>
           ) : (
@@ -312,8 +337,8 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
                   <tr>
                     <th className="px-2 py-1.5">SKU</th>
                     <th className="px-2 py-1.5 text-right">Idle</th>
-                    <th className="px-2 py-1.5 text-right">Locked ₹</th>
-                    <th className="px-2 py-1.5 text-right">Clearance</th>
+                    {isOwner && <th className="px-2 py-1.5 text-right">Locked ₹</th>}
+                    {isOwner && <th className="px-2 py-1.5 text-right">Clearance</th>}
                   </tr>
                 </thead>
                 <tbody className={`divide-y ${t.divideCls}`}>
@@ -323,10 +348,12 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
                         {d.name} ({d.sheetStock} sh)
                       </td>
                       <td className="px-2 py-1.5 text-right font-mono">{d.daysIdle}d</td>
-                      <td className="px-2 py-1.5 text-right font-mono text-amber-700">{fmtINR(d.lockedValue)}</td>
-                      <td className="px-2 py-1.5 text-right font-mono">
-                        -{d.suggestedDiscountPct}% ({fmtINR(d.cashReleaseEstimate)})
-                      </td>
+                      {isOwner && <td className="px-2 py-1.5 text-right font-mono text-amber-700">{fmtINR(d.lockedValue)}</td>}
+                      {isOwner && (
+                        <td className="px-2 py-1.5 text-right font-mono">
+                          -{d.suggestedDiscountPct}% ({fmtINR(d.cashReleaseEstimate)})
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -338,8 +365,13 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
         <section className={`rounded-2xl p-4 min-w-0 ${t.cardBg}`}>
           <h3 className={`mb-1 text-xs font-black uppercase tracking-wider ${t.textMain}`}>Contractor Waste &amp; Diesel Efficiency</h3>
           <p className={`mb-2 text-[11px] ${t.textMuted}`}>
-            Diesel: {traps.fuel.litresPerHour ?? '—'} L/hr ·{' '}
-            {traps.fuel.costPer100Sheets !== null ? fmtINR(traps.fuel.costPer100Sheets) + ' / 100 sh' : 'Log fuel & output'}
+            Diesel: {traps.fuel.litresPerHour ?? '—'} L/hr
+            {isOwner && (
+              <>
+                {' · '}
+                {traps.fuel.costPer100Sheets !== null ? fmtINR(traps.fuel.costPer100Sheets) + ' / 100 sh' : 'Log fuel & output'}
+              </>
+            )}
             {traps.fuel.dieselSpike && <span className="ml-1 font-bold text-rose-600">(+{traps.fuel.dieselSpike.spikePct}% spike!)</span>}
           </p>
           {traps.contractorRanking.length === 0 ? (
@@ -353,7 +385,7 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
                     <th className="px-2 py-1.5 text-right">Jobs</th>
                     <th className="px-2 py-1.5 text-right">Waste %</th>
                     <th className="px-2 py-1.5 text-right">Reject %</th>
-                    <th className="px-2 py-1.5 text-right">Waste ₹</th>
+                    {isOwner && <th className="px-2 py-1.5 text-right">Waste ₹</th>}
                   </tr>
                 </thead>
                 <tbody className={`divide-y ${t.divideCls}`}>
@@ -363,7 +395,7 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
                       <td className="px-2 py-1.5 text-right font-mono">{c.jobs}</td>
                       <td className={`px-2 py-1.5 text-right font-mono ${c.wastePct > 5 ? 'text-rose-600 font-bold' : ''}`}>{c.wastePct}%</td>
                       <td className={`px-2 py-1.5 text-right font-mono ${c.rejectPct > 5 ? 'text-rose-600 font-bold' : ''}`}>{c.rejectPct}%</td>
-                      <td className="px-2 py-1.5 text-right font-mono">{fmtINR(c.wasteValue)}</td>
+                      {isOwner && <td className="px-2 py-1.5 text-right font-mono">{fmtINR(c.wasteValue)}</td>}
                     </tr>
                   ))}
                 </tbody>
@@ -372,6 +404,7 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
           )}
         </section>
 
+        {isOwner && (
         <section className={`rounded-2xl p-4 min-w-0 xl:col-span-2 ${t.cardBg}`}>
           <h3 className={`mb-1 text-xs font-black uppercase tracking-wider ${t.textMain}`}>Contractor vs In-House Unit Cost Comparison</h3>
           <p className={`mb-2 text-[11px] ${t.textMuted}`}>Cost per accepted sheet across approved contractor jobs and in-house press runs.</p>
@@ -408,6 +441,7 @@ export default function InsightsPage({ data, theme = {}, showToast }) {
             </div>
           )}
         </section>
+        )}
       </div>
     </div>
   );

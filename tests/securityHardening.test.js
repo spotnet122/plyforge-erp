@@ -233,6 +233,25 @@ test('setup key mismatch, password bounds, forgot cooldown, reset role guard, lo
   assert.equal((await op('auth/change-password', { newPassword: 'OperatorPassword#1' })).status, 200);
   assert.equal((await op('auth/me')).user.mustResetPassword, false);
   assert.equal((await op('factory/state')).status, 200);
+  assert.equal((await op('factory/records?kind=lots')).status, 403);
+  const version = (await op('factory/version')).version;
+  for (const [name, args] of [
+    ['updateSettings', [{ factoryName: 'Hacked' }]],
+    ['addExpense', [{ amount: 50, title: 'Unauthorized' }]],
+    ['voidBill', ['missing', 'cancel']],
+    ['adjustFinishedStock', ['missing', -5, 'tamper']],
+    ['updateFinishedRate', ['missing', 1]],
+    ['payContractor', [{ jobId: 'missing', amount: 10 }]],
+    ['settlePayroll', [{ empId: 'missing' }]],
+    ['saveCEOAction', [{ title: 'CEO' }]],
+    ['recordCash', [{ amount: 100, date: '2026-12-30', kind: 'Opening cash' }]],
+  ]) {
+    const blocked = await op('factory/state', {
+      expectedVersion: version,
+      command: { id: crypto.randomUUID(), name, args },
+    }, 'PUT');
+    assert.equal(blocked.status, 403, `OPERATOR must be blocked from ${name}`);
+  }
 
   // forgot-password enforces 60s cooldown (only 1 reset row created)
   await owner('auth/forgot-password', { identifier: OWNER_EMAIL });

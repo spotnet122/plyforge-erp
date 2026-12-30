@@ -20,7 +20,8 @@ import { documentSales, supplierBalances } from '../utils/finance.js';
 export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNavigate, onStartBill }) {
   const today = todayISO();
   const isMunim = activeRole === 'MUNIM';
-  const showCommercial = ['OWNER','OPERATOR'].includes(activeRole);
+  const showCommercial = activeRole === 'OWNER';
+  const canCreateBill = ['OWNER', 'OPERATOR'].includes(activeRole);
 
   const stats = useMemo(() => {
     const validBills = data.bills.filter((b) => b.status !== 'VOID');
@@ -103,7 +104,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
 
           {/* Crisp Non-Wrapping Action Grid */}
           <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
-            {showCommercial && (
+            {canCreateBill && (
               <>
                 <button
                   type="button"
@@ -228,7 +229,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
             {stats.presentToday}/{stats.activeEmpCount} <span className={`text-xs font-bold ${theme.textMuted}`}>In</span>
           </div>
           <div className={`text-[10px] mt-1.5 font-semibold truncate ${theme.textSoft}`}>
-            Adv: <strong className="text-rose-600 font-mono">{fmtINR(stats.totalAdvances)}</strong>
+            {showCommercial ? <>Adv: <strong className="text-rose-600 font-mono">{fmtINR(stats.totalAdvances)}</strong></> : 'Daily attendance'}
           </div>
         </div>
       </div>
@@ -242,7 +243,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
                 <TrendingUp className="w-4 h-4 text-orange-500 shrink-0" />
                 GST vs Non-GST &amp; Payables Summary
               </h3>
-              {['OWNER','OPERATOR'].includes(activeRole) && (
+              {activeRole === 'OWNER' && (
                 <button
                   type="button"
                   onClick={() => onNavigate('accounts')}

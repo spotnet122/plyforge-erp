@@ -713,7 +713,8 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                         <button
                           type="button"
                           className={button}
-                          disabled={!allocation[entry.id]}
+                          disabled={activeRole !== 'OWNER' || !allocation[entry.id]}
+                          title={activeRole !== 'OWNER' ? 'Owner approval required' : 'Allocate adjustment'}
                           onClick={() =>
                             run(
                               () => factoryStore.allocateContractorAdjustment({ adjustmentId: entry.id, jobId: allocation[entry.id] }),
@@ -721,7 +722,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                             )
                           }
                         >
-                          Allocate
+                          {activeRole === 'OWNER' ? 'Allocate' : 'Owner only'}
                         </button>
                       </div>
                     )}
@@ -856,7 +857,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                 </>
               )}
               <JobBalance {...{ job, field, button, run }} />
-              {job.status === 'APPROVED' && (
+              {job.status === 'APPROVED' && activeRole === 'OWNER' && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Mode className={field} value={modes[job.id] || 'Bank'} onChange={(e) => setModes({ ...modes, [job.id]: e.target.value })} />
                   <input
@@ -884,6 +885,9 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                     Approve &amp; Pay
                   </button>
                 </div>
+              )}
+              {job.status === 'APPROVED' && activeRole !== 'OWNER' && settlement.payable > 0 && (
+                <p className={`mt-2 text-[11px] font-semibold ${t.textMuted}`}>Owner approval required to pay {fmtINR(settlement.payable)}.</p>
               )}
             </div>
           );

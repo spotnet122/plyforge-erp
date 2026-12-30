@@ -50,8 +50,8 @@ const NAV_ITEMS = [
   { id: 'billing', label: 'Sales & Billing', icon: Receipt, dot: 'bg-indigo-400', roles: ['OWNER', 'OPERATOR'] },
   { id: 'dispatch', label: 'Dispatch & Challan', icon: Truck, dot: 'bg-teal-400', roles: ['OWNER', 'OPERATOR'] },
   { id: 'workforce', label: 'Payroll & Haziri', icon: Users, dot: 'bg-cyan-400', roles: ['OWNER', 'OPERATOR'] },
-  { id: 'accounts', label: 'Accounts & Studio', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'OPERATOR'] },
-  { id: 'ceo', label: 'Factory CEO', icon: Sparkles, dot: 'bg-teal-400', roles: ['OWNER', 'OPERATOR'] },
+  { id: 'accounts', label: 'Accounts & Studio', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER'] },
+  { id: 'ceo', label: 'Factory CEO', icon: Sparkles, dot: 'bg-teal-400', roles: ['OWNER'] },
   { id: 'insights', label: 'Analytics & Advisor', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER', 'OPERATOR'] },
 ];
 
@@ -582,17 +582,18 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
               )}
               {activeNav === 'dashboard' && (
                 <>
-                  <Briefing data={data} theme={theme} go={handleNavigate} compact />
+                  {activeRole === 'OWNER' && <Briefing data={data} theme={theme} go={handleNavigate} compact />}
                   <DashboardPage data={data} theme={theme} activeRole={activeRole} onNavigate={handleNavigate} onStartBill={handleStartBill} />
                 </>
               )}
-              {activeNav === 'production' && <ProductionPage data={data} theme={theme} showToast={showToast} />}
+              {activeNav === 'production' && <ProductionPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
               {activeNav === 'contractor' && <ContractorPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
-              {activeNav === 'stock' && <StockPage data={data} theme={theme} showToast={showToast} />}
+              {activeNav === 'stock' && <StockPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
               {activeNav === 'billing' && (
                 <BillingPage
                   data={data}
                   theme={theme}
+                  activeRole={activeRole}
                   initialBillType={initialBillMode}
                   onPreviewBill={setPreviewBill}
                   onPreviewPassbook={setPreviewPassbookParty}
@@ -601,12 +602,12 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
               )}
               {activeNav === 'dispatch' && (
                 <>
-                  <Challans data={data} theme={theme} showToast={showToast} />
-                  <DispatchPage data={data} theme={theme} showToast={showToast} />
+                  <Challans data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
+                  <DispatchPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
                 </>
               )}
               {activeNav === 'workforce' && <WorkforcePage data={data} theme={theme} activeRole={activeRole} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />}
-              {activeNav === 'accounts' && (
+              {activeNav === 'accounts' && activeRole === 'OWNER' && (
                 <>
                   <Books data={data} theme={theme} showToast={showToast} />
                   <AccountsPage
@@ -619,7 +620,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                   />
                 </>
               )}
-              {activeNav === 'ceo' && (
+              {activeNav === 'ceo' && activeRole === 'OWNER' && (
                 <>
                   <Briefing data={data} theme={theme} go={handleNavigate} />
                   <FactoryCEOPage
@@ -635,7 +636,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                   <FactoryRecordSearch theme={theme} connected={Boolean(authUser)} />
                 </>
               )}
-              {activeNav === 'insights' && <InsightsPage data={data} theme={theme} showToast={showToast} />}
+              {activeNav === 'insights' && <InsightsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
             </React.Suspense>
           </div>
         </main>

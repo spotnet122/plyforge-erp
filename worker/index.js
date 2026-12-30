@@ -710,7 +710,7 @@ export default {
       }
 
       if (url.pathname === '/api/factory/records' && request.method === 'GET') {
-        if (!canWriteFactoryState(user.role)) return json({ error: 'Forbidden.' }, 403);
+        if (!canManageUsers(user.role)) return json({ error: 'Forbidden.' }, 403);
         let filters;
         try {
           filters = recordFilters(url.searchParams);

@@ -6,7 +6,7 @@ import { dispatchLines } from '../utils/dispatch';
 import { todayISO } from '../utils/plywoodMath';
 import { whatsappLink } from '../utils/sharing';
 
-export default function DispatchPage({ data, theme = {}, showToast }) {
+export default function DispatchPage({ data, theme = {}, activeRole = 'OWNER', showToast }) {
   const t = {
     cardBg: theme.cardBg || 'bg-white border border-stone-200 shadow-sm',
     inputBg: theme.inputBg || 'border border-stone-300 bg-white text-stone-900',
@@ -135,16 +135,18 @@ export default function DispatchPage({ data, theme = {}, showToast }) {
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button type="button" className={action} onClick={() => run(() => factoryStore.confirmDelivery({ billId: item.id, shipmentId: shipment.id, ...draft }), 'Delivery confirmed.')}>Confirm Delivery</button>
-                      <button
-                        type="button"
-                        className="rounded-xl bg-rose-100 px-3 py-2 font-bold text-rose-800 cursor-pointer"
-                        onClick={() => {
-                          const reason = window.prompt('Reason to cancel this dispatch');
-                          if (reason !== null) run(() => factoryStore.cancelShipment({ billId: item.id, shipmentId: shipment.id, reason }), 'Dispatch cancelled.');
-                        }}
-                      >
-                        Cancel Dispatch
-                      </button>
+                      {activeRole === 'OWNER' && (
+                        <button
+                          type="button"
+                          className="rounded-xl bg-rose-100 px-3 py-2 font-bold text-rose-800 cursor-pointer"
+                          onClick={() => {
+                            const reason = window.prompt('Reason to cancel this dispatch');
+                            if (reason !== null) run(() => factoryStore.cancelShipment({ billId: item.id, shipmentId: shipment.id, reason }), 'Dispatch cancelled.');
+                          }}
+                        >
+                          Cancel Dispatch
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}

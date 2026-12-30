@@ -14,7 +14,7 @@ import { orderStatus, purchaseComparables, receiptRates } from '../utils/purchas
 import { analyzeSupplierComparison } from '../utils/ceoIntelligence';
 import { receiptDateException } from '../utils/stockRateEntry';
 
-export default function ProductionPage({ data, theme, showToast }) {
+export default function ProductionPage({ data, theme, activeRole = 'OWNER', showToast }) {
   const [subTab, setSubTab] = useState('press'); // 'press' | 'raw' | 'suppliers'
   const [batchError, setBatchError] = useState('');
   const [supplierError, setSupplierError] = useState('');
@@ -824,7 +824,7 @@ export default function ProductionPage({ data, theme, showToast }) {
                             {status}
                           </span>
                         </div>
-                        {!['Received', 'Closed'].includes(status) && (
+                        {activeRole === 'OWNER' && !['Received', 'Closed'].includes(status) && (
                           <button
                             type="button"
                             onClick={() => {

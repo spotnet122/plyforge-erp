@@ -367,7 +367,7 @@ export function JobBalance({ job, field, button, run }) {
   );
 }
 
-export function Challans({ data: d, theme, showToast }) {
+export function Challans({ data: d, theme, activeRole = 'OWNER', showToast }) {
   return (
     <details className={panel(theme)}>
       <summary>Delivery challans · {d.challans?.filter((c) => c.status === 'OUT').length || 0} open</summary>
@@ -400,7 +400,7 @@ export function Challans({ data: d, theme, showToast }) {
             rows={[[c.date, c.party, c.destination, c.product, c.qty, c.vehicle]]}
             summary={[c.purpose, c.reference, c.closedOn, c.reason].filter(Boolean).join(' · ')}
           />
-          {c.status === 'OUT' && (
+          {c.status === 'OUT' && activeRole === 'OWNER' && (
             <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.cancelChallan({ id: c.id, ...v, returned: v.action === 'Return' }), showToast)}>
               <select aria-label="Action" name="action">
                 <option>Return</option>

@@ -30,7 +30,8 @@ import { calcItemTotals, calcBillTotals, fmtINR, todayISO } from '../utils/plywo
 import { blankDocumentDraft, findInquirySku, inquiryReference } from '../utils/inquiryDraft.js';
 import { missingInvoiceIssuerFields } from '../utils/invoicePrint.js';
 
-export default function BillingPage({ data, theme, initialBillType = 'GST', onPreviewBill, onPreviewPassbook, showToast }) {
+export default function BillingPage({ data, theme, activeRole = 'OWNER', initialBillType = 'GST', onPreviewBill, onPreviewPassbook, showToast }) {
+  const isOwner = activeRole === 'OWNER';
   const [subTab, setSubTab] = useState('new'); // 'new' | 'register' | 'quotes' | 'khata'
   const [billType, setBillType] = useState(initialBillType); // 'GST' | 'NON_GST' | 'QUOTE'
   const [registerFilter, setRegisterFilter] = useState('ALL');
@@ -1028,7 +1029,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                               <Wallet className="w-3 h-3" /> Pay
                             </button>
                           )}
-                          {b.status !== 'VOID' && (
+                          {isOwner && b.status !== 'VOID' && (
                             <button
                               type="button"
                               onClick={() => {
@@ -1215,22 +1216,24 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                           Bill as {type === 'GST' ? 'GST' : 'Non-GST Bill'}
                         </button>
                       ))}
-                      <button
-                        type="button"
-                        className="rounded-lg bg-rose-100 px-2.5 py-1 font-bold text-rose-800"
-                        onClick={() => {
-                          const reason = window.prompt('Reason to cancel sales order');
-                          if (reason !== null)
-                            try {
-                              factoryStore.cancelSalesOrder(order.id, reason);
-                              showToast('Sales order cancelled.');
-                            } catch (error) {
-                              showToast(error.message, true);
-                            }
-                        }}
-                      >
-                        Cancel
-                      </button>
+                      {isOwner && (
+                        <button
+                          type="button"
+                          className="rounded-lg bg-rose-100 px-2.5 py-1 font-bold text-rose-800"
+                          onClick={() => {
+                            const reason = window.prompt('Reason to cancel sales order');
+                            if (reason !== null)
+                              try {
+                                factoryStore.cancelSalesOrder(order.id, reason);
+                                showToast('Sales order cancelled.');
+                              } catch (error) {
+                                showToast(error.message, true);
+                              }
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      )}
                     </div>
                   )}
                   {order.status === 'BILLED' && <span className="font-semibold text-emerald-800">Invoice {order.billNumber}</span>}
@@ -1265,7 +1268,7 @@ export default function BillingPage({ data, theme, initialBillType = 'GST', onPr
                       >
                         <Printer className="w-3 h-3" /> Print CN
                       </button>
-                      {Number(cn.refundDue || 0) > Number(cn.refundPaid || 0) && (
+                      {isOwner && Number(cn.refundDue || 0) > Number(cn.refundPaid || 0) && (
                         <button
                           type="button"
                           className="block rounded-lg bg-amber-100 px-2.5 py-1 font-bold text-amber-900"

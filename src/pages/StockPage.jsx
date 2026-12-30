@@ -51,7 +51,8 @@ function StockRateEditor({ product, theme }) {
   );
 }
 
-export default function StockPage({ data, theme, showToast }) {
+export default function StockPage({ data, theme, activeRole = 'OWNER', showToast }) {
+  const isOwner = activeRole === 'OWNER';
   const [search, setSearch] = useState('');
   const [gradeFilter, setGradeFilter] = useState('ALL');
   const [thickFilter, setThickFilter] = useState('ALL');
@@ -203,8 +204,10 @@ export default function StockPage({ data, theme, showToast }) {
           <div className="text-sm sm:text-lg font-black font-mono text-cyan-600 truncate">{totals.sqft.toLocaleString('en-IN')}</div>
         </div>
         <div className={`${theme.cardBg} rounded-xl p-2.5 sm:p-3.5 border-l-4 border-l-indigo-600 min-w-0`}>
-          <span className={`text-[9px] sm:text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Sale Value</span>
-          <div className="text-sm sm:text-lg font-black font-mono text-indigo-600 truncate">{fmtINR(totals.saleVal)}</div>
+          <span className={`text-[9px] sm:text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>{isOwner ? 'Sale Value' : 'Low Stock SKUs'}</span>
+          <div className="text-sm sm:text-lg font-black font-mono text-indigo-600 truncate">
+            {isOwner ? fmtINR(totals.saleVal) : filtered.filter((p) => Number(p.sheetStock) <= Number(p.minStock)).length}
+          </div>
         </div>
       </div>
 
@@ -289,7 +292,7 @@ export default function StockPage({ data, theme, showToast }) {
                 <th className="px-3 py-2.5 text-right">Stock</th>
                 <th className="px-3 py-2.5 text-right">Rate/Sq.Ft</th>
                 <th className="px-3 py-2.5 text-right">Sheet ₹</th>
-                <th className="px-3 py-2.5 text-center">Adjust</th>
+                {isOwner && <th className="px-3 py-2.5 text-center">Adjust</th>}
               </tr>
             </thead>
             <tbody className={`divide-y ${theme.divideCls}`}>
@@ -317,14 +320,21 @@ export default function StockPage({ data, theme, showToast }) {
                       <div className={`text-[10px] ${theme.textMuted}`}>{totalArea.toLocaleString('en-IN')} sf</div>
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                      <StockRateEditor product={p} theme={theme} />
+                      {isOwner ? (
+                        <StockRateEditor product={p} theme={theme} />
+                      ) : (
+                        <span className={`font-mono font-bold text-xs ${theme.textMain}`}>{fmtINR(p.ratePerSqFt)}</span>
+                      )}
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono">
                       <div className={`font-black ${theme.textMain}`}>{fmtINR(perSheetRate)}</div>
-                      <div className="text-[10px] text-emerald-600 font-bold">
-                        +{fmtINR((Number(p.ratePerSqFt) - Number(p.prodCostPerSqFt)) * Number(p.sqftPerSheet))}
-                      </div>
+                      {isOwner && (
+                        <div className="text-[10px] text-emerald-600 font-bold">
+                          +{fmtINR((Number(p.ratePerSqFt) - Number(p.prodCostPerSqFt)) * Number(p.sqftPerSheet))}
+                        </div>
+                      )}
                     </td>
+                    {isOwner && (
                     <td className="px-3 py-2.5 text-center whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
                         <button
@@ -345,6 +355,7 @@ export default function StockPage({ data, theme, showToast }) {
                         </button>
                       </div>
                     </td>
+                    )}
                   </tr>
                 );
               })}

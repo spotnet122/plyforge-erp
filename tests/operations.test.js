@@ -43,7 +43,8 @@ test('Two seats, password change, no third user, no operator restore, revocation
   assert.equal(current.state.rawMaterials.length, 1);
   const backup = (await a('backups')).backups[0];
   assert.equal(backup.version, 2);
-  assert.equal((await send(b, command('addExpense', { amount: 100, title: 'Power' }), 2)).status, 200);
+  assert.equal((await send(b, command('addExpense', { amount: 100, title: 'Power' }), 2)).status, 403);
+  assert.equal((await send(a, command('addExpense', { amount: 100, title: 'Power' }), 2)).status, 200);
   assert.equal((await a('backups/restore', { backupId: backup.id, expectedVersion: 2 })).status, 409);
   assert.equal((await a('backups/restore', { backupId: backup.id, expectedVersion: 3 })).version, 4);
   const undo = (await a('backups')).backups.find((x) => x.reason === 'Before CLOUD_RESTORE');

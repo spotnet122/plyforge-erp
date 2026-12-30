@@ -1,24 +1,25 @@
 import { buildChunkedBackupStatements, buildRowDiffStatements, makeRowStorageMarker } from './factorySnapshot.js';
 import { FactoryStore, operations } from '../src/services/factoryStore.js';
 import { validateNewContractorPayments } from '../src/utils/handover.js';
-import { canWriteFactoryState } from './rbac.js';
+import { canRunCommand, canWriteFactoryState } from './rbac.js';
 
 export function executeCommand(data, cmd, user) {
   if (!canWriteFactoryState(user.role) || !operations.includes(cmd.name) || !Array.isArray(cmd.args))
     throw Error('Unknown operation.');
   const owner = ['startEmptyFactory', 'importBackupJSON'].includes(cmd.name);
-  if (owner && user.role !== 'OWNER') {
-    const err = new Error('Only the owner can restore or reset.');
+  if (!canRunCommand(user.role, cmd.name)) {
+    const err = new Error(owner ? 'Only the owner can restore or reset.' : 'Only the owner can perform this action.');
     err.status = 403;
     throw err;
   }
   const store = new FactoryStore(null, { emptyOnInit: true });
   store.applyRemoteState(data);
   store.command = cmd;
-  if (cmd.name === 'approveContractJob' && store.contractJobReview(cmd.args[0]).length && user.role !== 'OWNER')
-    throw Error('Only the owner can review and approve production with a warning.');
-  if (cmd.name === 'settlePayrollCorrection' && user.role !== 'OWNER')
-    throw Error('Only the owner can record a payroll correction settlement.');
+  if (cmd.name === 'approveContractJob' && store.contractJobReview(cmd.args[0]).length && user.role !== 'OWNER') {
+    const err = new Error('Only the owner can review and approve production with a warning.');
+    err.status = 403;
+    throw err;
+  }
   if (cmd.name === 'voidBill') store.voidBill(cmd.args[0], cmd.args[1], user.name);
   else store[cmd.name](...cmd.args);
   const next = store.data;
