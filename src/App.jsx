@@ -161,9 +161,19 @@ export default function App() {
         {' '}
         {error && <div className="p-3 bg-amber-100 text-amber-950">{error}</div>}{' '}
         <AuthScreen
+          key={authState.user?.mustResetPassword ? `force-reset-${authState.user.id}` : 'auth'}
           initialized={authState.initialized}
           apiAvailable={authState.apiAvailable}
           mustResetUser={authState.user?.mustResetPassword ? authState.user : null}
+          onSignOut={async () => {
+            try {
+              await apiClient.logout();
+            } catch {
+              // Clear local view even if session already expired.
+            }
+            setError('');
+            setAuthState((prev) => ({ ...prev, loading: false, user: null }));
+          }}
           onAuthenticated={async (user) => {
             if (user?.mustResetPassword) {
               setError('');

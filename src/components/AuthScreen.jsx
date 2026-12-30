@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { KeyRound, Lock, ShieldCheck, UserPlus, ArrowRight, WifiOff } from 'lucide-react';
 import { apiClient } from '../services/apiClient';
 
 
 
-export default function AuthScreen({ initialized, apiAvailable, mustResetUser, onAuthenticated }) {
+export default function AuthScreen({ initialized, apiAvailable, mustResetUser, onAuthenticated, onSignOut }) {
   const [mode, setMode] = useState(
     mustResetUser ? 'force-reset' : initialized ? 'login' : 'setup'
   ); // 'login' | 'setup' | 'forgot' | 'reset' | 'force-reset'
@@ -12,6 +12,17 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (mustResetUser) {
+      setError('');
+      setInfo('');
+      setForm((f) => ({ ...f, password: '', newPassword: '' }));
+      setMode('force-reset');
+    } else {
+      setMode((prev) => (prev === 'force-reset' ? (initialized ? 'login' : 'setup') : prev));
+    }
+  }, [mustResetUser, initialized]);
 
   const submitSetup = async (e) => {
     e.preventDefault();
@@ -197,6 +208,11 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
                 </p>
                 <input aria-label="New Password (min 8 chars) *" required type="password" minLength={8} className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="New Password (min 8 chars) *" value={form.newPassword} onChange={(e) => setForm({ ...form, newPassword: e.target.value })} />
                 <button disabled={busy} className="w-full rounded-xl bg-[#183f35] py-2.5 font-black text-white cursor-pointer">{busy ? 'Saving...' : 'Update Password & Enter'}</button>
+                {onSignOut && (
+                  <button type="button" onClick={onSignOut} className="w-full text-center font-bold text-stone-600 hover:underline cursor-pointer">
+                    ← Sign out / Switch account
+                  </button>
+                )}
               </form>
             )}
           </>

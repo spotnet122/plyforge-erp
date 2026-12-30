@@ -226,9 +226,13 @@ test('setup key mismatch, password bounds, forgot cooldown, reset role guard, lo
   assert.equal(opRow.failed_attempts, 0);
   assert.equal(opRow.locked_until, 0);
 
-  // change-password rejects >128 chars
+  // change-password rejects >128 chars; valid reset clears flag and allows factory access
   await op('auth/login', { identifier: '9000000002', password: 'TempPassword#1' });
+  assert.equal((await op('factory/state')).status, 403);
   assert.equal((await op('auth/change-password', { newPassword: 'x'.repeat(129) })).status, 400);
+  assert.equal((await op('auth/change-password', { newPassword: 'OperatorPassword#1' })).status, 200);
+  assert.equal((await op('auth/me')).user.mustResetPassword, false);
+  assert.equal((await op('factory/state')).status, 200);
 
   // forgot-password enforces 60s cooldown (only 1 reset row created)
   await owner('auth/forgot-password', { identifier: OWNER_EMAIL });
