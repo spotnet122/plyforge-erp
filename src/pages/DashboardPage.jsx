@@ -20,7 +20,6 @@ import { documentSales, supplierBalances } from '../utils/finance.js';
 
 export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNavigate, onStartBill }) {
   const today = todayISO();
-  const isMunim = activeRole === 'MUNIM';
   const showCommercial = activeRole === 'OWNER';
   const canCreateBill = ['OWNER', 'OPERATOR'].includes(activeRole);
 

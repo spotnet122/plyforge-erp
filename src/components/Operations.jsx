@@ -688,7 +688,7 @@ export function Briefing({ data, theme, go, compact = false }) {
             <summary>काम कैसे करें? · Operator guide</summary>
             <ol className="list-decimal ml-5 space-y-2 leading-relaxed mt-2">
               <li>खरीद में Supplier और Raw Stock जोड़ें। माल आने पर GRN भरें। बिल पर GST है तो दर, दस्तावेज़ नंबर और भुगतान जाँचें।</li>
-              <li>सुखाने पर Contractor Jobs में lot, सूखी मात्रा और कंपनी के labour hours दर्ज करें। Payroll में काम के घंटे और हाज़िरी अलग रखें।</li>
+              <li>सुखाने पर Contractors → 1. Drying / Sorting में lot, सूखी मात्रा और कंपनी के labour hours दर्ज करें। Payroll में काम के घंटे और हाज़िरी अलग रखें।</li>
               <li>ठेकेदार को दिए हर item की slip बनाएँ। काम लौटने पर इस्तेमाल, वापसी और waste अलग भरें। बचा माल ठेकेदार के खाते में रहेगा।</li>
               <li>काम का rate, मंजूर pieces और खर्च मिलाएँ। QC approval से ही तैयार stock और मजदूरी जुड़ेंगे। मजदूरी में शामिल worker को दोबारा salary न दें।</li>
               <li>बिक्री का bill केवल एक बार बनाएँ। भेजते समय उसी bill से shipment बनाएँ। बिना बिक्री बाहर जा रहे माल के लिए अलग challan है।</li>

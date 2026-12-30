@@ -23,7 +23,7 @@ import { factoryStore, FactoryStorageError } from './services/factoryStore';
 import { apiClient } from './services/apiClient';
 import AuthScreen from './components/AuthScreen';
 import UserAdminModal from './components/UserAdminModal';
-import { ERP_THEMES, THEME_ORDER } from './utils/themes';
+import { ERP_THEMES } from './utils/themes';
 import PrintBillModal from './components/PrintBillModal';
 import PrintPayslipModal from './components/PrintPayslipModal';
 import PrintPassbookModal from './components/PrintPassbookModal';
@@ -429,8 +429,6 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
   const theme = ERP_THEMES[activeThemeKey] || ERP_THEMES.teak;
   const activeRole = authUser?.role || data.settings?.activeRole || 'OWNER';
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(activeRole));
-  // Suppress unused import lint if THEME_ORDER isn't referenced directly here
-  void THEME_ORDER;
 
   useEffect(() => {
     if (!visibleNav.some((n) => n.id === activeNav)) {

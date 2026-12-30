@@ -121,7 +121,7 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
     const missing = missingInvoiceIssuerFields(data.settings, type === 'GST');
     return !missing.length || window.confirm(
       'Factory profile is incomplete: ' + missing.join(', ') +
-      '. Complete these details in Accounts & Studio → Themes & Profile before issuing this document. Continue saving anyway?'
+      '. Complete these details in Settings → GST & Profile before issuing this document. Continue saving anyway?'
     );
   };
   useEffect(() => setInquiryReviewed(false), [sourceInquiryId, items]);
