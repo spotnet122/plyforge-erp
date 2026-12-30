@@ -152,8 +152,7 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
 
   return (
     <div className="space-y-3.5 animate-enter">
-      <Crew data={data} theme={theme} showToast={showToast} />
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
             <span className="p-2 rounded-xl bg-cyan-100 text-cyan-700 shrink-0">
@@ -176,7 +175,8 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
           </button>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0 w-full lg:w-auto justify-between lg:justify-end">
+          <Crew data={data} theme={theme} showToast={showToast} inline />
           <div className="grid grid-cols-3 sm:flex items-center gap-1 p-1 rounded-xl bg-cyan-950/10 border border-cyan-500/20 w-full sm:w-auto">
             {[
               { id: 'haziri', label: 'Haziri' },

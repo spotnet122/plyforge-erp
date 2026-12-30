@@ -17,7 +17,7 @@ const fields = [
   ['unitsPerCycle', 'Units / cycle'],
   ['plannedLossPct', 'Expected reject %'],
 ];
-export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, onSaveAction, onSaveSettings, controlledTab, hideHeader = false }) {
+export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, onSaveAction, onSaveSettings, controlledTab, hideHeader = false, footerRight = null }) {
   const [internalTab, setInternalTab] = useState('radar'); // 'radar' | 'decisions' | 'cash' | 'planner'
   const ceoTab = controlledTab || internalTab;
   const setCeoTab = setInternalTab;
@@ -186,7 +186,7 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
             </DataCard>
           </div>
 
-          <CEOIntelligencePanel data={data} theme={t} day={day} showToast={showToast} onNavigate={onNavigate} onSaveSettings={onSaveSettings} />
+          <CEOIntelligencePanel data={data} theme={t} day={day} showToast={showToast} onNavigate={onNavigate} onSaveSettings={onSaveSettings} footerRight={footerRight} />
         </div>
       )}
 
@@ -466,6 +466,7 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
           />
         </DataCard>
       </div>
+      {ceoTab !== 'radar' && footerRight && <div className="flex justify-end">{footerRight}</div>}
     </main>
   );
 }

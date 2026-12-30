@@ -113,13 +113,16 @@ export function Report({ title, company, headers, rows, summary, slip = false })
     </div>
   );
 }
-export function Crew({ data: d, theme, showToast }) {
+export function Crew({ data: d, theme, showToast, inline = false }) {
   const [filter, set] = useState('all'),
     [date, setDate] = useState(todayISO());
   const rows = (d.assignments || []).filter((a) => a.date === date && (filter === 'all' || (filter === 'company' ? !a.sourceId : a.sourceId === filter)));
+  const triggerCls = inline
+    ? `${theme.cardBg} ${theme.textMain} px-3 py-1.5 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:shadow-sm transition shrink-0`
+    : panel(theme) + ' w-full justify-between font-extrabold cursor-pointer hover:shadow-md transition mb-0';
   return (
-    <div className="mb-3">
-      <ModalTrigger theme={theme} label="Daily work allocation · company & contractor" title="Daily Work Allocation" maxWidth="max-w-3xl" buttonCls={panel(theme) + ' w-full justify-between font-extrabold cursor-pointer hover:shadow-md transition mb-0'}>
+    <div className={inline ? 'shrink-0' : 'mb-3'}>
+      <ModalTrigger theme={theme} label={inline ? 'Daily Work Allocation' : 'Daily work allocation · company & contractor'} title="Daily Work Allocation" maxWidth="max-w-3xl" buttonCls={triggerCls}>
       <p>Assign hours to tasks separately from attendance. A worker may split the day across jobs.</p>
       <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.assignWorker(v), showToast)}>
         <Items list={d.employees} name="empId" label="Worker" />

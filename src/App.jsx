@@ -745,21 +745,21 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                         onSaveSettings={(patch) => factoryStore.updateSettings(patch)}
                         controlledTab={profitSubTab === 'ceo' ? 'radar' : profitSubTab}
                         hideHeader
+                        footerRight={
+                          <ModalTrigger
+                            theme={theme}
+                            label="More Owner Tools (Targets, Plans & Record Search)"
+                            title="Owner Tools — Targets, Plans & Record Search"
+                            maxWidth="max-w-4xl"
+                            buttonCls={`${theme.cardBg} ${theme.textMain} px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer hover:shadow-md transition whitespace-nowrap`}
+                          >
+                            <div className="space-y-4">
+                              <FactoryOperationsPanel data={data} theme={theme} showToast={showToast} onSave={(type, row) => factoryStore.saveCEOOperations(type, row)} />
+                              <FactoryRecordSearch theme={theme} connected={Boolean(authUser)} />
+                            </div>
+                          </ModalTrigger>
+                        }
                       />
-                      <div className="flex justify-end">
-                        <ModalTrigger
-                          theme={theme}
-                          label="More Owner Tools (Targets, Plans & Record Search)"
-                          title="Owner Tools — Targets, Plans & Record Search"
-                          maxWidth="max-w-4xl"
-                          buttonCls={`${theme.cardBg} ${theme.textMain} px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer hover:shadow-md transition`}
-                        >
-                          <div className="space-y-4">
-                            <FactoryOperationsPanel data={data} theme={theme} showToast={showToast} onSave={(type, row) => factoryStore.saveCEOOperations(type, row)} />
-                            <FactoryRecordSearch theme={theme} connected={Boolean(authUser)} />
-                          </div>
-                        </ModalTrigger>
-                      </div>
                     </div>
                   ) : (
                     <InsightsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />

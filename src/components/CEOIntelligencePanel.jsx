@@ -4,7 +4,7 @@ import { Copy, MessageCircle, Settings2, TrendingUp, AlertTriangle, Users, Fuel,
 import { buildCEOPlaybook, formatDailyCEOBrief, getCEORules } from '../utils/ceoIntelligence';
 import { fmtINR, todayISO } from '../utils/plywoodMath';
 
-export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(), showToast, onNavigate, onSaveSettings }) {
+export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(), showToast, onNavigate, onSaveSettings, footerRight = null }) {
   const playbook = useMemo(() => buildCEOPlaybook(data, day), [data, day]);
   const briefText = useMemo(() => formatDailyCEOBrief(data, day), [data, day]);
   const savedRules = getCEORules(data.settings);
@@ -336,17 +336,18 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
         </section>
       </div>
 
-      {/* Daily Brief Preview Modal */}
-      <div className="flex justify-end">
+      {/* Daily Brief Preview + Owner Tools balanced left/right row */}
+      <div className={`flex flex-col sm:flex-row sm:items-center gap-2.5 ${footerRight ? 'sm:justify-between' : 'sm:justify-end'}`}>
         <ModalTrigger
           theme={theme}
           label="Preview Daily CEO Brief (WhatsApp Text)"
           title="Daily CEO Brief (WhatsApp Text)"
           maxWidth="max-w-xl"
-          buttonCls={`rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider ${theme.cardBg || 'bg-white border border-stone-200 shadow-sm'} ${main} inline-flex items-center gap-2 cursor-pointer hover:shadow-md transition`}
+          buttonCls={`rounded-xl px-4 py-2 text-xs font-extrabold ${theme.cardBg || 'bg-white border border-stone-200 shadow-sm'} ${main} inline-flex items-center justify-center gap-2 cursor-pointer hover:shadow-md transition whitespace-nowrap`}
         >
           <pre className={`whitespace-pre-wrap rounded-xl border p-3 text-xs font-sans ${subtle}`}>{briefText}</pre>
         </ModalTrigger>
+        {footerRight}
       </div>
     </div>
   );
