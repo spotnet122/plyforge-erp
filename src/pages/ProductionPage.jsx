@@ -1,3 +1,4 @@
+import {RegisterPagination,useRegisterPagination} from '../components/RegisterPagination.jsx';
 import React, { useMemo, useState } from 'react';
 import { Factory, Plus, Truck, Wallet, ArrowDownToLine, Layers, FileSpreadsheet, PackagePlus } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
@@ -142,6 +143,8 @@ export default function ProductionPage({ controlledTab, onTabChange, data, theme
     [billsList, q]
   );
 
+  const poPage = useRegisterPagination(filteredPos,q);
+  const purchasePage = useRegisterPagination(filteredBills,q);
   // Openers
   const openCreatePo = () => {
     setModalError('');
@@ -506,7 +509,7 @@ export default function ProductionPage({ controlledTab, onTabChange, data, theme
               { label: 'Status', align: 'center' },
               { label: 'Action', align: 'right' },
             ]}
-            rows={filteredPos.map((order) => {
+            rows={poPage.rows.map((order) => {
               const status = orderStatus(order);
               const totalVal = round2((order.items || []).reduce((s, i) => s + Number(i.qty || 0) * Number(i.rate || 0), 0));
               const open = !['Received', 'Closed'].includes(status);
@@ -574,6 +577,7 @@ export default function ProductionPage({ controlledTab, onTabChange, data, theme
               );
             })}
           />
+        <RegisterPagination pagination={poPage} theme={theme} />
         </DataCard>
       )}
 
@@ -751,7 +755,7 @@ export default function ProductionPage({ controlledTab, onTabChange, data, theme
               { label: 'Rate & PO Diff', align: 'right' },
               { label: 'Total / Credit', align: 'right' },
             ]}
-            rows={filteredBills.map((b) => (
+            rows={purchasePage.rows.map((b) => (
               <tr key={b.id} className={t.tableRowHover}>
                 <td className="px-3.5 py-2.5 whitespace-nowrap">
                   <div className="font-mono font-black text-teal-700">{b.grnNumber}</div>
@@ -795,6 +799,7 @@ export default function ProductionPage({ controlledTab, onTabChange, data, theme
               </tr>
             ))}
           />
+        <RegisterPagination pagination={purchasePage} theme={theme} />
         </DataCard>
       )}
 

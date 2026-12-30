@@ -1,6 +1,7 @@
 import { ArrowRight, ArrowLeftRight } from 'lucide-react';
 import { dispatchLines } from '../utils/dispatch.js';
 import { Mode } from '../components/Operations.jsx';
+import { RegisterPagination, useRegisterPagination } from '../components/RegisterPagination.jsx';
 import { dueFor } from '../utils/finance.js';
 import { commercialPrintDocument } from '../utils/handover.js';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -377,12 +378,16 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
     }
   };
 
-  const filteredBills = data.bills.filter((b) => {
+  const filteredBills = useMemo(() => data.bills.filter((b) => {
     if (registerFilter !== 'ALL' && b.billType !== registerFilter) return false;
     const q = billSearch.trim().toLowerCase();
     if (!q) return true;
     return b.billNumber.toLowerCase().includes(q) || b.partyName.toLowerCase().includes(q) || (b.vehicleNo || '').toLowerCase().includes(q);
-  });
+  }), [data.bills, registerFilter, billSearch]);
+  const billsPage = useRegisterPagination(filteredBills, registerFilter + '\0' + billSearch);
+  const [partySearch,setPartySearch] = useState('');
+  const filteredParties = useMemo(()=>{const q=partySearch.trim().toLowerCase();return !q?data.parties:data.parties.filter(p=>[p.name,p.city,p.phone,p.gstin].join(' ').toLowerCase().includes(q));},[data.parties,partySearch]);
+  const partyPage = useRegisterPagination(filteredParties,partySearch);
 
   const selectedBuyer = data.parties.find((p) => p.id === partyId);
   const estimatedCost = items.reduce((a, x) => a + Number(data.finishedProducts.find((p) => p.id === x.productId)?.prodCostPerSqFt || 0) * x.totalSqFt, 0);
@@ -987,7 +992,7 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
                   </tr>
                 </thead>
                 <tbody className={`divide-y ${theme.divideCls}`}>
-                  {filteredBills.map((b) => {
+                  {billsPage.rows.map((b) => {
                     const sheets = (b.items || []).reduce((a, it) => a + Number(it.qty || 0), 0);
                     const sqft = (b.items || []).reduce((a, it) => a + Number(it.totalSqFt || 0), 0);
                     const due = dueFor(data, b);
@@ -1094,6 +1099,7 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
                 </tbody>
               </table>
             </div>
+            <RegisterPagination pagination={billsPage} theme={theme} />
           </div>
         </div>
       )}
@@ -1412,6 +1418,9 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
         <DataCard
           theme={theme}
           title="Party Due & Khata Register"
+          search={partySearch}
+          onSearch={setPartySearch}
+          searchPlaceholder="Search party, city, mobile or GSTIN…"
           subtitle={`Total Market Due: ${fmtINR(data.parties.reduce((a, p) => a + Number(p.balance || 0), 0))}`}
           toolbar={
             <button
@@ -1436,7 +1445,7 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
               { label: 'Status', align: 'center' },
               { label: 'Actions', align: 'right' },
             ]}
-            rows={data.parties.map((p) => {
+            rows={partyPage.rows.map((p) => {
               const pct = Math.min(100, Math.round((Number(p.balance || 0) / Math.max(1, Number(p.creditLimit || 1))) * 100));
               return (
                 <tr key={p.id} className={theme.tableRowHover}>
@@ -1473,6 +1482,7 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
               );
             })}
           />
+        <RegisterPagination pagination={partyPage} theme={theme} />
         </DataCard>
       )}
 

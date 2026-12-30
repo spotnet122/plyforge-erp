@@ -253,24 +253,23 @@ export default function ContractorPage({ controlledTab, onTabChange, data, theme
             </button>
           </>
         }
-        tabs={
-          <TabBar
-            theme={theme}
-            active={tab}
-            onChange={(next) => {
-              setTab(next);
-              setSearch('');
-            }}
-            accentCls="bg-amber-600 text-white shadow-sm"
-            items={[
-              { id: 'dry', label: '1. Drying / Sorting', count: undriedLots.length },
-              { id: 'contractors', label: '2. Contractors', count: contractors.length },
-              { id: 'receive', label: '3. Receive Ready', count: issuedJobs.length },
-              { id: 'hisab', label: '4. Hisab & Pay', count: pendingApprovalCount || hisabJobs.length },
-              { id: 'rework', label: 'Rework & Ledger', count: dispositions.filter((d) => d.status === 'OPEN').length || undefined },
-            ]}
-          />
-        }
+      />
+      <TabBar
+        wrap
+        theme={theme}
+        active={tab}
+        onChange={(next) => {
+          setTab(next);
+          setSearch('');
+        }}
+        accentCls="bg-amber-600 text-white shadow-sm"
+        items={[
+          { id: 'dry', label: '1. Drying / Sorting', count: undriedLots.length },
+          { id: 'contractors', label: '2. Contractors', count: contractors.length },
+          { id: 'receive', label: '3. Receive Ready', count: issuedJobs.length },
+          { id: 'hisab', label: '4. Hisab & Pay', count: pendingApprovalCount || hisabJobs.length },
+          { id: 'rework', label: 'Rework & Ledger', count: dispositions.filter((d) => d.status === 'OPEN').length || undefined },
+        ]}
       />
 
       <KpiRow
@@ -627,7 +626,7 @@ export default function ContractorPage({ controlledTab, onTabChange, data, theme
                 { label: 'Action', align: 'right' },
               ]}
               rows={dispositions.map((rec) => {
-                const draft = reworkDraft[rec.id] || { recoveredQty: '', scrappedQty: '', additionalCost: '0', note: '' };
+                const draft = reworkDraft[rec.id] || { recoveredQty: '', scrapQty: '', additionalCost: '0', note: '' };
                 const jNo = jobs.find((j) => j.id === rec.jobId)?.number || 'Job';
                 return (
                   <tr key={rec.id} className={t.tableRowHover}>
@@ -640,8 +639,8 @@ export default function ContractorPage({ controlledTab, onTabChange, data, theme
                     <td className="px-3.5 py-2.5 text-right">
                       {rec.status === 'OPEN' ? (
                         <div className="flex flex-wrap justify-end gap-1">
-                          <input type="number" min="0" placeholder="OK" className={`w-14 px-1.5 py-1 rounded-lg text-[11px] ${t.inputBg}`} value={draft.recoveredQty} onChange={(e) => setReworkDraft({ ...reworkDraft, [rec.id]: { ...draft, recoveredQty: e.target.value } })} />
-                          <input type="number" min="0" placeholder="Scrap" className={`w-14 px-1.5 py-1 rounded-lg text-[11px] ${t.inputBg}`} value={draft.scrappedQty} onChange={(e) => setReworkDraft({ ...reworkDraft, [rec.id]: { ...draft, scrappedQty: e.target.value } })} />
+                          <input type="number" min="0" aria-label="Recovered sheets" placeholder="OK" className={`w-14 px-1.5 py-1 rounded-lg text-[11px] ${t.inputBg}`} value={draft.recoveredQty} onChange={(e) => setReworkDraft({ ...reworkDraft, [rec.id]: { ...draft, recoveredQty: e.target.value } })} />
+                          <input type="number" min="0" aria-label="Scrapped sheets" placeholder="Scrap" className={`w-14 px-1.5 py-1 rounded-lg text-[11px] ${t.inputBg}`} value={draft.scrapQty} onChange={(e) => setReworkDraft({ ...reworkDraft, [rec.id]: { ...draft, scrapQty: e.target.value } })} />
                           <button
                             type="button"
                             className={btnGreen}

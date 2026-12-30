@@ -1,3 +1,4 @@
+import { getCEORules } from './ceoRules.js';
 import { plannedDemand, jobPortion, allocatePress } from './registers.js';
 import { dailyActual } from './factoryCEO.js';
 import { purchaseComparables, receiptRates } from './purchasing.js';
@@ -18,22 +19,7 @@ const key = (v) =>
     .trim()
     .toLowerCase();
 
-export function getCEORules(settings = {}) {
-  const positiveOr = (v, fallback) => {
-    const num = Number(v);
-    return Number.isFinite(num) && num >= 0 ? num : fallback;
-  };
-  return {
-    targetMarginPct: positiveOr(settings.ceoTargetMarginPct, 12),
-    leadDays: positiveOr(settings.ceoLeadDays, 3),
-    bufferDays: positiveOr(settings.ceoBufferDays, 2),
-    quoteDays: positiveOr(settings.ceoQuoteDays, 3),
-    creditDays: positiveOr(settings.ceoCreditDays, 30),
-    deadStockDays: positiveOr(settings.ceoDeadStockDays, 60),
-    dieselSpikePct: positiveOr(settings.ceoDieselSpikePct, 10),
-  };
-}
-
+export { getCEORules } from './ceoRules.js';
 /**
  * Splits comparable purchase receipts (exact same rawId, unit, grade, thickness)
  * into Same Supplier vs Other Suppliers with landed cost, reject %, usable cost,

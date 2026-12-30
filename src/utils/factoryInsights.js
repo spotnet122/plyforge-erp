@@ -18,6 +18,18 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
   const activeBills = (data.bills || []).filter((bill) => bill.status !== 'VOID' && inPeriod(bill.date));
   const products = new Map((data.finishedProducts || []).map((item) => [item.id, item]));
   const partiesById = new Map((data.parties || []).map((item) => [item.id, item]));
+  const jobsById = new Map((data.contractJobs || []).map(j=>[j.id,j]));
+  const notesByBill = new Map();
+  for(const note of data.creditNotes || []) {
+    if(!notesByBill.has(note.origBillNumber)) notesByBill.set(note.origBillNumber,[]);
+    notesByBill.get(note.origBillNumber).push(note);
+  }
+  const dispositionByJob = new Map();
+  for(const item of data.qualityDispositions || []) {
+    if(!dispositionByJob.has(item.jobId)) dispositionByJob.set(item.jobId,new Map());
+    const byProduct=dispositionByJob.get(item.jobId);
+    byProduct.set(item.productId,(byProduct.get(item.productId)||0)+Number(item.qty||0));
+  }
 
   for (const material of data.rawMaterials || []) {
     if (Number(material.stockQty || 0) <= Number(material.minQty || 0)) {
@@ -227,9 +239,7 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
     }
     if (['APPROVED', 'SETTLED'].includes(job.status))
       for (const output of job.outputs || []) {
-        const classified = (data.qualityDispositions || [])
-          .filter((item) => item.jobId === job.id && item.productId === output.productId)
-          .reduce((sum, item) => sum + Number(item.qty || 0), 0);
+        const classified = dispositionByJob.get(job.id)?.get(output.productId) || 0;
         if (Number(output.rejectedQty || 0) > classified) {
           add(
             'Medium',
@@ -243,7 +253,7 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
       }
   }
   for (const record of data.qualityDispositions || []) {
-    const jobRef = (data.contractJobs || []).find(j => j.id === record.jobId)?.number || 'unlinked job';
+    const jobRef = jobsById.get(record.jobId)?.number || 'unlinked job';
     if (record.status === 'OPEN' && daysSince(record.date, asOf) >= 3) {
       add(
         'Medium',
@@ -262,7 +272,7 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
   const productSales = new Map();
   const customerSales = new Map();
   for (const bill of activeBills) {
-    const credited = (data.creditNotes || []).filter((note) => note.origBillNumber === bill.billNumber);
+    const credited = notesByBill.get(bill.billNumber) || [];
     const creditsByProduct = new Map();
     for (const note of credited)
       for (const item of note.items || []) {

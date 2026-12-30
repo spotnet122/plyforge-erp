@@ -62,10 +62,10 @@ export function PageHeader({ icon: Icon, iconCls = 'bg-emerald-100 text-emerald-
   );
 }
 
-export function TabBar({ items, active, onChange, theme, accentCls = 'bg-emerald-600 text-white shadow-sm' }) {
+export function TabBar({ items, active, onChange, theme, accentCls = 'bg-emerald-600 text-white shadow-sm', wrap = false }) {
   const t = themeOf(theme);
   return (
-    <div className={`flex items-center gap-1 p-1 rounded-xl w-full lg:w-fit overflow-x-auto scrollbar-none ${t.subtleBg}`}>
+    <div className={`flex items-center gap-1 p-1 rounded-xl w-full ${wrap ? 'flex-wrap' : 'lg:w-fit overflow-x-auto scrollbar-none'} ${t.subtleBg}`}>
       {items.map((item) => {
         const isActive = active === item.id;
         return (
@@ -73,6 +73,7 @@ export function TabBar({ items, active, onChange, theme, accentCls = 'bg-emerald
             key={item.id}
             type="button"
             onClick={() => onChange(item.id)}
+            aria-pressed={isActive}
             className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition flex items-center gap-1.5 ${
               isActive ? accentCls : `${t.textSoft} hover:bg-black/5`
             }`}

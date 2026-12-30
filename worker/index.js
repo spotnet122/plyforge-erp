@@ -1,5 +1,6 @@
-import { loadBackupState, loadFactorySnapshot, parseBackupMeta, saveChunkedBackup } from './factorySnapshot.js';
+import { loadBackupState, parseBackupMeta, saveChunkedBackup } from './factorySnapshot.js';
 import { executeCommand, saveCommand } from './transactions.js';
+import { getFactoryHead, getPriorFactorySnapshot, loadAuthoritativeFactoryState } from './factoryStateCache.js';
 import { submitPublicInquiry } from './publicInquiries.js';
 import { recordFilters, searchFactoryRecords } from './factoryRecordSearch.js';
 import { createEmptyFactoryData } from '../src/data/emptyFactoryData.js';
@@ -28,7 +29,8 @@ async function ready(db) {
         'SELECT r.collection,r.record_id,r.data_json,r.sort_index,c.chunk_data,c.chunk_index,f.version,b.reason,i.number,u.role,s.token_hash,l.action,p.expires_at,q.fingerprint FROM factory_records r,factory_backup_chunks c,factory_state f,factory_backups b,inquiries i,users u,sessions s,audit_logs l,password_resets p,public_inquiry_requests q LIMIT 0'
       )
       .all();
-    return true;
+    const registerIndex = await db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type='index' AND name='idx_factory_records_register_date' AND tbl_name='factory_records'").first();
+    return Number(registerIndex?.ok) === 1;
   } catch {
     return false;
   }
@@ -209,30 +211,8 @@ async function createSessionForUser(env, userId, isHttps) {
   return buildSessionCookie(signed, isHttps);
 }
 
-async function ensureFactoryState(env) {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const snapshot = await loadFactorySnapshot(env.DB);
-    const leads = [];
-    let cursor = 0;
-    for (;;) {
-      const { results = [] } = await env.DB.prepare(
-        'SELECT rowid AS cursor_id,* FROM inquiries WHERE rowid>? ORDER BY rowid LIMIT 250'
-      )
-        .bind(cursor)
-        .all();
-      for (const { cursor_id, ...row } of results) {
-        cursor = cursor_id;
-        leads.push(row);
-      }
-      if (results.length < 250) break;
-    }
-    const head = await env.DB.prepare("SELECT version FROM factory_state WHERE id='main'").first();
-    if (Number(head?.version) !== snapshot.version) continue;
-    snapshot.data.inquiries = mergeInquiries(snapshot.data.inquiries || [], leads.reverse());
-    snapshot.inquiryRevision = Number(cursor || 0);
-    return snapshot;
-  }
-  throw Error('Please retry after pending saves finish.');
+async function ensureFactoryState(env, head = null) {
+  return loadAuthoritativeFactoryState(env.DB, head);
 }
 
 async function sendResetEmailIfConfigured(env, email, name, resetCode) {
@@ -283,8 +263,8 @@ export default {
     try {
       if (url.pathname === '/api/health' && request.method === 'GET') {
         if (!(await ready(env.DB)))
-          return json({ ok: false, error: 'Database not ready. Verify D1 migrations through 0004.' }, 503);
-        return json({ ok: true, mode: 'cloudflare-d1', storage: 'd1-rows', securitySchema: 4 });
+          return json({ ok: false, error: 'Database not ready. Verify D1 migrations through 0005.' }, 503);
+        return json({ ok: true, mode: 'cloudflare-d1', storage: 'd1-rows', securitySchema: 4, performanceSchema: 5 });
       }
 
       // Public landing inquiry endpoint (no auth required, returns only reference number)
@@ -692,19 +672,42 @@ export default {
       }
 
       if (url.pathname === '/api/factory/version' && request.method === 'GET') {
-        const row = await env.DB.prepare("SELECT version FROM factory_state WHERE id='main'").first();
-        const intake = await env.DB.prepare('SELECT COALESCE(MAX(rowid),0) AS revision FROM inquiries').first();
-        return json({ version: row?.version || 1, inquiryRevision: Number(intake?.revision || 0) });
+        const head = await getFactoryHead(env.DB);
+        return json({ version: head.version, inquiryRevision: head.inquiryRevision });
       }
       if (url.pathname === '/api/factory/state' && request.method === 'GET') {
-        const snapshot = await ensureFactoryState(env);
+        const head = await getFactoryHead(env.DB);
+        const stateProjection = user.role === 'OWNER' ? 'owner-v1' : 'operator-v1';
+        const knownVersion = url.searchParams.get('knownVersion');
+        const knownInquiryRevision = url.searchParams.get('knownInquiryRevision');
+        const knownProjection = url.searchParams.get('knownProjection');
+        if (head.exists && knownVersion === String(head.version) &&
+          knownInquiryRevision === String(head.inquiryRevision) && knownProjection === stateProjection) {
+          return json({ unchanged: true, version: head.version, inquiryRevision: head.inquiryRevision, stateProjection });
+        }
+        const baseVersion = Number(knownVersion);
+        const baseInquiryRevision = Number(knownInquiryRevision);
+        const wantsDelta = url.searchParams.get('deltaFormat') === '2' && knownProjection === stateProjection &&
+          knownVersion !== null && knownInquiryRevision !== null &&
+          Number.isSafeInteger(baseVersion) && baseVersion >= 1 &&
+          Number.isSafeInteger(baseInquiryRevision) && baseInquiryRevision >= 0;
+        // Preserve the verified prior base before a cold read can evict it.
+        const prior = wantsDelta ? getPriorFactorySnapshot(env.DB, baseVersion, baseInquiryRevision) : null;
+        const snapshot = await ensureFactoryState(env, head);
         const filtered = filterFactoryStateForUser(snapshot.data, user);
-
+        if (prior && baseVersion <= snapshot.version && baseInquiryRevision <= snapshot.inquiryRevision &&
+            (baseVersion !== snapshot.version || baseInquiryRevision !== snapshot.inquiryRevision)) {
+          const delta = stateDelta(filterFactoryStateForUser(prior, user), filtered, { sparse: true });
+          if (new TextEncoder().encode(JSON.stringify(delta)).byteLength <= 96000) {
+            return json({ delta, baseVersion, baseInquiryRevision, version: snapshot.version,
+              inquiryRevision: snapshot.inquiryRevision, stateProjection });
+          }
+        }
         return json({
           state: filtered,
           version: snapshot.version,
           inquiryRevision: snapshot.inquiryRevision,
-          stateProjection: user.role === 'OWNER' ? 'owner-v1' : 'operator-v1',
+          stateProjection,
           updatedAt: snapshot.updatedAt,
           storageMode: snapshot.isLegacy ? 'legacy' : 'rows',
         });
@@ -748,7 +751,7 @@ export default {
           const projectionChanged = user.role === 'OPERATOR' && body.stateProjection !== stateProjection;
           if (inquiryChanged || projectionChanged || ['importBackupJSON', 'startEmptyFactory'].includes(body.command.name))
             return json({ ...meta, version: nextVersion, reload: true });
-          const delta = stateDelta(filterFactoryStateForUser(current.data, user), visibleState);
+          const delta = stateDelta(filterFactoryStateForUser(current.data, user), visibleState, { sparse: body.deltaFormat === 2 });
           if (new TextEncoder().encode(JSON.stringify(delta)).byteLength > 96000)
             return json({ ...meta, version: nextVersion, reload: true });
           return json({ ...meta, delta, baseVersion: current.version, version: nextVersion });
@@ -883,12 +886,3 @@ FROM factory_backups ORDER BY created_at DESC,version DESC,id DESC LIMIT 21 OFFS
     }
   },
 };
-
-function mergeInquiries(stateInquiries, dbInquiries) {
-  const byId = new Map();
-  for (const row of stateInquiries) byId.set(row.id, row);
-  for (const row of dbInquiries) {
-    if (!byId.has(row.id)) byId.set(row.id, row);
-  }
-  return Array.from(byId.values());
-}

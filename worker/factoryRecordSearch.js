@@ -1,5 +1,10 @@
 import { isRowStorageMarker } from './factorySnapshot.js';
 
+// This exact expression and predicate match the partial D1 register-date
+// index. Only the four search registers pay the extra index maintenance cost.
+const REGISTER_DATE = "CASE WHEN collection='ceoActions' THEN COALESCE(json_extract(data_json,'$.dueDate'),'') ELSE COALESCE(json_extract(data_json,'$.date'),'') END";
+const REGISTER_COLLECTIONS = "collection IN ('purchaseBills','contractJobs','ceoActions','bills')";
+
 const KINDS = Object.freeze({
   lots: {
     path: 'purchaseBills',
@@ -78,17 +83,21 @@ export async function searchFactoryRecords(db, f) {
     const ref = k.ref(col);
     const party = k.party(col);
     const name = k.name(col);
-    const sql =
-      `SELECT COALESCE(${date},'') AS date, UPPER(COALESCE(${status},'')) AS status, COALESCE(${ref},'') AS reference, COALESCE(${party},'') AS party, COALESCE(${name},'') AS name ` +
-      `FROM factory_records WHERE collection = ? ` +
-      `AND (? = '' OR ${date} >= ?) AND (? = '' OR ${date} <= ?) AND (? = '' OR UPPER(COALESCE(${status},'')) = ?) ` +
-      `AND (? = '' OR instr(lower(COALESCE(${party},'')), ?) > 0) ` +
-      `AND (? = '' OR instr(lower(COALESCE(${ref},'') || ' ' || COALESCE(${party},'') || ' ' || COALESCE(${name},'')), ?) > 0) ` +
-      `ORDER BY date DESC, sort_index ASC, record_id ASC LIMIT 51 OFFSET ?`;
-    const { results = [] } = await db
-      .prepare(sql)
-      .bind(k.path, f.from, f.from, f.to, f.to, f.status, f.status, f.party, f.party, f.q, f.q, (f.page - 1) * 50)
-      .all();
+    const where = ['collection = ?', REGISTER_COLLECTIONS];
+    const bind = [k.path];
+    // Omitting empty OR predicates allows SQLite to use the expression index
+    // as a date range scan. Preserve the previous missing-date semantics.
+    if (f.from || f.to) where.push(`${date} IS NOT NULL`);
+    if (f.from) { where.push(`(${REGISTER_DATE}) >= ?`); bind.push(f.from); }
+    if (f.to) { where.push(`(${REGISTER_DATE}) <= ?`); bind.push(f.to); }
+    if (f.status) { where.push(`UPPER(COALESCE(${status},'')) = ?`); bind.push(f.status); }
+    if (f.party) { where.push(`instr(lower(COALESCE(${party},'')), ?) > 0`); bind.push(f.party); }
+    if (f.q) { where.push(`instr(lower(COALESCE(${ref},'') || ' ' || COALESCE(${party},'') || ' ' || COALESCE(${name},'')), ?) > 0`); bind.push(f.q); }
+    const sql = `SELECT ${REGISTER_DATE} AS date, UPPER(COALESCE(${status},'')) AS status,
+      COALESCE(${ref},'') AS reference, COALESCE(${party},'') AS party, COALESCE(${name},'') AS name
+      FROM factory_records WHERE ${where.join(' AND ')}
+      ORDER BY (${REGISTER_DATE}) DESC, sort_index ASC, record_id ASC LIMIT 51 OFFSET ?`;
+    const { results = [] } = await db.prepare(sql).bind(...bind, (f.page - 1) * 50).all();
     return { records: results.slice(0, 50), page: f.page, hasMore: results.length > 50 };
   }
 

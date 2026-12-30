@@ -2,6 +2,7 @@ import { ArrowRight } from 'lucide-react';
 import { ModalTrigger } from './ErpUI.jsx';
 import React, { useMemo, useState } from 'react';
 import { Copy, MessageCircle, Settings2, TrendingUp, AlertTriangle, Users, Fuel, PackageX } from 'lucide-react';
+import { ceoRulesPatch, CEO_RULE_FIELDS } from '../utils/ceoRules.js';
 import { buildCEOPlaybook, formatDailyCEOBrief, getCEORules } from '../utils/ceoIntelligence';
 import { fmtINR, todayISO } from '../utils/plywoodMath';
 
@@ -11,6 +12,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
   const savedRules = getCEORules(data.settings);
   const [showRules, setShowRules] = useState(false);
   const [rulesDraft, setRulesDraft] = useState(savedRules);
+  const [rulesError, setRulesError] = useState('');
 
   const card = `${theme.cardBg || 'bg-white border border-stone-200 shadow-sm'} rounded-2xl p-4 space-y-3`;
   const input = `w-full rounded-lg px-2 py-1.5 text-xs font-mono ${theme.inputBg || 'border border-stone-300 bg-white text-stone-900'}`;
@@ -37,17 +39,14 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
   const handleSaveRules = (e) => {
     e.preventDefault();
     if (!onSaveSettings) return;
-    onSaveSettings({
-      ceoTargetMarginPct: Number(rulesDraft.targetMarginPct),
-      ceoLeadDays: Number(rulesDraft.leadDays),
-      ceoBufferDays: Number(rulesDraft.bufferDays),
-      ceoQuoteDays: Number(rulesDraft.quoteDays),
-      ceoCreditDays: Number(rulesDraft.creditDays),
-      ceoDeadStockDays: Number(rulesDraft.deadStockDays),
-      ceoDieselSpikePct: Number(rulesDraft.dieselSpikePct),
-    });
-    setShowRules(false);
-    showToast?.('CEO alert & margin rules saved.');
+    setRulesError('');
+    try {
+      onSaveSettings(ceoRulesPatch(rulesDraft));
+      setShowRules(false);
+      showToast?.('CEO alert & margin rules updated.');
+    } catch (error) {
+      setRulesError(error.message);
+    }
   };
 
   const badgeClass = (kind) => {
@@ -90,6 +89,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
                 type="button"
                 onClick={() => {
                   setRulesDraft(savedRules);
+                  setRulesError('');
                   setShowRules((v) => !v);
                 }}
                 className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap ${theme.subtleBg || 'bg-stone-50'} ${main}`}
@@ -141,7 +141,9 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
                   <input
                     type="number"
                     min="0"
-                    step="any"
+                    max={CEO_RULE_FIELDS[k].max}
+                    step={CEO_RULE_FIELDS[k].step}
+                    required
                     className={input}
                     value={rulesDraft[k]}
                     onChange={(e) => setRulesDraft({ ...rulesDraft, [k]: e.target.value })}
@@ -149,6 +151,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
                 </label>
               ))}
             </div>
+            {rulesError && <p role="alert" className="text-xs text-rose-700">{rulesError}</p>}
             <div className="flex gap-2 justify-end">
               <button type="button" onClick={() => setShowRules(false)} className={`rounded-lg px-2.5 py-1 text-xs font-bold cursor-pointer ${muted}`}>
                 Cancel

@@ -127,7 +127,7 @@ export default function App() {
     factoryStore.remoteInquiryRevision = Number(remote.inquiryRevision || 0);
     factoryStore.remoteStateProjection = remote.stateProjection || '';
     disconnect.current?.();
-    disconnect.current = connect(user, setSync);
+    disconnect.current = connect(user, setSync, remote);
     setAuthState((prev) => ({ ...prev, loading: false, user }));
   };
 
@@ -135,10 +135,15 @@ export default function App() {
     let cancelled = false;
     (async () => {
       try {
-        const status = await apiClient.authStatus();
+        // Session and setup status are independent reads; overlap their
+        // network round-trips rather than serializing login startup.
+        const [statusResult, meResult] = await Promise.allSettled([apiClient.authStatus(),apiClient.me()]);
         if (cancelled) return;
+        if (statusResult.status !== 'fulfilled') throw statusResult.reason;
+        const status = statusResult.value;
         try {
-          const me = await apiClient.me();
+          if (meResult.status !== 'fulfilled') throw meResult.reason;
+          const me = meResult.value;
           if (cancelled) return;
           if (me.user?.mustResetPassword) {
             setAuthState({ loading: false, apiAvailable: true, initialized: true, user: me.user, offlineMode: false });
@@ -333,6 +338,7 @@ export default function App() {
             data={data}
             authUser={authState.user}
             saving={Boolean(sync)}
+            onRefresh={() => disconnect.current?.refresh()}
             onLogout={async () => {
               try {
                 await apiClient.logout();
@@ -352,22 +358,23 @@ export default function App() {
   );
 }
 
-function FactoryApp({ data, authUser, onLogout, saving }) {
+function FactoryApp({ data, authUser, onLogout, onRefresh, saving }) {
   const activeRole = authUser?.role || 'OPERATOR';
   const [route, navigate] = useERPRoute(activeRole);
   const activeNav = route.page;
   const [showGuide, setShowGuide] = useState(false);
   const [newer, setNewer] = useState(false);
   useEffect(() => {
-    let live = true;
+    let live = true, checking = false;
     async function check() {
-      if (document.hidden) return;
+      if (document.hidden || checking) return;
+      checking = true;
       try {
         const r = await apiClient.revision();
         if (live) setNewer(r.version > factoryStore.remoteVersion || Number(r.inquiryRevision || 0) > Number(factoryStore.remoteInquiryRevision || 0));
       } catch (e) {
         if (live && e.status === 401) location.reload();
-      }
+      } finally { checking = false; }
     }
     const id = setInterval(check, 45000);
     window.addEventListener('focus', check);
@@ -621,7 +628,11 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
               {newer && (
                 <div className="mb-3 text-xs rounded-xl bg-amber-100 text-amber-950 p-3">
                   New entries are available. Finish your current form before refreshing.{' '}
-                  <button className="font-bold underline" onClick={() => location.reload()}>
+                  <button className="font-bold underline" disabled={saving} onClick={async () => {
+                    try {
+                      if (await onRefresh()) {setNewer(false);showToast('Latest records refreshed');}
+                    } catch (e) {showToast(e.message || 'Could not refresh records. Try again.', true);}
+                  }}>
                     Refresh records
                   </button>
                 </div>

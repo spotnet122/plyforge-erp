@@ -1,3 +1,4 @@
+import { normalizeCEORuleSetting } from '../utils/ceoRules.js';
 import { returnStock, priceJob, sum, dueFor, checkNumber, returnLines, applyReceipt } from '../utils/finance.js';
 import { contractorSettlement } from '../utils/handover.js';
 import { normalizeCEOAction, normalizeCEOOperations } from '../utils/ceoOperations.js';
@@ -275,7 +276,7 @@ export class FactoryStore {
     for (const [k, v] of Object.entries(patch)) {
       if (!ALLOWED_KEYS.has(k)) continue;
       if (typeof v === 'string' && v.length > 2000) throw Error(`Setting "${k}" is too long.`);
-      cleanPatch[k] = v;
+      cleanPatch[k] = normalizeCEORuleSetting(k, v);
     }
     for (const k of ['nextGstNum', 'nextNonGstNum', 'nextCnNum', 'nextQuoteNum']) {
       if (k in cleanPatch && (!Number.isSafeInteger(Number(cleanPatch[k])) || Number(cleanPatch[k]) < 1))

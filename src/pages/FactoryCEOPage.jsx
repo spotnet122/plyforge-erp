@@ -1,9 +1,9 @@
 import { ArrowRight } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
-import { capacityPlan, dailyActual, factoryExceptions } from '../utils/factoryCEO.js';
+import { capacityPlan, CAPACITY_FIELDS, CAPACITY_MATERIAL_FIELDS, dailyActual, factoryExceptions } from '../utils/factoryCEO.js';
 import { analyzeFactory } from '../utils/factoryInsights.js';
-import { getCEORules } from '../utils/ceoIntelligence.js';
+import { getCEORules, ceoRulesPatch, DECISION_RULE_KEYS, CEO_RULE_FIELDS } from '../utils/ceoRules.js';
 import CEOIntelligencePanel from '../components/CEOIntelligencePanel.jsx';
 import { DataCard, DataTable, KpiRow, PageHeader, StatusBadge, TabBar } from '../components/ErpUI.jsx';
 import { todayISO, fmtINR } from '../utils/plywoodMath.js';
@@ -32,9 +32,24 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
   useEffect(() => {
     setDays(JSON.parse(rulesKey));
   }, [rulesKey]);
+  const [rulesError, setRulesError] = useState('');
+  const savedRules = getCEORules(data.settings);
+  const dirtyRules = DECISION_RULE_KEYS.some(k => String(days[k]) !== String(savedRules[k]));
+  const saveDecisionRules = (e) => {
+    e.preventDefault();
+    setRulesError('');
+    try {
+      onSaveSettings(ceoRulesPatch(days, DECISION_RULE_KEYS));
+      showToast?.('Decision rules updated.');
+    } catch (error) {
+      setRulesError(error.message);
+    }
+  };
   const plan = capacityPlan({ ...inputs, material: materials.map((x) => (x.id ? x : {})) });
   const actual = dailyActual(data, day, sku);
-  const alerts = factoryExceptions(data, day, days);
+  let reviewRules = savedRules;
+  try { reviewRules = getCEORules({...data.settings,...ceoRulesPatch(days,DECISION_RULE_KEYS)}); } catch { /* use the saved settings until draft is valid */ }
+  const alerts = factoryExceptions(data, day, reviewRules);
   const insights = analyzeFactory(data, day, { fromDate: day, toDate: day });
   const growthAll = analyzeFactory(data, day).growth;
   const panel = (t?.cardBg || 'bg-white') + ' rounded-2xl border p-4 space-y-3';
@@ -280,8 +295,10 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
                   <input
                     aria-label={label}
                     type="number"
-                    min="0"
-                    step="any"
+                    min={CAPACITY_FIELDS[k].min}
+                    max={CAPACITY_FIELDS[k].max}
+                    step={CAPACITY_FIELDS[k].step}
+                    aria-invalid={plan.invalid.includes(k)}
                     className={field}
                     value={inputs[k] ?? ''}
                     onChange={(e) => setInputs({ ...inputs, [k]: e.target.value })}
@@ -319,8 +336,10 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
                     {k === 'available' ? 'Usable quantity allocated' : 'Quantity per finished unit'}
                     <input
                       type="number"
-                      min="0"
-                      step="any"
+                      min={CAPACITY_MATERIAL_FIELDS[k].min}
+                      max={CAPACITY_MATERIAL_FIELDS[k].max}
+                      step={CAPACITY_MATERIAL_FIELDS[k].step}
+                      aria-invalid={plan.invalid.includes('material ' + (i+1) + ' ' + k)}
                       className={field}
                       value={m[k]}
                       onChange={(e) => setMaterials(materials.map((a, j) => (i === j ? { ...a, [k]: e.target.value } : a)))}
@@ -351,7 +370,9 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
                 </span>
               ))}
             </div>
-            {plan.gross === null ? (
+            {plan.invalid.length ? (
+              <p role="alert" className="text-rose-700 text-sm">Invalid inputs: {plan.invalid.map(key => fields.find(([fieldKey]) => fieldKey === key)?.[1] || key).join(', ')}. Enter whole worker and press counts, hours from 0–24, and valid quantities. No target estimated.</p>
+            ) : plan.gross === null ? (
               <p className="text-amber-700 text-sm">Missing inputs: {plan.missing.join(', ')}. No target estimated.</p>
             ) : (
               <p className="text-sm">
@@ -367,6 +388,7 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
       <section className={panel}>
         <h3 className="font-black">Decisions that need attention</h3>
         <p className="text-xs">Confirm stock, lead times and party records before acting. Follow-ups are editable drafts only.</p>
+        <form onSubmit={saveDecisionRules} className="space-y-2">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
           {[
             ['leadDays', 'Supplier lead days'],
@@ -376,10 +398,16 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
           ].map(([k, label]) => (
             <label key={k} className="text-xs">
               {label}
-              <input type="number" min="0" step="1" className={field} value={days[k] ?? ''} onChange={(e) => setDays({ ...days, [k]: e.target.value })} />
+              <input type="number" min="0" max={CEO_RULE_FIELDS[k].max} step="1" required className={field} value={days[k] ?? ''} onChange={(e) => { setDays({ ...days, [k]: e.target.value }); setRulesError(''); }} />
             </label>
           ))}
         </div>
+        {rulesError && <p role="alert" className="text-xs text-rose-700">{rulesError}</p>}
+        {onSaveSettings && <div className="flex items-center gap-2 justify-end">
+          {dirtyRules && <button type="button" onClick={() => {setDays(savedRules);setRulesError('');}} className="text-xs font-semibold">Revert</button>}
+          <button type="submit" disabled={!dirtyRules} className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">Save decision rules</button>
+        </div>}
+        </form>
         {!alerts.length && <p className="text-sm">No exceptions from the available records and inputs.</p>}
         {alerts.map((a) => (
           <article key={a.id} className="border rounded-lg p-3">

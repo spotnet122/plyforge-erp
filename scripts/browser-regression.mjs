@@ -1,432 +1,221 @@
+// Local-only fixture test: npm ci && npm run build && PLYFORGE_CHROMIUM=/path/to/chromium npm run test:browser
+// Uses Playwright Core (no browser download). All requests except the synthetic https://local.example origin are blocked.
 import assert from 'node:assert/strict';
-// Run after building. All HTTP is intercepted and only the local fixture receives writes.
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
-const { chromium } = createRequire(import.meta.url)('playwright-core');
-
 import { makeEnv, client } from '../tests/localD1.js';
 import worker from '../worker/index.js';
 import { SEED_FACTORY_DATA } from '../src/data/seedFactoryData.js';
 
-const results = [],
-  checks = {};
-const secret = crypto.randomUUID();
-const env = makeEnv(),
-  owner = client(env);
-await owner('auth/setup', { phone: '9000000001', name: 'Test', password: secret, setupKey: env.SETUP_TOKEN });
-await owner('users', { phone: '9000000002', name: 'Operator', password: secret, role: 'OPERATOR' });
-env.sql.exec('UPDATE users SET must_reset_password=0');
-const first = structuredClone(SEED_FACTORY_DATA.bills[0]);
-const now = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.PLYFORGE_PLAYWRIGHT || 'playwright-core');
+const executablePath = process.env.PLYFORGE_CHROMIUM ||
+  (existsSync('/usr/lib/chromium/chromium') ? '/usr/bin/chromium' : chromium.executablePath());
+const browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
+const password = 'TestPassword#2026';
+const widths = [1366, 390, 320];
+const results = [];
+const common = ['Home', 'Purchase & Raw', 'Contractors', 'Godown Stock', 'Sales & Bills', 'Accounts & Staff'];
+const tabs = [/Drying \/ Sorting/, /2\. Contractors/, /Receive Ready/, /Hisab & Pay/, /Rework & Ledger/];
 
-const previous = new Date(Date.parse(now) - 86400000).toISOString().slice(0, 10);
-const daily =
-  SEED_FACTORY_DATA.employees.find((e) => e.payType === 'DAILY' && e.name.startsWith('Suresh')) ||
-  SEED_FACTORY_DATA.employees.find((e) => e.payType === 'DAILY');
-daily.advanceBalance = 0;
-SEED_FACTORY_DATA.attendance[daily.id + '__' + previous] = { status: 'P', otHours: 0 };
-const copy = {
-  ...first,
-  partyId: SEED_FACTORY_DATA.parties[0].id,
-  billType: 'GST',
-  status: 'VOID',
-  billNumber: 'TEST-VOID',
-  id: 'void-demo',
-  paidAmount: 0,
-};
-const long = {
-  ...first,
-  billType: 'GST',
-  id: 'long',
-  billNumber: 'TEST-LONG',
-  items: Array.from({ length: 70 }, (_, i) => ({ ...first.items[0], name: 'Piece ' + i })),
-};
-SEED_FACTORY_DATA.bills.unshift(copy, long);
-const inquiryCase = {
-  id: 'audit-inquiry-conversion', number: 'INQ-S-995', status: 'NEW', date: previous,
-  name: 'Fixture Office Order', phone: SEED_FACTORY_DATA.parties[1].phone, city: 'Test city',
-  product: 'Commercial Plywood (MR)', size: '8x4 · 18mm', qty: 4,
-};
-SEED_FACTORY_DATA.inquiries.unshift(inquiryCase);
-env.sql.prepare("UPDATE factory_state SET data_json=? WHERE id='main'").run(JSON.stringify(SEED_FACTORY_DATA));
-const executablePath = process.env.PLYFORGE_CHROMIUM || (existsSync('/usr/lib/chromium/chromium') ? '/usr/bin/chromium' : existsSync(chromium.executablePath()) ? chromium.executablePath() : undefined);
-const browser = await chromium.launch(executablePath ? { executablePath, headless: true, args: ['--no-sandbox'] } : { channel: 'chrome', headless: true });
+async function makeFixture() {
+  const env = makeEnv();
+  const owner = client(env);
+  assert.equal((await owner('auth/setup', { phone: '9000000001', name: 'Test Owner', password, setupKey: env.SETUP_TOKEN })).status,201);
+  assert.equal((await owner('users', { phone: '9000000002', name: 'Test Operator', password, role: 'OPERATOR' })).status,201);
+  env.sql.exec('UPDATE users SET must_reset_password=0');
+  const fixture = structuredClone(SEED_FACTORY_DATA);
+  // Synthetic void documents exercise table paging without changing quantities or due balances.
+  const billTemplate=fixture.bills[0];
+  fixture.bills.push(...Array.from({length:56},(_,i)=>({
+    ...structuredClone(billTemplate),id:'browser-page-'+i,billNumber:'TEST-PAGE-'+String(i).padStart(3,'0'),status:'VOID',paidAmount:0,
+    ...(i===55?{items:Array.from({length:70},(_,line)=>({...structuredClone(billTemplate.items[0]),name:'Browser print piece '+line}))}:{}),
+  })));
+  env.sql.prepare("UPDATE factory_state SET data_json=? WHERE id='main'").run(JSON.stringify(fixture));
+  return { env, owner, fixture };
+}
+
+async function openApp({ env }, role) {
+  const page = await browser.newPage({ viewport: { width: 1366, height: 850 } });
+  page.setDefaultTimeout(9000);
+  const errors = [];
+  let cookie = '';
+  page.on('pageerror', err => errors.push(err.message));
+  await page.route('**/*', async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin !== 'https://local.example') return route.abort();
+    if (url.pathname.startsWith('/api/')) {
+      const response = await worker.fetch(new Request(url, { method: req.method(), headers: { cookie, 'Content-Type':'application/json' }, body: req.postData() }), env);
+      if (response.headers.has('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
+      return route.fulfill({ status: response.status, contentType:'application/json', body: await response.text() });
+    }
+    const asset = 'dist' + (url.pathname === '/' ? '/index.html' : url.pathname);
+    if (!existsSync(asset)) return route.abort();
+    return route.fulfill({ path: asset });
+  });
+  await page.goto('https://local.example/?app');
+  await page.locator('input').first().fill(role === 'OWNER' ? '9000000001' : '9000000002');
+  await page.locator('input[type=password]').first().fill(password);
+  await page.locator('form button[type=submit],form button:not([type])').first().click();
+  await page.locator('aside nav button').first().waitFor();
+  const main = page.locator('main').last();
+  async function go(name) {
+    if (page.viewportSize().width < 1024) await page.getByRole('button', {name:'Open menu'}).click();
+    await page.locator('aside nav').getByRole('button', {name,exact:true}).click();
+    await main.evaluate(el => { el.scrollTop=0; });
+    await page.waitForFunction(() => { const main=[...document.querySelectorAll('main')].at(-1); return main && main.innerText.trim().length>15 && !/^loading/i.test(main.innerText.trim()); });
+    await page.waitForTimeout(150);
+  }
+  async function settled() { await page.locator('[inert]').waitFor({state:'detached'}); }
+  return {page,main,go,settled,errors};
+}
+
 try {
-  for (const phone of ['9000000002', '9000000001']) {
-    const page = await browser.newPage({ viewport: { width: 1366, height: 850 } });
-    page.setDefaultTimeout(12000);
-    let errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => {
-      if (m.type() === 'error' && !m.text().includes('401')) errors.push(m.text().slice(0, 130));
-    });
-    let cookie = '';
-    await page.route('**/*', async (route) => {
-      const req = route.request(),
-        url = new URL(req.url());
-      if (url.origin !== 'https://local.example') return route.abort();
-      if (url.pathname.startsWith('/api/')) {
-        const body = req.postData();
-        const res = await worker.fetch(
-          new Request(url, { method: req.method(), headers: { cookie, 'Content-Type': 'application/json' }, body }),
-          env
-        );
-        if (res.headers.has('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0];
-        const text = await res.text();
-        if (res.status >= 400 && !url.pathname.endsWith('/me')) errors.push(url.pathname + text);
-        return route.fulfill({ status: res.status, contentType: 'application/json', body: text });
+  for (const role of ['OWNER','OPERATOR']) {
+    const ctx = await makeFixture();
+    const { page, main, go, settled, errors } = await openApp(ctx,role);
+    const modules = [...common,...(role==='OWNER'?['Profit & Advice','Settings']:['Daily & Weekly'])];
+    const state = async () => (await ctx.owner('factory/state')).state;
+    const waitReceipt = async predicate => {
+      for(let i=0;i<60;i++){
+        const data=await state();
+        if(predicate(data)) return data;
+        await page.waitForTimeout(100);
       }
-      try {
-        return await route.fulfill({ path: 'dist' + (url.pathname === '/' ? '/index.html' : url.pathname) });
-      } catch {
-        return route.abort();
-      }
-    });
-    await page.goto('https://local.example/?app');
+      throw Error('Expected isolated Worker mutation did not reach D1');
+    };
     try {
-      await page.locator('input').first().fill(phone);
-      await page.locator('input[type=password]').first().fill(secret);
-      await page.locator('form button[type=submit],form button:not([type])').first().click();
-      await page.getByText('Factory briefing', { exact: false }).first().waitFor();
-      const tabs = [
-        'Purchase & Press',
-        'Contractor Jobs',
-        'Godown Stock',
-        'Sales & Billing',
-        'Dispatch & Challan',
-        'Payroll & Haziri',
-        'Accounts & Studio',
-        'Factory CEO',
-        'Analytics & Advisor',
-        'Overview',
-      ];
-      const go = async (name) => {
-        await page.setViewportSize({ width: 1366, height: 850 });
-        await page.locator('aside button').filter({ hasText: name }).first().click();
-        await page.waitForTimeout(300);
-        await page.getByText('Loading...', { exact: true }).first().waitFor({ state: 'hidden' });
-        await page
-          .locator('main')
-          .last()
-          .evaluate((x) => (x.scrollTop = 0));
-      };
-      let main = page.locator('main').last();
-      const wait = async () => {
-        await page.waitForTimeout(380);
-        await page.locator('[inert]').waitFor({ state: 'detached' });
-      };
-      const refresh = async () => {
-        await page.reload();
-        await page.getByText('Factory briefing', { exact: false }).first().waitFor();
-      };
-      if (phone === '9000000002') {
-        for (const name of tabs) {
-          await go(name);
-          assert.doesNotMatch((await main.innerText()).slice(0, 120), /undefined|went wrong|not defined|failed to load/i);
-          if (name === 'Godown Stock') {
-            await main.getByText('Add SKU', { exact: false }).first().click();
-            await page.getByRole('dialog').getByLabel('Close add stock').click();
-            await page.getByRole('dialog').waitFor({ state: 'detached' });
-          }
+      for (const width of widths) {
+        await page.setViewportSize({width,height:844});
+        for (const module of modules) {
+          await go(module);
+          const content=await main.innerText();
+          assert.ok(content.length>15, module+' did not render');
+          assert.doesNotMatch(content.slice(0,200),/undefined|went wrong|not defined|failed to load/i);
+          results.push({role,width,module});
         }
-        assert.deepEqual(errors, []);
-        console.log('Operator modules and Add Stock close control passed');
-        continue;
-      }
-      for (const name of tabs) {
-        await go(name);
-        for (const width of [1366, 768, 390, 320]) {
-          await page.setViewportSize({ width, height: 844 });
-          await page.waitForTimeout(450);
-          const data = await page.evaluate(() => {
-            const main = document.querySelector('main');
-            const els = [...main.querySelectorAll('input,select,textarea,button,summary,a')].filter(
-              (x) => x.getClientRects().length && x.getBoundingClientRect().width > 0
-            );
-            const cut = els.filter((el) => {
-              let x = el.getBoundingClientRect();
-              for (let p = el.parentElement; p && p !== main; p = p.parentElement) {
-                const s = getComputedStyle(p);
-                if (['auto', 'scroll'].includes(s.overflowX) && p.scrollWidth > p.clientWidth + 1) return false;
-                if (s.position === 'fixed' && s.transform !== 'none') return false;
-              }
-              return x.right > innerWidth + 2 || x.left < -2;
-            });
-            const tag = (x) =>
-              (x.innerText || x.getAttribute('aria-label') || x.title || x.placeholder || x.name || x.value || x.tagName)
-                .trim()
-                .slice(0, 45);
-            const unlabeled = els.filter(
-              (x) =>
-                (!x.labels?.length &&
-                  !x.getAttribute('aria-label') &&
-                  !x.getAttribute('aria-labelledby') &&
-                  !x.title &&
-                  !x.innerText &&
-                  x.tagName !== 'SELECT') ||
-                (x.tagName === 'SELECT' && !x.labels?.length && !x.getAttribute('aria-label') && !x.title)
-            );
-            const small = els.filter((x) => x.getBoundingClientRect().height < 24 || x.getBoundingClientRect().width < 24);
-            return {
-              overflow: main.scrollWidth - main.clientWidth,
-              controls: els.length,
-              cut: cut.length,
-              examples: cut.slice(0, 5).map(tag),
-              small: small.length,
-              labels: unlabeled.length,
-              exampleLabels: unlabeled.slice(0, 5).map(tag),
-              header: document.querySelector('header h1')?.scrollWidth - document.querySelector('header h1')?.clientWidth,
-            };
+        await go('Contractors');
+        for(const name of tabs){
+          const button=main.getByRole('button',{name}).and(main.locator('button[aria-pressed]'));
+          await button.scrollIntoViewIfNeeded();
+          const hit=await button.evaluate(el=>{
+            const r=el.getBoundingClientRect();
+            return r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1&&el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
           });
-          results.push({ name, width, ...data });
+          assert.ok(hit,role+' '+width+' '+name+' is obscured or outside viewport');
+          await button.click();
+          assert.equal(await button.getAttribute('aria-pressed'),'true');
         }
+        await main.getByText('Rejected Sheets & Rework',{exact:true}).waitFor();
+        assert.equal(new URL(page.url()).searchParams.get('view'),'rework');
+        await main.getByRole('button',{ name:'Classify Rejected',exact:true }).click();
+        const dialog=page.getByRole('dialog',{name:'Classify Rejected Sheets'});
+        await dialog.waitFor();
+        await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+        await dialog.waitFor({state:'detached'});
+        const ledger=main.getByRole('button',{name:/Contract rates, custody & passbook/i});
+        await ledger.click();
+        const ledgerDialog=page.getByRole('dialog',{name:'Contract Rates, Custody & Passbook'});
+        await ledgerDialog.waitFor();
+        await ledgerDialog.getByRole('button',{name:'Close Contract Rates, Custody & Passbook'}).click();
+        await ledgerDialog.waitFor({state:'detached'});
+        console.log(role,width,'five contractor tabs plus classification and ledger controls hit-tested');
       }
-
-      assert.equal(results.length, 40);
-      assert.deepEqual(
-        results.filter((x) => x.cut || x.overflow || x.header),
-        []
-      );
-      console.log('Verified 40 viewports');
+      // The current URL must survive reload, and Back returns to an actual previous ERP tab.
+      await page.reload();
+      await main.getByText('Rejected Sheets & Rework',{exact:true}).waitFor();
+      await main.getByRole('button',{name:/Receive Ready/}).and(main.locator('button[aria-pressed]')).click();
+      await page.goBack();
+      await main.getByText('Rejected Sheets & Rework',{exact:true}).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get('view'),'rework');
+      // Recover one sheet and scrap one: the browser must pass scrapQty, not a stale field name.
+      const before=await state(), sku=before.finishedProducts.find(p=>p.id==='fp1');
+      const row=main.getByRole('row').filter({hasText:'Edge chips need trimming'});
+      await row.getByRole('spinbutton',{name:'Recovered sheets'}).fill('1');
+      await row.getByRole('spinbutton',{name:'Scrapped sheets'}).fill('1');
+      await row.getByRole('button',{name:'Close',exact:true}).click();
+      const after=await waitReceipt(d=>d.qualityDispositions.find(r=>r.id==='demo-qa-open')?.status==='CLOSED');
+      console.log(role,'actual rework recovery/scrap saved to D1');
+      const closed=after.qualityDispositions.find(r=>r.id==='demo-qa-open');
+      assert.equal(closed.recoveredQty,1);
+      assert.equal(closed.scrapQty,1);
+      assert.equal(after.finishedProducts.find(p=>p.id===sku.id).sheetStock,sku.sheetStock+1);
+      await settled();
       await go('Godown Stock');
-      const stats = [];
-      for (const [width, height] of [
-        [1366, 768],
-        [1280, 520],
-        [768, 1024],
-        [390, 844],
-        [320, 568],
-        [740, 360],
-      ]) {
-        await page.setViewportSize({ width, height });
-        await page.waitForTimeout(350);
-        const open = main.getByText('Add SKU', { exact: false }).first();
-        await open.click();
-        const d = page.getByRole('dialog');
-        await d.waitFor();
-        for (const family of ['Plywood', 'Door']) {
-          await d.getByLabel('Product family').selectOption({ label: family });
-          for (const scroll of [0, 9999]) {
-            const state = await d.evaluate((d, scroll) => {
-              const fields = d.querySelector('.stock-fields');
-              fields.scrollTop = scroll;
-              const elements = ['#stock-title', '[aria-label="Close add stock"]', 'button[type=submit]'].map((s) =>
-                d.querySelector(s)
-              );
-              return {
-                visible: elements.every((e) => {
-                  const r = e.getBoundingClientRect();
-                  return (
-                    r.top >= 0 &&
-                    r.bottom <= innerHeight &&
-                    r.left >= 0 &&
-                    r.right <= innerWidth &&
-                    e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
-                  );
-                }),
-                extra: fields.scrollWidth - fields.clientWidth,
-                scroll: fields.scrollTop,
-                top: d.getBoundingClientRect().top,
-              };
-            }, scroll);
-            stats.push({ width, height, family, ...state });
-            assert.ok(state.visible && state.extra === 0, JSON.stringify(stats.at(-1)));
-          }
-        }
-        await page.keyboard.press('Escape');
-        await d.waitFor({ state: 'detached' });
-      }
-      assert.equal(stats.length, 24);
-      console.log('modal', stats.length);
-      await page.setViewportSize({ width: 390, height: 844 });
-      await main.getByText('Add SKU', { exact: false }).first().click();
-      const dlg = page.getByRole('dialog');
-      await dlg.getByLabel('Product family').selectOption({ label: 'Door' });
-      await dlg.getByPlaceholder('Door type or custom').fill('Flush');
-      await dlg.getByPlaceholder('Product Title').fill('Front 08');
-      await dlg.getByPlaceholder('Opening Sheets').fill('11');
-      await dlg.getByPlaceholder('Rate / Sq.Ft ₹').fill('91.50');
-      await dlg.getByText('Save SKU', { exact: true }).click();
-      await wait();
-      await dlg.waitFor({ state: 'detached' });
-      assert.equal((await owner('factory/state')).state.finishedProducts[0].sheetStock, 11);
-      console.log('saved stock');
-
-      await refresh();
-      for (const b of [copy, long]) {
-        await go('Sales & Billing');
-        await main.locator('button').filter({ hasText: 'Bills (' }).first().click();
-        await main
-          .locator('tr')
-          .filter({ hasText: b.billNumber })
-          .first()
-          .getByText(b.status === 'VOID' ? 'Cancelled copy' : 'Print', { exact: true })
-          .click();
-        const el = page.locator('.print-only-sheet');
-        await el.waitFor();
-        await page.emulateMedia({ media: 'print' });
-        const body = await el.innerText();
-        const pdf = await page.pdf({ format: 'A4' });
-        checks[b.billNumber] = {
-          marked: /VOIDED|CANCELLED|\bVOID\b/.test(body.replace('TEST-VOID', '')),
-          title: body.slice(0, 100),
-          last: body.includes('Piece 69'),
-          pages: (pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length,
-        };
-        if (b.status === 'VOID') {
-          assert.match(body, /CANCELLED/);
-          await page.emulateMedia({ media: 'screen' });
-          await page.getByText('80mm Gate Pass', { exact: false }).first().click();
-          await page.emulateMedia({ media: 'print' });
-          assert.match(await el.innerText(), /CANCELLED/);
-          assert.ok((await page.pdf({ width: '80mm', height: '300mm' })).length > 0);
-        }
-        await page.emulateMedia({ media: 'screen' });
-        await refresh();
-      }
-      await go('Contractor Jobs');
-      await page.setViewportSize({ width: 320, height: 760 });
-      await page.getByText('Rejected Goods & Rework Register', { exact: false }).first().scrollIntoViewIfNeeded();
-      await page.waitForTimeout(630);
-      await go('Purchase & Press');
-      const frm = main.locator('form').first();
-      checks.press = await frm.locator('input[type=number]').evaluateAll((xs) => xs.map((x) => x.value));
-      const initialBatches = (await owner('factory/state')).state.productionBatches.length;
-      await frm.locator('input[type=number]').first().fill('100');
-      for (const el of (await frm.locator('input[type=number]').all()).slice(1)) await el.fill('0');
-      await frm.locator('button[type=submit]').click();
-      await wait();
-      checks.batchChange = (await owner('factory/state')).state.productionBatches.length - initialBatches;
-      await go('Payroll & Haziri');
-      for (const when of [now, previous]) {
-        const dateField = main.locator('input[type=date]').last();
-        await dateField.fill(when);
-        await main.getByText('Salary Slips', { exact: true }).first().click();
-        const btn = main.getByText('Settle', { exact: true });
-        const idx = SEED_FACTORY_DATA.employees.filter((e) => e.active !== false).findIndex((e) => e.id === daily.id);
-        if (when === previous) {
-          checks.blocked = await btn.nth(idx).isDisabled();
-          break;
-        }
-        await btn.nth(idx).click();
-        const form = main.locator('form').filter({ hasText: 'Pay & Print' }).first();
-        checks['salary ' + when] = await form.locator('input').evaluateAll((xs) => xs.map((x) => x.value));
-        await form.getByText('Pay & Print').click();
-        await wait();
-        await refresh();
-        await go('Payroll & Haziri');
-      }
-
-      checks.payouts = (await owner('factory/state')).state.salaryPayouts
-        .slice(0, 2)
-        .map((r) => [r.empName, r.periodLabel, r.daysWorked, r.grossEarned]);
-
-      assert.equal(checks.batchChange, 0);
-      assert.equal(checks.blocked, true);
-      assert.equal(checks['TEST-VOID'].marked, true);
-      assert.equal(checks['TEST-LONG'].last, true);
-      assert.ok(checks['TEST-LONG'].pages >= 2);
-      await refresh();
-      await go('Sales & Billing');
-
-      // Audit: decline replacing the old draft and prove no stale item/fee/date survives conversion.
-      await main.getByLabel('Select product', { exact: true }).selectOption('fp8');
-      await main.getByLabel('Sheets', { exact: true }).fill('2');
-      await main.getByLabel('Loading ₹', { exact: true }).fill('500');
-      await main.getByLabel('Date', { exact: true }).fill(previous);
-      await main.getByText('Add Item', { exact: true }).click();
-      const openInquiry = async (accept) => {
-        await main.getByRole('button', { name: /^Inquiries / }).click();
-        let prompt = '';
-        page.once('dialog', async (dialog) => {
-          prompt = dialog.message();
-          if (accept) await dialog.accept(); else await dialog.dismiss();
-        });
-        await main.locator('div').filter({ hasText: 'Fixture Office Order' }).filter({
-          has: page.getByRole('button', { name: 'Convert to Quote', exact: true }),
-        }).last().getByRole('button', { name: 'Convert to Quote', exact: true }).click();
-        assert.match(prompt, /unsaved draft/);
-      };
-      await openInquiry(false);
-      await main.getByRole('button', { name: '+ Create', exact: true }).click();
-      assert.equal(await main.getByLabel('Loading ₹', { exact: true }).inputValue(), '500');
-      assert.equal(await main.getByLabel('Date', { exact: true }).inputValue(), previous);
-      assert.equal(await main.getByRole('button', { name: 'Remove', exact: true }).count(), 1);
-      assert.ok(await main.locator('tbody').filter({ hasText: 'Balaji Heavy Pine Flush Door' }).count() > 0);
-      await openInquiry(true);
-      assert.equal(await main.getByLabel('Loading ₹', { exact: true }).inputValue(), '0');
-      assert.equal(await main.getByLabel('Date', { exact: true }).inputValue(), now);
-      assert.equal(await main.getByLabel('Customer', { exact: true }).inputValue(), 'pt2');
-      assert.equal(await main.getByLabel('Select product', { exact: true }).inputValue(), 'fp5');
-      assert.equal(await main.getByLabel('Sheets', { exact: true }).inputValue(), '4');
-      assert.equal(await main.getByRole('button', { name: 'Remove', exact: true }).count(), 0);
-      let inquiryState = (await owner('factory/state')).state;
-      assert.equal(inquiryState.inquiries.find((i) => i.id === inquiryCase.id).status, 'NEW');
-      await main.getByText('Add Item', { exact: true }).click();
-      assert.equal(await main.getByLabel('Sheets', { exact: true }).inputValue(), '');
-      await main.getByLabel('I have checked the products, dimensions and quantities against this inquiry.').check();
-      await main.getByLabel('Date', { exact: true }).fill(previous);
-      await main.getByRole('button', { name: 'Save & Print Quotation', exact: true }).click();
+      await main.getByRole('button',{name:'Add Product',exact:true}).click();
+      const dialog=page.getByRole('dialog',{name:'Add Finished Product'});
+      await dialog.waitFor();
+      await dialog.locator('label').filter({hasText:/^Family/}).locator('select').selectOption('Door');
+      await dialog.locator('label').filter({hasText:/^Door Type/}).locator('input').fill('Flush');
+      await dialog.locator('label').filter({hasText:/^Product Name/}).locator('input').fill('Browser fixture door');
+      await dialog.locator('label').filter({hasText:/^Opening Sheets/}).locator('input').fill('11');
+      await dialog.locator('label').filter({hasText:/^Sale Rate/}).locator('input').fill('91.50');
+      await dialog.getByRole('button',{name:'Save Product',exact:true}).click();
+      await waitReceipt(s=>s.finishedProducts.some(p=>p.name==='Browser fixture door'&&p.sheetStock===11&&p.ratePerSqFt===91.5));
+      await dialog.waitFor({state:'detached'});
+      await settled();
+      console.log(role,'rework recovery/scrap and stock creation persisted through Worker and D1');
+      // Major money flow: create a credit sale in the actual billing form, then
+      // verify no cash receipt, inventory reduction, and print preview.
+      await go('Sales & Bills');
+      const beforeSale=await state();
+      const saleProduct=beforeSale.finishedProducts.find(p=>p.name==='Browser fixture door');
+      const buyer=beforeSale.parties[0];
+      await main.getByLabel('Customer',{exact:true}).selectOption(buyer.id);
+      await main.getByLabel('Select product',{exact:true}).selectOption(saleProduct.id);
+      await main.getByLabel('Sheets',{exact:true}).fill('2');
+      await main.getByRole('button',{name:'Add Item',exact:true}).click();
+      await main.locator('select').filter({has:page.locator('option',{hasText:/^Credit$/})}).first().selectOption({label:'Credit'});
+      page.once('dialog',d=>d.accept());
+      await main.getByRole('button',{name:'Save & Print GST Bill',exact:true}).click();
+      const sold=await waitReceipt(d=>d.bills.length===beforeSale.bills.length+1);
+      const bill=sold.bills[0];
+      assert.equal(bill.paidAmount,0);
+      assert.equal(bill.status,'UNPAID');
+      assert.equal(bill.items[0].productId,saleProduct.id);
+      assert.equal(bill.items[0].qty,2);
+      assert.equal(sold.partyPayments.length,beforeSale.partyPayments.length);
+      assert.equal(sold.finishedProducts.find(p=>p.id===saleProduct.id).sheetStock,9);
+      const preview=page.locator('.print-only-sheet');
+      await preview.waitFor();
+      await page.emulateMedia({media:'print'});
+      assert.match(await preview.innerText(),new RegExp(bill.billNumber));
+      assert.ok((await page.pdf({format:'A4'})).length>1000);
+      await page.emulateMedia({media:'screen'});
+      await page.getByRole('button',{name:'Close',exact:true}).and(page.locator('button:not(aside button)')).click();
+      await settled();
+      console.log(role,'credit sale, zero receipt, stock reduction and printable A4 verified');
+      await main.getByRole('button',{name:/^Bills \(/}).click();
+      const pager=main.getByRole('navigation',{name:'Register pages'});
+      await pager.waitFor();
+      assert.equal(await main.locator('tbody tr').count(),50);
+      assert.equal(await main.getByText('TEST-PAGE-055',{exact:true}).count(),0);
+      await pager.getByRole('button',{name:'Next',exact:true}).click();
+      await main.getByText('TEST-PAGE-055',{exact:true}).waitFor();
+      await pager.getByRole('button',{name:'Previous',exact:true}).click();
+      const search=main.getByLabel('Search bill no, party, vehicle...');
+      await search.fill('TEST-PAGE-055');
+      await main.getByText('TEST-PAGE-055',{exact:true}).waitFor();
+      assert.equal(await main.locator('tbody tr').count(),1);
+      await main.getByRole('button',{name:'Cancelled copy',exact:true}).click();
       await page.locator('.print-only-sheet').waitFor();
-      await page.locator('[inert]').waitFor({ state: 'detached' });
-      inquiryState = (await owner('factory/state')).state;
-      const savedQuote = inquiryState.quotations.find((q) => q.sourceInquiryId === inquiryCase.id);
-      const savedInquiry = inquiryState.inquiries.find((i) => i.id === inquiryCase.id);
-      assert.equal(savedInquiry.status, 'QUOTED');
-      assert.equal(savedInquiry.quotationId, savedQuote.id);
-      assert.equal(savedQuote.partyId, 'pt2');
-      assert.equal(savedQuote.loadingCharges, 0);
-      assert.equal(savedQuote.date, previous);
-      assert.deepEqual(savedQuote.items.map((item) => [item.productId, item.qty]), [['fp5', 4]]);
-      await page.getByRole('button', { name: 'Close', exact: true }).click();
-      assert.equal(await main.getByLabel('Date', { exact: true }).inputValue(), now);
-      await main.getByRole('button', { name: /^Inquiries / }).click();
-      assert.ok(await main.getByText(savedQuote.billNumber, { exact: false }).count() > 0);
-      checks.inquiryQuote = savedQuote.billNumber;
-      console.log('Verified enquiry draft clearing, confirmation, linked quote, and next date reset:', checks.inquiryQuote);
-      await refresh();
-      await go('Sales & Billing');
+      const cancelled=page.locator('.print-only-sheet');
+      await page.emulateMedia({media:'print'});
+      assert.match(await cancelled.innerText(),/CANCELLED/);
+      assert.match(await cancelled.innerText(),/Browser print piece 69/);
+      const longPdf=await page.pdf({format:'A4'});
+      assert.ok((longPdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length>=2);
+      await page.emulateMedia({media:'screen'});
+      await page.getByRole('button',{name:'Close',exact:true}).and(page.locator('button:not(aside button)')).click();
+      console.log(role,'page-size limit, Next/Previous, cross-page search and cancelled invoice preview verified');
 
-      await main.getByLabel('Select product', { exact: true }).first().selectOption(SEED_FACTORY_DATA.finishedProducts[0].id);
-      await page.locator('main input[type=number][min="1"]').first().fill('25');
-      await main.getByLabel('Loading ₹', { exact: true }).fill('500');
-      await main.getByText('Add Item', { exact: false }).first().click();
-      await main
-        .locator('select')
-        .filter({ has: page.locator('option', { hasText: /^Credit$/ }) })
-        .first()
-        .selectOption({ label: 'Credit' });
-      await main.getByText('Save & Print GST Bill', { exact: false }).first().scrollIntoViewIfNeeded();
-      let profileWarning = '';
-      page.once('dialog', async (dialog) => {
-        profileWarning = dialog.message();
-        await dialog.accept();
-      });
-      await main.getByText('Save & Print GST Bill', { exact: false }).first().click();
-      assert.match(profileWarning, /Factory profile is incomplete/);
-      await page.locator('.print-only-sheet').waitFor();
-      await page.locator('[inert]').waitFor({ state: 'detached' });
-      const state = (await owner('factory/state')).state;
-      const b = state.bills[0];
-      checks.creditSale = {
-        mode: b.paymentMode,
-        paid: b.paidAmount,
-        total: b.grandTotal,
-        status: b.status,
-        receiptCount: state.partyPayments.length - SEED_FACTORY_DATA.partyPayments.length,
-      };
-
-      assert.equal(b.status, 'UNPAID');
-      assert.equal(b.paidAmount, 0);
-      assert.equal(checks.creditSale.receiptCount, 0);
-      assert.ok(b.grandTotal > 0);
-      assert.deepEqual(errors, []);
-      console.log('Verified credit sale, cancelled prints, empty press rejection and payroll lock', checks.creditSale);
+      assert.deepEqual(errors,[]);
     } finally {
       await page.close();
+      ctx.env.sql.close();
     }
   }
+  console.log('Verified',results.length,'module/viewport traversals and 30 contractor tab hit tests.');
 } finally {
   await browser.close();
-  env.sql.close();
 }

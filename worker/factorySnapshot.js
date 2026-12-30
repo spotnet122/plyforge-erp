@@ -300,8 +300,17 @@ export async function loadFactorySnapshot(db, { collections = null } = {}) {
   }
   throw Error('Factory changed during read. Please retry.');
 }
-async function readSnapshot(db, collections) {
-  const row = await db.prepare('SELECT id, data_json, version, updated_at FROM factory_state WHERE id = ?').bind('main').first();
+/**
+ * Read all normalized records against a caller's already-observed root.
+ * The authoritative caller MUST recheck the exact root/version after reading
+ * records and public intake. This avoids querying that root twice.
+ */
+export function readNormalizedSnapshotAtHead(db, head) {
+  if (!head?.exists || !isRowStorageMarker(head.marker)) throw Error('Expected normalized factory head.');
+  return readSnapshot(db, null, { id: 'main', data_json: head.marker, version: head.version, updated_at: head.updatedAt });
+}
+async function readSnapshot(db, collections, knownRow = null) {
+  const row = knownRow || await db.prepare('SELECT id, data_json, version, updated_at FROM factory_state WHERE id = ?').bind('main').first();
 
   if (!row) {
     const initial = createEmptyFactoryData();

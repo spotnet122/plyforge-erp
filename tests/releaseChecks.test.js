@@ -21,7 +21,7 @@ test('D1 migrations produce the expected table columns on first and subsequent r
         .map(({ name }) => [name, conn.prepare('PRAGMA table_info(' + name + ')').all()])
     );
   for (let run = 0; run < 2; run++) {
-    for (const file of ['0001_initial_factory.sql', '0002_row_storage.sql', '0003_security_indexes.sql', '0004_public_inquiry_guard.sql'])
+    for (const file of ['0001_initial_factory.sql', '0002_row_storage.sql', '0003_security_indexes.sql', '0004_public_inquiry_guard.sql', '0005_register_date_index.sql'])
       db.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'));
     assert.deepEqual(tables(db), tables(sql));
     const indexes = conn => conn.prepare("SELECT name, tbl_name FROM sqlite_master WHERE type='index' ORDER BY name").all();

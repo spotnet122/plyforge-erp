@@ -65,10 +65,15 @@ export const apiClient = {
   createUser: (payload) => request('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
   updateUser: (id, payload) => request(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   issueResetToken: (id) => request(`/api/users/${id}/reset-token`, { method: 'POST' }),
-  getFactoryState: () => request('/api/factory/state'),
+  getFactoryState: (known) => {
+    const query = known && Number.isSafeInteger(known.version) && Number.isSafeInteger(known.inquiryRevision) && ['owner-v1','operator-v1'].includes(known.stateProjection)
+      ? '?' + new URLSearchParams({knownVersion:String(known.version),knownInquiryRevision:String(known.inquiryRevision),knownProjection:known.stateProjection,deltaFormat:'2'})
+      : '';
+    return request('/api/factory/state' + query);
+  },
   searchRecords: (params) => request('/api/factory/records?' + params, { cache: 'no-store' }),
   saveFactoryState: (payload, signal) =>
-    request('/api/factory/state', { signal, method: 'PUT', body: JSON.stringify({ ...payload, compact: true }) }),
+    request('/api/factory/state', { signal, method: 'PUT', body: JSON.stringify({ ...payload, compact: true, deltaFormat: 2 }) }),
   listBackups: (offset = 0) => request('/api/backups?offset=' + offset),
   exportFactory: () => request('/api/factory/export', { method: 'POST' }),
   createBackup: () => request('/api/backups', { method: 'POST' }),

@@ -5,41 +5,58 @@ const dayAfter = (d, n) => new Date(dateMs(d) + n * DAY).toISOString().slice(0, 
 const numeric = (n) => n !== null && n !== undefined && n !== '' && Number.isFinite(Number(n)) && Number(n) >= 0;
 const positive = (n) => numeric(n) && Number(n) > 0;
 const n = (x) => (numeric(x) ? Number(x) : 0);
-export function capacityPlan({
-  material = [],
-  workers,
-  hours,
-  unitsPerWorkerHour,
-  presses,
-  pressHours,
-  cycleMinutes,
-  unitsPerCycle,
-  plannedLossPct,
-} = {}) {
-  const materialLimit =
-    material.length && material.every((x) => numeric(x.available) && positive(x.perUnit))
-      ? Math.floor(Math.min(...material.map((x) => n(x.available) / n(x.perUnit))))
-      : null;
-  const workforce = [workers, hours, unitsPerWorkerHour].every(positive)
-    ? Math.floor(n(workers) * n(hours) * n(unitsPerWorkerHour))
-    : null;
-  const press = [presses, pressHours, cycleMinutes, unitsPerCycle].every(positive)
-    ? Math.floor((n(pressHours) * 60) / n(cycleMinutes)) * n(presses) * n(unitsPerCycle)
-    : null;
-  const limits = { Material: materialLimit, Workforce: workforce, Press: press };
-  const missing = Object.keys(limits).filter((k) => limits[k] === null);
-  const gross = missing.length ? null : Math.min(...Object.values(limits));
-  const bottlenecks =
-    gross === null
-      ? []
-      : Object.entries(limits)
-          .filter(([, v]) => v === gross)
-          .map(([k]) => k);
-  const accepted =
-    gross !== null && numeric(plannedLossPct) && Number(plannedLossPct) <= 100
-      ? Math.floor((gross * (100 - n(plannedLossPct))) / 100)
-      : null;
-  return { limits, missing, gross, bottlenecks, accepted };
+// Planner is advisory only. Explicit zero is a valid capacity, but a blank field
+// is unknown; fractional headcounts and impossible shifts must not create estimates.
+export const CAPACITY_FIELDS = {
+  workers: { min: 0, max: 100000, step: 1 },
+  hours: { min: 0, max: 24, step: 'any' },
+  unitsPerWorkerHour: { min: 0.000001, max: 1000000, step: 'any' },
+  presses: { min: 0, max: 100000, step: 1 },
+  pressHours: { min: 0, max: 24, step: 'any' },
+  cycleMinutes: { min: 0.01, max: 1440, step: 'any' },
+  unitsPerCycle: { min: 1, max: 1000000, step: 1 },
+  plannedLossPct: { min: 0, max: 100, step: 'any' },
+};
+export const CAPACITY_MATERIAL_FIELDS = {
+  available: { min: 0, max: 1000000000, step: 'any' },
+  perUnit: { min: 0.000001, max: 1000000000, step: 'any' },
+};
+const blank = v => v === undefined || v === null || typeof v === 'string' && !v.trim();
+function plannerValue(value, spec) {
+  if (blank(value)) return null;
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= spec.min && num <= spec.max && (spec.step !== 1 || Number.isSafeInteger(num)) ? num : null;
+}
+export function capacityPlan({ material = [], ...inputs } = {}) {
+  const invalid = [], values = {};
+  for (const [key, spec] of Object.entries(CAPACITY_FIELDS)) {
+    values[key] = plannerValue(inputs[key], spec);
+    if (!blank(inputs[key]) && values[key] === null) invalid.push(key);
+  }
+  const rowLimits = [];
+  if (!Array.isArray(material)) invalid.push('material');
+  else for (const [i, row] of material.entries()) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) { invalid.push('material'); continue; }
+    const available = plannerValue(row.available,CAPACITY_MATERIAL_FIELDS.available);
+    const perUnit = plannerValue(row.perUnit,CAPACITY_MATERIAL_FIELDS.perUnit);
+    for (const [key,value] of [['available',available],['perUnit',perUnit]])
+      if (!blank(row[key]) && value === null) invalid.push('material ' + (i+1) + ' ' + key);
+    rowLimits.push(available === null || perUnit === null ? null : Math.floor(available/perUnit));
+  }
+  const safe = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const m = rowLimits.length && rowLimits.every(v=>v !== null) ? safe(Math.min(...rowLimits)) : null;
+  const {workers,hours,unitsPerWorkerHour,presses,pressHours,cycleMinutes,unitsPerCycle,plannedLossPct} = values;
+  const workforce = [workers,hours,unitsPerWorkerHour].every(v=>v !== null)
+    ? safe(Math.floor(workers*hours*unitsPerWorkerHour)) : null;
+  const press = [presses,pressHours,cycleMinutes,unitsPerCycle].every(v=>v !== null)
+    ? safe(Math.floor(pressHours*60/cycleMinutes)*presses*unitsPerCycle) : null;
+  const limits = {Material:m,Workforce:workforce,Press:press};
+  const missing = Object.keys(limits).filter(k=>limits[k]===null);
+  const gross = missing.length || invalid.length ? null : Math.min(...Object.values(limits));
+  const bottlenecks = gross === null ? [] : Object.entries(limits).filter(([,v])=>v===gross).map(([k])=>k);
+  const accepted = gross !== null && plannedLossPct !== null ? Math.floor(gross*(100-plannedLossPct)/100) : null;
+  return {limits,missing,invalid,gross,bottlenecks,accepted};
 }
 export function dailyActual(data, day, productId) {
   const { accepted, reject, loggedRuns, cycles, pending } = productionOutput(data, day, productId);

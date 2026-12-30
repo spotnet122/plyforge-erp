@@ -2,15 +2,25 @@ import { round2 } from './plywoodMath.js';
 
 export const sum = (rows, fn) => round2((rows || []).reduce((n, r) => n + Number(fn(r) || 0), 0));
 export const credits = (state, bill) => sum(state.creditNotes, (n) => (n.status !== 'VOID' && n.origBillNumber === bill.billNumber ? n.grandTotal : 0));
-export const dueFor = (state, bill) =>
-  bill.status === 'VOID' ? 0 : Math.max(0, round2(bill.grandTotal - (bill.paidAmount || 0) - credits(state, bill)));
+// Build once for bulk calculations. Preserve transaction order and round only
+// the completed per-invoice sum, exactly as the legacy scan did.
+export function creditTotalsByBill(creditNotes = []) {
+  const index = new Map();
+  for (const c of creditNotes) if (c.status !== 'VOID') {
+    index.set(c.origBillNumber, (index.get(c.origBillNumber) || 0) + Number(c.grandTotal || 0));
+  }
+  return index;
+}
+export const dueFor = (state,bill,index) =>
+  bill.status === 'VOID' ? 0 : Math.max(0, round2(bill.grandTotal - (bill.paidAmount || 0) - (index ? round2(index.get(bill.billNumber) || 0) : credits(state,bill))));
 export function applyReceipt(data, partyId, value, billId) {
   const amount = Number(value);
   const party = data.parties.find((p) => p.id === partyId);
   if (!party || !Number.isFinite(amount) || amount <= 0 || amount !== round2(amount) || amount > round2(party.balance || 0))
     throw Error('Payment exceeds the customer balance.');
+  const creditIndex=creditTotalsByBill(data.creditNotes);
   const queue = data.bills
-    .filter((b) => b.partyId === partyId && (!billId || billId === b.id) && dueFor(data, b) > 0)
+    .filter((b) => b.partyId === partyId && (!billId || billId === b.id) && dueFor(data, b, creditIndex) > 0)
     .reverse()
     .sort((a, b) => String(a.date).localeCompare(String(b.date)));
   let left = amount;
@@ -18,7 +28,7 @@ export function applyReceipt(data, partyId, value, billId) {
   const applied = new Map();
   for (const bill of queue) {
     if (!left) break;
-    const due = dueFor(data, bill),
+    const due = dueFor(data, bill, creditIndex),
       part = Math.min(due, left);
     left = round2(left - part);
     allocations.push({ billId: bill.id, billNumber: bill.billNumber, amount: part });
