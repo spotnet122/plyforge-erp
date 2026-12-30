@@ -30,9 +30,9 @@ import { calcItemTotals, calcBillTotals, fmtINR, todayISO } from '../utils/plywo
 import { blankDocumentDraft, findInquirySku, inquiryReference } from '../utils/inquiryDraft.js';
 import { missingInvoiceIssuerFields } from '../utils/invoicePrint.js';
 
-export default function BillingPage({ data, theme, activeRole = 'OWNER', initialBillType = 'GST', onPreviewBill, onPreviewPassbook, showToast }) {
+export default function BillingPage({ data, theme, activeRole = 'OWNER', initialBillType = 'GST', initialSubTab, onPreviewBill, onPreviewPassbook, showToast, extraDeliveryContent = null }) {
   const isOwner = activeRole === 'OWNER';
-  const [subTab, setSubTab] = useState('new'); // 'new' | 'register' | 'quotes' | 'khata'
+  const [subTab, setSubTab] = useState(initialSubTab === 'more' ? 'delivery' : initialSubTab || 'new'); // 'new' | 'register' | 'khata' | 'delivery' | 'quotes' | 'inquiries'
   const [billType, setBillType] = useState(initialBillType); // 'GST' | 'NON_GST' | 'QUOTE'
   const [registerFilter, setRegisterFilter] = useState('ALL');
   const [billSearch, setBillSearch] = useState('');
@@ -41,6 +41,10 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
     setBillType(initialBillType);
     setSubTab('new');
   }, [initialBillType]);
+
+  useEffect(() => {
+    if (initialSubTab) setSubTab(initialSubTab === 'more' ? 'delivery' : initialSubTab);
+  }, [initialSubTab]);
 
   // Builder State
   const [date, setDate] = useState(todayISO());
@@ -392,25 +396,28 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
             <Receipt className="w-4 h-4" />
           </span>
           <div className="min-w-0">
-            <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Sales, Quotes &amp; Khata</h2>
-            <p className={`text-[11px] truncate ${theme.textMuted}`}>GST Invoices, Non-GST Bills, Quotations, Credit Notes &amp; Passbook</p>
+            <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Sales &amp; Bills</h2>
+            <p className={`text-[11px] truncate ${theme.textMuted}`}>Create bills, check party dues, and send delivery slips.</p>
           </div>
         </div>
 
         <div className="flex items-center gap-1 p-1 rounded-xl bg-indigo-950/10 border border-indigo-500/20 overflow-x-auto scrollbar-none shrink-0">
           {[
-            { id: 'new', label: '+ Create' },
-            { id: 'inquiries', label: `Inquiries (${(data.inquiries || []).filter((i) => i.status === 'NEW').length})` },
-            { id: 'register', label: `Bills (${data.bills.length})` },
-            { id: 'quotes', label: `Quotes & CN (${(data.quotations?.length || 0) + (data.creditNotes?.length || 0)})` },
-            { id: 'khata', label: `Khata (${data.parties.length})` },
+            { id: 'new', label: '+ New Bill', active: subTab === 'new' },
+            { id: 'register', label: `Bills (${data.bills.length})`, active: subTab === 'register' },
+            { id: 'khata', label: `Party Due (${data.parties.length})`, active: subTab === 'khata' },
+            {
+              id: 'delivery',
+              label: `More${(data.inquiries || []).filter((i) => i.status === 'NEW').length ? ` (${(data.inquiries || []).filter((i) => i.status === 'NEW').length})` : ''}`,
+              active: ['delivery', 'quotes', 'inquiries'].includes(subTab),
+            },
           ].map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setSubTab(t.id)}
               className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition ${
-                subTab === t.id ? 'bg-indigo-600 text-white shadow' : `${theme.textSoft} hover:bg-indigo-500/10`
+                t.active ? 'bg-indigo-600 text-white shadow' : `${theme.textSoft} hover:bg-indigo-500/10`
               }`}
             >
               {t.label}
@@ -418,6 +425,33 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
           ))}
         </div>
       </div>
+
+      {['delivery', 'quotes', 'inquiries'].includes(subTab) && (
+        <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-stone-950/5 border border-stone-300/60 w-fit">
+          {[
+            { id: 'delivery', label: 'Delivery Slip' },
+            { id: 'quotes', label: `Quotes & Returns (${(data.quotations?.length || 0) + (data.creditNotes?.length || 0)})` },
+            { id: 'inquiries', label: `Inquiries (${(data.inquiries || []).filter((i) => i.status === 'NEW').length})` },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setSubTab(t.id)}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold whitespace-nowrap cursor-pointer transition ${
+                subTab === t.id ? 'bg-teal-600 text-white shadow' : `${theme.textSoft} hover:bg-teal-500/10`
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {subTab === 'delivery' && (
+        <div className="space-y-4">
+          {extraDeliveryContent}
+        </div>
+      )}
 
       {/* TAB 1: BUILDER (GST | NON-GST | QUOTATION) */}
       {subTab === 'new' && selectedBuyer && (

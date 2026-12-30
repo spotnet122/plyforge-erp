@@ -292,6 +292,174 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
     }
   };
 
+  const [showQuickBuy, setShowQuickBuy] = useState(false);
+  const [buyError, setBuyError] = useState('');
+  const [buyForm, setBuyForm] = useState({
+    newMatMode: false,
+    rawId: data.rawMaterials?.[0]?.id || '',
+    matName: '',
+    matCategory: 'Timber',
+    matUnit: 'CFT',
+    matMinQty: '0',
+    newSupMode: false,
+    supplierId: data.suppliers?.[0]?.id || '',
+    supName: '',
+    supPhone: '',
+    supCity: '',
+    qty: '',
+    rate: '',
+    date: todayISO(),
+    paymentStatus: 'Credit',
+    paymentMode: 'Bank',
+    paidNow: '',
+    documentType: 'INTERNAL_VOUCHER',
+    documentNumber: '',
+    gstRate: '18',
+    freight: '0',
+    rejectedQty: '0',
+    rejectReason: '',
+    vehicleNo: '',
+    lotReference: '',
+    grade: '',
+    thickness: '',
+  });
+
+  const openQuickBuy = () => {
+    setBuyError('');
+    setBuyForm((prev) => ({
+      ...prev,
+      newMatMode: !data.rawMaterials?.length,
+      rawId: data.rawMaterials?.[0]?.id || '',
+      newSupMode: !data.suppliers?.length,
+      supplierId: data.suppliers?.[0]?.id || '',
+      qty: '',
+      rate: data.rawMaterials?.[0] ? String(data.rawMaterials[0].avgCost || '') : '',
+      date: todayISO(),
+      paymentStatus: 'Credit',
+      paidNow: '',
+      documentNumber: '',
+      freight: '0',
+      rejectedQty: '0',
+      rejectReason: '',
+      vehicleNo: '',
+      lotReference: '',
+      grade: '',
+      thickness: '',
+    }));
+    setShowQuickBuy(true);
+  };
+
+  const handleQuickBuy = (e) => {
+    e.preventDefault();
+    try {
+      const qty = Number(buyForm.qty || 0);
+      const rejQty = Number(buyForm.rejectedQty || 0);
+      const rate = Number(buyForm.rate || 0);
+      const freight = Number(buyForm.freight || 0);
+      if (!(qty > 0) && !(rejQty > 0)) throw Error('Enter received quantity.');
+      if (rate < 0 || Number.isNaN(rate)) throw Error('Enter a valid rate.');
+      if (freight < 0 || Number.isNaN(freight)) throw Error('Enter a valid freight amount.');
+      if (buyForm.documentType === 'GST_INVOICE' && !buyForm.documentNumber.trim()) {
+        throw Error('Enter the GST invoice bill number.');
+      }
+      const subtotal = qty * rate;
+      const gstAmt = buyForm.documentType === 'GST_INVOICE' ? subtotal * (Number(buyForm.gstRate || 0) / 100) : 0;
+      const totalAmt = round2(subtotal + gstAmt + freight);
+      if (buyForm.paymentStatus === 'Partial' && (!(Number(buyForm.paidNow) > 0) || Number(buyForm.paidNow) >= totalAmt)) {
+        throw Error('Enter a partial paid amount less than the total.');
+      }
+
+      if (buyForm.newSupMode) {
+        if (!buyForm.supName.trim()) throw Error('Enter the supplier name.');
+        const digits = String(buyForm.supPhone || '').replace(/[^0-9]/g, '').replace(/^91(?=\d{10}$)/, '');
+        if (!/^\+?[\d ()-]+$/.test(String(buyForm.supPhone || '').trim()) || !/^[6-9]\d{9}$/.test(digits) || /^(\d)\1{9}$/.test(digits)) {
+          throw Error('Enter a valid 10-digit supplier mobile number.');
+        }
+        if ((data.suppliers || []).some((s) => String(s.phone || '').replace(/[^0-9]/g, '').replace(/^91(?=\d{10}$)/, '') === digits)) {
+          throw Error('This supplier phone is already registered. Select them from the list.');
+        }
+      }
+
+      let rawObj = null;
+      if (buyForm.newMatMode) {
+        if (!buyForm.matName.trim()) throw Error('Enter the material name.');
+        if (!buyForm.matUnit.trim()) throw Error('Enter a unit (e.g. CFT, Sheets, KG, PCS).');
+        const dup = (data.rawMaterials || []).some(
+          (r) =>
+            r.name.toLowerCase() === buyForm.matName.trim().toLowerCase() &&
+            r.unit.toLowerCase() === buyForm.matUnit.trim().toLowerCase()
+        );
+        if (dup) throw Error('This material and unit already exist. Select it from the list.');
+      } else {
+        rawObj = (data.rawMaterials || []).find((r) => r.id === buyForm.rawId);
+        if (!rawObj) throw Error('Select a raw material or click + New Material.');
+      }
+
+      // All checks passed — now commit cleanly in deterministic sequence.
+      let supplierId = buyForm.supplierId;
+      let supplierName = (data.suppliers || []).find((s) => s.id === supplierId)?.name || 'Local Supplier';
+      if (buyForm.newSupMode) {
+        factoryStore.addSupplier({
+          name: buyForm.supName.trim(),
+          phone: buyForm.supPhone.trim(),
+          city: buyForm.supCity.trim(),
+          category: buyForm.newMatMode ? buyForm.matCategory.trim() || 'Raw Material' : rawObj?.category || 'Raw Material',
+          payableBalance: 0,
+        });
+        const createdSup = factoryStore.getState().suppliers[0];
+        supplierId = createdSup.id;
+        supplierName = createdSup.name;
+      }
+
+      let targetRawId = rawObj?.id;
+      let targetRawName = rawObj?.name;
+      let targetRawUnit = rawObj?.unit;
+      if (buyForm.newMatMode) {
+        factoryStore.addRawMaterial({
+          name: buyForm.matName.trim(),
+          category: buyForm.matCategory.trim() || 'Timber',
+          unit: buyForm.matUnit.trim(),
+          stockQty: 0,
+          minQty: Math.max(0, Number(buyForm.matMinQty || 0)),
+          avgCost: rate,
+          supplier: supplierName,
+        });
+        const createdRaw = factoryStore.getState().rawMaterials[0];
+        targetRawId = createdRaw.id;
+        targetRawName = createdRaw.name;
+        targetRawUnit = createdRaw.unit;
+      }
+
+      const paidNow = buyForm.paymentStatus === 'Paid' ? totalAmt : buyForm.paymentStatus === 'Partial' ? Number(buyForm.paidNow) : 0;
+      factoryStore.inwardRawMaterial({
+        id: targetRawId,
+        addQty: qty,
+        rejectedQty: rejQty,
+        rejectReason: buyForm.rejectReason,
+        unitCost: rate,
+        freight,
+        paidNow,
+        vehicleNo: buyForm.vehicleNo,
+        date: buyForm.date,
+        supplierId: supplierId || undefined,
+        purchaseDetails: {
+          gstRate: buyForm.documentType === 'GST_INVOICE' ? Number(buyForm.gstRate || 0) : 0,
+          paymentMode: buyForm.paymentMode || 'Bank',
+          documentType: buyForm.documentType || 'INTERNAL_VOUCHER',
+          documentNumber: buyForm.documentNumber.trim(),
+          lotReference: buyForm.lotReference.trim(),
+          grade: buyForm.grade.trim(),
+          thickness: buyForm.thickness.trim(),
+        },
+      });
+      setBuyError('');
+      setShowQuickBuy(false);
+      showToast(`Saved: +${qty} ${targetRawUnit} ${targetRawName} added to raw stock.`);
+    } catch (err) {
+      setBuyError(err.message);
+    }
+  };
+
   const handleCreateRaw = (e) => {
     e.preventDefault();
     if (!newRaw.name.trim()) return setEntryError('Enter the material name.');
@@ -344,16 +512,16 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
             <Factory className="w-4 h-4" />
           </span>
           <div className="min-w-0">
-            <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Factory Floor &amp; Purchase</h2>
-            <p className={`text-[11px] truncate ${theme.textMuted}`}>Recipe quantities refresh when output changes. Verify actual usage before saving.</p>
+            <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Purchase &amp; Raw Material</h2>
+            <p className={`text-[11px] truncate ${theme.textMuted}`}>Buy raw material directly into stock with supplier and custom unit.</p>
           </div>
         </div>
 
         <div className="flex items-center gap-1 p-1 rounded-xl bg-emerald-950/10 border border-emerald-500/20 overflow-x-auto scrollbar-none shrink-0">
           {[
-            { id: 'suppliers', label: 'Purchase & Suppliers' },
+            { id: 'suppliers', label: 'Purchases & Suppliers' },
             { id: 'raw', label: `Raw Stock (${data.rawMaterials.length})` },
-            { id: 'press', label: 'Own Press (Optional)' },
+            { id: 'press', label: 'Own Press' },
           ].map((t) => (
             <button
               key={t.id}
@@ -762,42 +930,52 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
       {/* SUB-TAB 3: SUPPLIER LEDGER + PURCHASE BILLS REGISTER */}
       {subTab === 'suppliers' && (
         <div className="space-y-4">
-          <div className="flex justify-between items-center gap-2">
+          <div className="flex flex-wrap justify-between items-center gap-2">
             <span className={`text-xs font-bold ${theme.textSoft}`}>
               Total Payable to Suppliers:{' '}
               <strong className="font-mono text-orange-600">{fmtINR(supplierBalances(data.suppliers).payable)}</strong>
               <span className="block">Due back from suppliers: <strong className="font-mono text-emerald-600">{fmtINR(supplierBalances(data.suppliers).receivable)}</strong></span>
             </span>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  setPoError('');
-                  setShowAddPo(true);
-                }}
-                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                onClick={openQuickBuy}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow"
               >
-                <Plus className="w-3.5 h-3.5" /> Create PO
+                <Plus className="w-4 h-4" /> Add Purchase
               </button>
               <button
                 type="button"
                 onClick={() => setShowAddSup(true)}
-                className="px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                className="px-3 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
               >
                 <Truck className="w-3.5 h-3.5" /> Add Supplier
               </button>
             </div>
           </div>
 
-          {/* Open Purchase Orders */}
-          <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
-            <div className="px-4 py-2.5 border-b border-stone-200/70 flex items-center justify-between">
-              <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
-                <Layers className="w-4 h-4 text-teal-600" /> Purchase Orders (Partial Delivery &amp; Reject Tracking)
-              </h3>
-              <span className="text-[11px] font-mono font-bold text-teal-700">{(data.purchaseOrders || []).length} POs</span>
-            </div>
-            <div className={`divide-y ${theme.divideCls}`}>
+          {/* Purchase Orders (optional, collapsed when none open) */}
+          <details className={`${theme.cardBg} rounded-2xl overflow-hidden`} open={(data.purchaseOrders || []).some((o) => !['Received', 'Closed'].includes(orderStatus(o)))}>
+            <summary className="px-4 py-2.5 cursor-pointer flex items-center justify-between gap-2 text-xs font-black">
+              <span className={`flex items-center gap-1.5 ${theme.textMain}`}>
+                <Layers className="w-4 h-4 text-teal-600" /> Purchase Orders (Optional Advance Booking)
+              </span>
+              <span className="flex items-center gap-2">
+                <span className="text-[11px] font-mono font-bold text-teal-700">{(data.purchaseOrders || []).length} POs</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setPoError('');
+                    setShowAddPo(true);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[10px] font-extrabold cursor-pointer"
+                >
+                  + New PO
+                </button>
+              </span>
+            </summary>
+            <div className={`border-t border-stone-200/70 divide-y ${theme.divideCls}`}>
               {!(data.purchaseOrders || []).length ? (
                 <p className={`p-4 text-xs ${theme.textMuted}`}>No purchase orders yet. Create a PO to track partial deliveries and rejected goods.</p>
               ) : (
@@ -888,7 +1066,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
                 })
               )}
             </div>
-          </div>
+          </details>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {(data.suppliers || []).map((s) => (
@@ -992,6 +1170,342 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
             </div>
           </div>
         </div>
+      )}
+
+      {showQuickBuy && (
+        <EntryDialog
+          id="quick-buy-title"
+          theme={theme}
+          title="Add Purchase (Direct to Raw Stock)"
+          closeLabel="Close add purchase"
+          onClose={() => setShowQuickBuy(false)}
+          onSubmit={handleQuickBuy}
+          onChange={() => setBuyError('')}
+          error={buyError}
+          submitLabel="Save Purchase & Add Stock"
+        >
+          {/* Material picker or inline new material */}
+          <div className={`rounded-xl p-3 space-y-2 ${theme.subtleBg}`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className={`font-black text-xs ${theme.textMain}`}>1. Material</span>
+              <button
+                type="button"
+                onClick={() => setBuyForm((p) => ({ ...p, newMatMode: !p.newMatMode }))}
+                className="text-[11px] font-extrabold text-emerald-700 underline cursor-pointer"
+              >
+                {buyForm.newMatMode ? 'Pick existing material' : '+ New Material & Unit'}
+              </button>
+            </div>
+            {!buyForm.newMatMode ? (
+              <select
+                aria-label="Select raw material"
+                className={`w-full px-3 py-2 rounded-xl font-semibold ${theme.inputBg}`}
+                value={buyForm.rawId}
+                onChange={(e) => {
+                  const rm = (data.rawMaterials || []).find((r) => r.id === e.target.value);
+                  setBuyForm((p) => ({ ...p, rawId: e.target.value, rate: rm ? String(rm.avgCost || '') : p.rate }));
+                }}
+                required
+              >
+                <option value="">Choose raw material</option>
+                {(data.rawMaterials || []).map((rm) => (
+                  <option key={rm.id} value={rm.id}>
+                    {rm.name} ({rm.stockQty} {rm.unit})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  required
+                  placeholder="Material name (e.g. Poplar Fanthi, Face Veneer, Glue)"
+                  value={buyForm.matName}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, matName: e.target.value }))}
+                  className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`}
+                />
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    list="quick-raw-kinds"
+                    placeholder="Category"
+                    value={buyForm.matCategory}
+                    onChange={(e) => setBuyForm((p) => ({ ...p, matCategory: e.target.value }))}
+                    className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+                  />
+                  <input
+                    type="text"
+                    list="quick-raw-units"
+                    required
+                    placeholder="Unit (CFT, KG, PCS)"
+                    value={buyForm.matUnit}
+                    onChange={(e) => setBuyForm((p) => ({ ...p, matUnit: e.target.value }))}
+                    className={`px-2.5 py-2 rounded-xl font-bold ${theme.inputBg}`}
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="Low alert"
+                    value={buyForm.matMinQty}
+                    onChange={(e) => setBuyForm((p) => ({ ...p, matMinQty: e.target.value }))}
+                    className={`px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`}
+                  />
+                </div>
+                <datalist id="quick-raw-kinds">
+                  {['Fanthi', 'Core Veneer', 'Face Veneer', 'Timber', 'Glue / Chemical', 'Fuel', 'Packaging', 'Other'].map((x) => (
+                    <option key={x} value={x} />
+                  ))}
+                </datalist>
+                <datalist id="quick-raw-units">
+                  {['CFT', 'Sheets', 'PCS', 'KG', 'Bundle', 'Litre', 'Ton', 'Sq.Ft', 'Bag', 'Drum'].map((x) => (
+                    <option key={x} value={x} />
+                  ))}
+                </datalist>
+              </div>
+            )}
+          </div>
+
+          {/* Supplier picker or inline new supplier */}
+          <div className={`rounded-xl p-3 space-y-2 ${theme.subtleBg}`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className={`font-black text-xs ${theme.textMain}`}>2. Supplier</span>
+              <button
+                type="button"
+                onClick={() => setBuyForm((p) => ({ ...p, newSupMode: !p.newSupMode }))}
+                className="text-[11px] font-extrabold text-orange-700 underline cursor-pointer"
+              >
+                {buyForm.newSupMode ? 'Pick existing supplier' : '+ New Supplier'}
+              </button>
+            </div>
+            {!buyForm.newSupMode ? (
+              <select
+                aria-label="Supplier"
+                className={`w-full px-3 py-2 rounded-xl font-semibold ${theme.inputBg}`}
+                value={buyForm.supplierId}
+                onChange={(e) => setBuyForm((p) => ({ ...p, supplierId: e.target.value }))}
+              >
+                <option value="">Default / local supplier</option>
+                {(data.suppliers || []).map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}{s.city ? ` (${s.city})` : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  required
+                  placeholder="Supplier name"
+                  value={buyForm.supName}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, supName: e.target.value }))}
+                  className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+                />
+                <input
+                  type="tel"
+                  required
+                  inputMode="tel"
+                  placeholder="10-digit mobile"
+                  value={buyForm.supPhone}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, supPhone: e.target.value }))}
+                  className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+                />
+                <input
+                  type="text"
+                  placeholder="City (optional)"
+                  value={buyForm.supCity}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, supCity: e.target.value }))}
+                  className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Core purchase fields */}
+          <div className="grid grid-cols-3 gap-2">
+            <label className="block">
+              <span className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Date</span>
+              <input
+                type="date"
+                required
+                max={todayISO()}
+                value={buyForm.date}
+                onChange={(e) => setBuyForm((p) => ({ ...p, date: e.target.value }))}
+                className={`w-full px-2 py-2 rounded-xl ${theme.inputBg}`}
+              />
+            </label>
+            <label className="block">
+              <span className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>
+                Qty ({buyForm.newMatMode ? buyForm.matUnit || 'unit' : (data.rawMaterials || []).find((r) => r.id === buyForm.rawId)?.unit || 'unit'})
+              </span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                required
+                value={buyForm.qty}
+                onChange={(e) => setBuyForm((p) => ({ ...p, qty: e.target.value }))}
+                className={`w-full px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`}
+              />
+            </label>
+            <label className="block">
+              <span className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Rate ₹</span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                required
+                value={buyForm.rate}
+                onChange={(e) => setBuyForm((p) => ({ ...p, rate: e.target.value }))}
+                className={`w-full px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`}
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 items-end">
+            <label className="block">
+              <span className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Payment</span>
+              <select
+                value={buyForm.paymentStatus}
+                onChange={(e) => setBuyForm((p) => ({ ...p, paymentStatus: e.target.value, paidNow: '' }))}
+                className={`w-full px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+              >
+                <option value="Credit">Credit (Udhar)</option>
+                <option value="Paid">Paid Full</option>
+                <option value="Partial">Partial Paid</option>
+              </select>
+            </label>
+            {buyForm.paymentStatus !== 'Credit' && (
+              <label className="block">
+                <span className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Mode</span>
+                <select
+                  value={buyForm.paymentMode}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, paymentMode: e.target.value }))}
+                  className={`w-full px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+                >
+                  <option>Bank</option>
+                  <option>Cash</option>
+                  <option>UPI</option>
+                  <option>Cheque</option>
+                </select>
+              </label>
+            )}
+            {buyForm.paymentStatus === 'Partial' && (
+              <label className="block">
+                <span className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Paid Now ₹</span>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  required
+                  value={buyForm.paidNow}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, paidNow: e.target.value }))}
+                  className={`w-full px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`}
+                />
+              </label>
+            )}
+          </div>
+
+          <p className="font-black text-emerald-700 text-sm">
+            Total:{' '}
+            {fmtINR(
+              round2(
+                Number(buyForm.qty || 0) * Number(buyForm.rate || 0) * (1 + (buyForm.documentType === 'GST_INVOICE' ? Number(buyForm.gstRate || 0) / 100 : 0)) +
+                  Number(buyForm.freight || 0)
+              )
+            )}
+          </p>
+
+          <details className={`rounded-xl border border-stone-200 p-2.5 ${theme.subtleBg}`}>
+            <summary className={`cursor-pointer font-bold text-xs ${theme.textSoft}`}>
+              More details (GST Bill, Freight, Rejected Qty, Vehicle, Grade)
+            </summary>
+            <div className="mt-2.5 space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={buyForm.documentType}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, documentType: e.target.value }))}
+                  className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+                >
+                  <option value="INTERNAL_VOUCHER">Non-GST Bill</option>
+                  <option value="GST_INVOICE">GST Tax Invoice</option>
+                </select>
+                <input
+                  type="text"
+                  placeholder={buyForm.documentType === 'GST_INVOICE' ? 'Invoice No. *' : 'Bill / Slip No.'}
+                  value={buyForm.documentNumber}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, documentNumber: e.target.value }))}
+                  className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+                />
+              </div>
+              {buyForm.documentType === 'GST_INVOICE' && (
+                <label className="block">
+                  GST %{' '}
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value={buyForm.gstRate}
+                    onChange={(e) => setBuyForm((p) => ({ ...p, gstRate: e.target.value }))}
+                    className={`w-20 px-2 py-1 rounded-lg ${theme.inputBg}`}
+                  />
+                </label>
+              )}
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder="Freight ₹"
+                  value={buyForm.freight}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, freight: e.target.value }))}
+                  className={`px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`}
+                />
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder="Rejected Qty"
+                  value={buyForm.rejectedQty}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, rejectedQty: e.target.value }))}
+                  className={`px-2.5 py-2 rounded-xl font-mono ${theme.inputBg}`}
+                />
+                <input
+                  type="text"
+                  placeholder="Vehicle No."
+                  value={buyForm.vehicleNo}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, vehicleNo: e.target.value }))}
+                  className={`px-2.5 py-2 rounded-xl uppercase ${theme.inputBg}`}
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  placeholder="Reject reason"
+                  value={buyForm.rejectReason}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, rejectReason: e.target.value }))}
+                  className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+                />
+                <input
+                  type="text"
+                  placeholder="Grade / quality"
+                  value={buyForm.grade}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, grade: e.target.value }))}
+                  className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+                />
+                <input
+                  type="text"
+                  placeholder="Thickness / lot"
+                  value={buyForm.thickness}
+                  onChange={(e) => setBuyForm((p) => ({ ...p, thickness: e.target.value }))}
+                  className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}
+                />
+              </div>
+            </div>
+          </details>
+        </EntryDialog>
       )}
 
       {/* Receive GRN Modal */}

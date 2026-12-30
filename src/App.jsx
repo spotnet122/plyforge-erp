@@ -8,13 +8,11 @@ import {
   Factory,
   Layers,
   Receipt,
-  Users,
   Coins,
   Menu,
   X,
   Palette,
   Sparkles,
-  CheckCircle2,
   ShieldCheck,
   Truck,
   BarChart3,
@@ -43,16 +41,13 @@ const WorkforcePage = React.lazy(() => import('./pages/WorkforcePage'));
 const AccountsPage = React.lazy(() => import('./pages/AccountsPage'));
 
 const NAV_ITEMS = [
-  { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, dot: 'bg-amber-400', roles: ['OWNER', 'OPERATOR'] },
-  { id: 'production', label: 'Purchase & Press', icon: Factory, dot: 'bg-emerald-400', roles: ['OWNER', 'OPERATOR'] },
-  { id: 'contractor', label: 'Contractor Jobs', icon: Factory, dot: 'bg-orange-400', roles: ['OWNER', 'OPERATOR'] },
+  { id: 'dashboard', label: 'Home', icon: LayoutDashboard, dot: 'bg-amber-400', roles: ['OWNER', 'OPERATOR'] },
+  { id: 'production', label: 'Purchase & Raw', icon: Factory, dot: 'bg-emerald-400', roles: ['OWNER', 'OPERATOR'] },
+  { id: 'contractor', label: 'Contractors', icon: Truck, dot: 'bg-orange-400', roles: ['OWNER', 'OPERATOR'] },
   { id: 'stock', label: 'Godown Stock', icon: Layers, dot: 'bg-blue-400', roles: ['OWNER', 'OPERATOR'] },
-  { id: 'billing', label: 'Sales & Billing', icon: Receipt, dot: 'bg-indigo-400', roles: ['OWNER', 'OPERATOR'] },
-  { id: 'dispatch', label: 'Dispatch & Challan', icon: Truck, dot: 'bg-teal-400', roles: ['OWNER', 'OPERATOR'] },
-  { id: 'workforce', label: 'Payroll & Haziri', icon: Users, dot: 'bg-cyan-400', roles: ['OWNER', 'OPERATOR'] },
-  { id: 'accounts', label: 'Accounts & Studio', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'OPERATOR'] },
-  { id: 'ceo', label: 'Factory CEO', icon: Sparkles, dot: 'bg-teal-400', roles: ['OWNER'] },
-  { id: 'insights', label: 'Analytics & Advisor', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER', 'OPERATOR'] },
+  { id: 'billing', label: 'Sales & Bills', icon: Receipt, dot: 'bg-indigo-400', roles: ['OWNER', 'OPERATOR'] },
+  { id: 'accounts', label: 'Hisab & Staff', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'OPERATOR'] },
+  { id: 'insights', label: 'Profit & Advice', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER', 'OPERATOR'] },
 ];
 
 class ErpErrorBoundary extends React.Component {
@@ -345,6 +340,9 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
   }, []);
   const [showUserAdmin, setShowUserAdmin] = useState(false);
   const [initialBillMode, setInitialBillMode] = useState('GST');
+  const [salesSubTab, setSalesSubTab] = useState('new');
+  const [accountsSubTab, setAccountsSubTab] = useState('accounts');
+  const [profitSubTab, setProfitSubTab] = useState('ceo');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const wasSaving = React.useRef(saving);
@@ -409,14 +407,23 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
   }, [activeRole, activeNav, visibleNav]);
 
   const handleNavigate = (navId) => {
-    if (visibleNav.some((n) => n.id === navId)) {
-      setActiveNav(navId);
+    const mapped =
+      navId === 'dispatch' ? { nav: 'billing', sales: 'more' }
+      : navId === 'workforce' ? { nav: 'accounts', accounts: 'staff' }
+      : navId === 'ceo' ? { nav: activeRole === 'OWNER' ? 'insights' : 'dashboard', profit: 'ceo' }
+      : { nav: navId };
+    if (visibleNav.some((n) => n.id === mapped.nav)) {
+      if (mapped.sales) setSalesSubTab(mapped.sales);
+      if (mapped.accounts) setAccountsSubTab(mapped.accounts);
+      if (mapped.profit) setProfitSubTab(mapped.profit);
+      setActiveNav(mapped.nav);
       setMobileMenuOpen(false);
     }
   };
 
   const handleStartBill = (mode) => {
     setInitialBillMode(mode);
+    setSalesSubTab('new');
     setActiveNav('billing');
     setMobileMenuOpen(false);
   };
@@ -595,48 +602,104 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                   theme={theme}
                   activeRole={activeRole}
                   initialBillType={initialBillMode}
+                  initialSubTab={salesSubTab}
                   onPreviewBill={setPreviewBill}
                   onPreviewPassbook={setPreviewPassbookParty}
                   showToast={showToast}
+                  extraDeliveryContent={
+                    <>
+                      <Challans data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
+                      <DispatchPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
+                    </>
+                  }
                 />
               )}
-              {activeNav === 'dispatch' && (
-                <>
-                  <Challans data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
-                  <DispatchPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
-                </>
-              )}
-              {activeNav === 'workforce' && <WorkforcePage data={data} theme={theme} activeRole={activeRole} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />}
               {activeNav === 'accounts' && (
-                <>
-                  <Books data={data} theme={theme} showToast={showToast} />
-                  <AccountsPage
-                    chooseTheme={chooseTheme}
-                    activeThemeKey={activeThemeKey}
-                    data={data}
-                    theme={theme}
-                    activeRole={activeRole}
-                    showToast={showToast}
-                  />
-                </>
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-stone-950/5 border border-stone-300/60 w-fit">
+                    {[
+                      { id: 'accounts', label: 'Expenses' },
+                      { id: 'staff', label: 'Staff & Haziri' },
+                      { id: 'ca', label: 'CA Export' },
+                      ...(activeRole === 'OWNER' ? [{ id: 'themes', label: 'Settings' }] : []),
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setAccountsSubTab(t.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap cursor-pointer transition ${
+                          accountsSubTab === t.id ? 'bg-amber-500 text-zinc-950 shadow' : `${theme.textSoft} hover:bg-amber-500/10`
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                  {accountsSubTab === 'staff' ? (
+                    <WorkforcePage data={data} theme={theme} activeRole={activeRole} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />
+                  ) : (
+                    <>
+                      {accountsSubTab === 'accounts' && <Books data={data} theme={theme} showToast={showToast} />}
+                      <AccountsPage
+                        chooseTheme={chooseTheme}
+                        activeThemeKey={activeThemeKey}
+                        data={data}
+                        theme={theme}
+                        activeRole={activeRole}
+                        showToast={showToast}
+                        controlledSubTab={accountsSubTab}
+                        onSubTabChange={setAccountsSubTab}
+                      />
+                    </>
+                  )}
+                </div>
               )}
-              {activeNav === 'ceo' && activeRole === 'OWNER' && (
-                <>
-                  <Briefing data={data} theme={theme} go={handleNavigate} />
-                  <FactoryCEOPage
-                    data={data}
-                    theme={theme}
-                    activeRole={activeRole}
-                    showToast={showToast}
-                    onNavigate={handleNavigate}
-                    onSaveAction={(action) => factoryStore.saveCEOAction(action)}
-                    onSaveSettings={(patch) => factoryStore.updateSettings(patch)}
-                  />
-                  <FactoryOperationsPanel data={data} theme={theme} showToast={showToast} onSave={(type, row) => factoryStore.saveCEOOperations(type, row)} />
-                  <FactoryRecordSearch theme={theme} connected={Boolean(authUser)} />
-                </>
+              {activeNav === 'insights' && (
+                <div className="space-y-4">
+                  {activeRole === 'OWNER' && (
+                    <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-violet-950/10 border border-violet-500/20 w-fit">
+                      {[
+                        { id: 'ceo', label: 'Profit Summary & Advice' },
+                        { id: 'analytics', label: 'Deep Analytics' },
+                      ].map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setProfitSubTab(t.id)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap cursor-pointer transition ${
+                            profitSubTab === t.id ? 'bg-violet-600 text-white shadow' : `${theme.textSoft} hover:bg-violet-500/10`
+                          }`}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {activeRole === 'OWNER' && profitSubTab === 'ceo' ? (
+                    <div className="space-y-4">
+                      <Briefing data={data} theme={theme} go={handleNavigate} />
+                      <FactoryCEOPage
+                        data={data}
+                        theme={theme}
+                        activeRole={activeRole}
+                        showToast={showToast}
+                        onNavigate={handleNavigate}
+                        onSaveAction={(action) => factoryStore.saveCEOAction(action)}
+                        onSaveSettings={(patch) => factoryStore.updateSettings(patch)}
+                      />
+                      <details className={`${theme.cardBg} rounded-2xl p-3`}>
+                        <summary className={`cursor-pointer text-xs font-black ${theme.textMain}`}>More Owner Tools (Targets, Plans &amp; Record Search)</summary>
+                        <div className="mt-3 space-y-4">
+                          <FactoryOperationsPanel data={data} theme={theme} showToast={showToast} onSave={(type, row) => factoryStore.saveCEOOperations(type, row)} />
+                          <FactoryRecordSearch theme={theme} connected={Boolean(authUser)} />
+                        </div>
+                      </details>
+                    </div>
+                  ) : (
+                    <InsightsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
+                  )}
+                </div>
               )}
-              {activeNav === 'insights' && <InsightsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
             </React.Suspense>
           </div>
         </main>

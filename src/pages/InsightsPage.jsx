@@ -79,11 +79,11 @@ export default function InsightsPage({ data, theme = {}, activeRole = 'OWNER', s
             <BarChart3 className="w-4 h-4" />
           </span>
           <div className="min-w-0">
-            <h2 className={`text-base sm:text-lg font-black truncate ${t.textMain}`}>{isOwner ? 'Factory Analytics & Advisor' : 'Operations Analytics'}</h2>
+            <h2 className={`text-base sm:text-lg font-black truncate ${t.textMain}`}>{isOwner ? 'Profit & Deep Analytics' : 'Production & Waste Stats'}</h2>
             <p className={`text-[11px] truncate ${t.textMuted}`}>
               {isOwner
-                ? 'Yield, cashflow, product margins, customer profit & evidence-backed action alerts'
-                : 'Yield, rejection, dead stock, contractor waste, diesel efficiency & operational alerts'}
+                ? 'Simple view of profit, margins, customer earnings & action alerts.'
+                : 'Output, rejection, stock movement, contractor waste & alerts.'}
             </p>
           </div>
         </div>

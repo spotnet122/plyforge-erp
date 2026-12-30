@@ -25,8 +25,10 @@ function gstRegister(data) {
     }));
   return [...bills.map((b) => ({ ...b, subTaxable: invoiceBeforeTax(b) })), ...notes];
 }
-export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme, activeRole = 'OWNER', showToast }) {
-  const [subTab, setSubTab] = useState('accounts'); // 'accounts' | 'ca' | 'themes'
+export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme, activeRole = 'OWNER', showToast, controlledSubTab, onSubTabChange }) {
+  const [internalSubTab, setInternalSubTab] = useState('accounts'); // 'accounts' | 'ca' | 'themes'
+  const subTab = controlledSubTab || internalSubTab;
+  const setSubTab = onSubTabChange || setInternalSubTab;
   const fileRef = useRef(null);
   const [cloudBackups, setCloudBackups] = useState([]);
   const [backupBusy, setBackupBusy] = useState(false);
@@ -168,23 +170,24 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
 
   return (
     <div className="space-y-4 animate-enter">
-      {/* Compact Header */}
+      {/* Compact Header (hidden when parent renders unified Hisab & Staff tabs) */}
+      {!controlledSubTab && (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 min-w-0">
           <span className="p-2 rounded-xl bg-amber-100 text-amber-800 shrink-0">
             <Coins className="w-4 h-4" />
           </span>
           <div className="min-w-0">
-            <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Expenses, CA Reports &amp; Studio</h2>
-            <p className={`text-[11px] truncate ${theme.textMuted}`}>Cashbook, GSTR-1 Breakup, Stock Register &amp; Themes</p>
+            <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Expenses &amp; Settings</h2>
+            <p className={`text-[11px] truncate ${theme.textMuted}`}>Daily expenses, CA export, and factory settings</p>
           </div>
         </div>
 
         <div className="flex items-center gap-1 p-1 rounded-xl bg-amber-950/10 border border-amber-500/20 overflow-x-auto scrollbar-none shrink-0">
           {[
             { id: 'accounts', label: 'Expenses' },
-            { id: 'ca', label: 'CA GSTR-1 & Stock' },
-            ...(activeRole === 'OWNER' ? [{ id: 'themes', label: 'Themes & Profile' }] : []),
+            { id: 'ca', label: 'CA Export' },
+            ...(activeRole === 'OWNER' ? [{ id: 'themes', label: 'Settings' }] : []),
           ].map((t) => (
             <button
               key={t.id}
@@ -199,6 +202,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
           ))}
         </div>
       </div>
+      )}
 
       {/* TAB 1: EXPENSES */}
       {subTab === 'accounts' && (

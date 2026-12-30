@@ -7,6 +7,7 @@ import { factoryStore } from '../services/factoryStore';
 import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
 
 export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER', showToast }) {
+  const [step, setStep] = useState('give'); // 'give' | 'receive' | 'hisab'
   const [used, setUsed] = useState({}),
     [lines, setLines] = useState([]),
     [costs, setCosts] = useState([]),
@@ -64,19 +65,40 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
     }
   };
 
+  const issuedCount = (data.contractJobs || []).filter((j) => j.status === 'ISSUED').length;
+  const openHisabCount = (data.contractJobs || []).filter((j) => ['RECEIVED', 'APPROVED'].includes(j.status)).length;
+
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="p-2 rounded-xl bg-amber-100 text-amber-800 shrink-0">
             <Hammer className="w-4 h-4" />
           </span>
           <div className="min-w-0">
-            <h2 className={`text-base sm:text-lg font-black truncate ${t.textMain}`}>Contractor Production &amp; Job-Work</h2>
+            <h2 className={`text-base sm:text-lg font-black truncate ${t.textMain}`}>Contractors</h2>
             <p className={`text-[11px] truncate ${t.textMuted}`}>
-              Issued materials, accepted/rejected output by size, reconciliation, advances &amp; payout approval
+              Dry/sort material, give to contractor, receive ready goods, and settle hisab.
             </p>
           </div>
+        </div>
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-amber-950/10 border border-amber-500/20 overflow-x-auto scrollbar-none shrink-0">
+          {[
+            { id: 'give', label: '1. Dry & Give Material' },
+            { id: 'receive', label: `2. Receive Ready${issuedCount ? ` (${issuedCount})` : ''}` },
+            { id: 'hisab', label: `3. Hisab & Pay${openHisabCount ? ` (${openHisabCount})` : ''}` },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setStep(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition ${
+                step === tab.id ? 'bg-amber-600 text-white shadow' : `${t.textSoft} hover:bg-amber-500/10`
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </header>
       {error && (
@@ -84,20 +106,23 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
           {error}
         </p>
       )}
-      <JobLedger data={data} theme={theme} showToast={showToast} />
-      <>
+      {step === 'give' && (
+      <div className="space-y-4">
         <div className="grid gap-4 lg:grid-cols-2">
-          <form
-            className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}
-            onSubmit={(event) => {
-              event.preventDefault();
-              run(() => {
-                factoryStore.addContractor(contractor);
-                setContractor({ name: '', phone: '', ratePerSheet: '' });
-              }, 'Contractor added.');
-            }}
-          >
-            <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Add Contractor</h3>
+          <details className={`rounded-2xl p-4 ${t.cardBg}`} open={!(data.contractors || []).length}>
+            <summary className={`cursor-pointer text-xs font-black uppercase tracking-wider ${t.textMain}`}>
+              + Add Contractor ({(data.contractors || []).length} saved)
+            </summary>
+            <form
+              className="mt-3 space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                run(() => {
+                  factoryStore.addContractor(contractor);
+                  setContractor({ name: '', phone: '', ratePerSheet: '' });
+                }, 'Contractor added.');
+              }}
+            >
             <div className="grid gap-2 sm:grid-cols-3">
               <input
                 aria-label="Name"
@@ -130,11 +155,12 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
             </div>
             <button className={button}>Save Contractor</button>
           </form>
+          </details>
 
           <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
             <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Give Raw Material to Contractor</h3>
             <details className={`rounded-xl border border-stone-200/70 p-2.5 text-xs ${t.subtleBg}`}>
-              <summary className={`cursor-pointer font-bold ${t.textSoft}`}>Optional: Factory Drying (only if you dry logs/veneer first)</summary>
+              <summary className={`cursor-pointer font-bold ${t.textSoft}`}>Optional: Dry / Sort Material (Own Labour) before giving</summary>
               <form
                 className="mt-2 grid gap-2 sm:grid-cols-2"
                 onSubmit={(e) => {
@@ -215,21 +241,6 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                 ))}
               </select>
               <input aria-label="Date" className={field} type="date" value={issue.date} onChange={(e) => setIssue({ ...issue, date: e.target.value })} />
-              <label className="text-xs">
-                Work type
-                <select className={field} value={issue.process || 'AUTO'} onChange={(e) => setIssue({ ...issue, process: e.target.value })}>
-                  <option value="AUTO">Auto (direct unless dry lot chosen)</option>
-                  <option value="DIRECT">Direct (contractor returns ready goods)</option>
-                  <option value="PRESS">Own press register (optional)</option>
-                </select>
-              </label>
-              <label className="text-xs">
-                Split cost by
-                <select className={field} value={issue.costBasis || 'AREA'} onChange={(e) => setIssue({ ...issue, costBasis: e.target.value })}>
-                  <option value="AREA">Finished area (Sq.Ft)</option>
-                  <option value="PIECE">Accepted pieces (sheets)</option>
-                </select>
-              </label>
               <select
                 aria-label="Select raw material"
                 className={field}
@@ -243,18 +254,6 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                   </option>
                 ))}
               </select>
-              {
-                <select aria-label="Drying lot" className={field} value={issue.lotId || ''} onChange={(e) => setIssue({ ...issue, lotId: e.target.value })}>
-                  <option value="">General raw stock</option>
-                  {receipts
-                    .filter((lot) => lot.rawId === issue.rawId && lot.drying?.remainingQty > 0)
-                    .map((lot) => (
-                      <option key={lot.id} value={lot.id}>
-                        {lotLabel(lot)} · {lot.drying.remainingQty} {lot.unit} dry
-                      </option>
-                    ))}
-                </select>
-              }
               <input
                 aria-label="Issue quantity"
                 className={field}
@@ -266,6 +265,30 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                 onChange={(e) => setIssue({ ...issue, qty: e.target.value })}
               />
             </div>
+            <details className={`rounded-xl border border-stone-200/70 p-2 text-xs ${t.subtleBg}`}>
+              <summary className={`cursor-pointer font-bold ${t.textSoft}`}>More options (Dried lot, Work type, Cost split)</summary>
+              <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                <select aria-label="Drying lot" className={field} value={issue.lotId || ''} onChange={(e) => setIssue({ ...issue, lotId: e.target.value })}>
+                  <option value="">General raw stock</option>
+                  {receipts
+                    .filter((lot) => lot.rawId === issue.rawId && lot.drying?.remainingQty > 0)
+                    .map((lot) => (
+                      <option key={lot.id} value={lot.id}>
+                        {lotLabel(lot)} · {lot.drying.remainingQty} {lot.unit} dry
+                      </option>
+                    ))}
+                </select>
+                <select aria-label="Work type" className={field} value={issue.process || 'AUTO'} onChange={(e) => setIssue({ ...issue, process: e.target.value })}>
+                  <option value="AUTO">Auto (Direct)</option>
+                  <option value="DIRECT">Direct contractor</option>
+                  <option value="PRESS">Own press (optional)</option>
+                </select>
+                <select aria-label="Split cost by" className={field} value={issue.costBasis || 'AREA'} onChange={(e) => setIssue({ ...issue, costBasis: e.target.value })}>
+                  <option value="AREA">Split by Sq.Ft</option>
+                  <option value="PIECE">Split by sheets</option>
+                </select>
+              </div>
+            </details>
             <button
               type="button"
               className={button}
@@ -309,19 +332,28 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                   () => {
                     factoryStore.issueContractJob({ ...issue, materials });
                     setMaterials([]);
+                    setStep('receive');
                   },
                   'Materials issued and stock updated.',
                   setIssueError
                 )
               }
             >
-              Create Job and Issue Materials
+              Give Material to Contractor
             </button>
           </div>
         </div>
+      </div>
+      )}
 
+      {step === 'receive' && (
         <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
-          <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Receive Accepted and Rejected Goods by Size</h3>
+          <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Receive Ready, Rejected &amp; Waste Goods</h3>
+          {!issuedCount && (
+            <p className={`text-xs rounded-xl p-3 ${t.subtleBg} ${t.textMuted}`}>
+              No pending contractor jobs right now. Give material in step 1 first.
+            </p>
+          )}
           <select
             aria-label="Select issued job"
             className={field + ' w-full'}
@@ -571,8 +603,10 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
             </>
           )}
         </div>
-      </>
+      )}
 
+      {step === 'hisab' && (
+      <div className="space-y-4">
       {/* Contractor Balance & Advance / Deduction Ledger */}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
@@ -890,8 +924,11 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
         })}
       </div>
 
-      <section className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
-        <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Rejected Sheets &amp; Rework</h3>
+      <details className={`rounded-2xl p-4 ${t.cardBg}`}>
+        <summary className={`cursor-pointer text-xs font-black uppercase tracking-wider ${t.textMain}`}>
+          Rejected Sheets &amp; Rework (Optional)
+        </summary>
+        <div className="mt-3 space-y-3">
         <p className={`text-xs ${t.textMuted}`}>
           Classify each rejected size as scrap or rework. Only recovered sheets enter saleable stock after rework is closed.
         </p>
@@ -1036,7 +1073,19 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
             </div>
           );
         })}
-      </section>
+        </div>
+      </details>
+
+      <details className={`rounded-2xl p-4 ${t.cardBg}`}>
+        <summary className={`cursor-pointer text-xs font-black uppercase tracking-wider ${t.textMain}`}>
+          View Full Material Custody &amp; Job History
+        </summary>
+        <div className="mt-3">
+          <JobLedger data={data} theme={theme} showToast={showToast} />
+        </div>
+      </details>
+      </div>
+      )}
     </div>
   );
 }
