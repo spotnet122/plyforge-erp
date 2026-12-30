@@ -398,7 +398,6 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
           </span>
           <div className="min-w-0">
             <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Sales &amp; Bills</h2>
-            <p className={`text-[11px] truncate ${theme.textMuted}`}>Create bills, check party dues, and send delivery slips.</p>
           </div>
         </div>
 

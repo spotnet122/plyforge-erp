@@ -1,4 +1,5 @@
 import { draftDescription } from './utils/recordMessages.js';
+import { todayISO } from './utils/plywoodMath.js';
 import { connect } from './services/connect.js';
 import { dueFor } from './utils/finance.js';
 import { Briefing, Books, Challans } from './components/Operations.jsx';
@@ -373,6 +374,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
   const [initialBillMode, setInitialBillMode] = useState('GST');
   const [salesSubTab, setSalesSubTab] = useState('new');
   const [accountsSubTab, setAccountsSubTab] = useState('accounts');
+  const [caMonth, setCaMonth] = useState(() => todayISO().slice(0, 7));
   const [profitSubTab, setProfitSubTab] = useState('radar');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState(null);
@@ -623,23 +625,31 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
               )}
               {activeNav === 'accounts' && (
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-stone-950/5 border border-stone-300/60 w-fit">
-                    {[
-                      { id: 'accounts', label: 'Expenses' },
-                      { id: 'staff', label: 'Staff & Haziri' },
-                      { id: 'ca', label: 'CA Export' },
-                    ].map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setAccountsSubTab(t.id)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap cursor-pointer transition ${
-                          accountsSubTab === t.id ? 'bg-amber-500 text-zinc-950 shadow' : `${theme.textSoft} hover:bg-amber-500/10`
-                        }`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                    <TabBar
+                      theme={theme}
+                      active={accountsSubTab}
+                      onChange={setAccountsSubTab}
+                      accentCls="bg-amber-500 text-zinc-950 shadow-sm"
+                      items={[
+                        { id: 'accounts', label: 'Expenses' },
+                        { id: 'staff', label: 'Staff & Haziri' },
+                        { id: 'ca', label: 'CA Export' },
+                      ]}
+                    />
+                    {accountsSubTab === 'ca' && (
+                      <label className={`flex items-center gap-2 text-xs font-bold shrink-0 ${theme.textSoft}`}>
+                        <span>Month</span>
+                        <input
+                          aria-label="Register month"
+                          type="month"
+                          max={todayISO().slice(0, 7)}
+                          value={caMonth}
+                          onChange={(e) => setCaMonth(e.target.value || todayISO().slice(0, 7))}
+                          className={`${theme.inputBg} px-2.5 py-1.5 rounded-xl font-mono text-xs`}
+                        />
+                      </label>
+                    )}
                   </div>
                   {accountsSubTab === 'staff' ? (
                     <WorkforcePage data={data} theme={theme} activeRole={activeRole} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />
@@ -655,34 +665,20 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                         showToast={showToast}
                         controlledSubTab={accountsSubTab}
                         onSubTabChange={setAccountsSubTab}
+                        controlledMonth={caMonth}
+                        onMonthChange={setCaMonth}
                       />
                     </>
                   )}
                 </div>
-              )}
-              {activeNav === 'settings' && activeRole === 'OWNER' && (
-                <AccountsPage
-                  chooseTheme={chooseTheme}
-                  activeThemeKey={activeThemeKey}
-                  data={data}
-                  theme={theme}
-                  activeRole={activeRole}
-                  showToast={showToast}
-                  controlledSubTab="themes"
-                  onOpenUserAdmin={() => setShowUserAdmin(true)}
-                  onLogout={onLogout}
-                />
               )}
               {activeNav === 'ops' && activeRole === 'OPERATOR' && (
                 <InsightsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
               )}
               {activeNav === 'insights' && activeRole === 'OWNER' && (
                 <div className="space-y-4">
-                  <div className={`${theme.cardBg} rounded-2xl p-3.5 space-y-2.5`}>
-                    <div>
-                      <h2 className={`text-base font-black leading-tight ${theme.textMain}`}>Profit &amp; Advice</h2>
-                      <p className={`text-[11px] ${theme.textMuted}`}>Owner-only growth radar, PO differences, contractor accountability &amp; deep analytics.</p>
-                    </div>
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+                    <h2 className={`text-base sm:text-lg font-black leading-tight shrink-0 ${theme.textMain}`}>Profit &amp; Advice</h2>
                     <TabBar
                       theme={theme}
                       active={profitSubTab === 'ceo' ? 'radar' : profitSubTab}

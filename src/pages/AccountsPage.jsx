@@ -26,18 +26,16 @@ function gstRegister(data) {
     }));
   return [...bills.map((b) => ({ ...b, subTaxable: invoiceBeforeTax(b) })), ...notes];
 }
-export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme, activeRole = 'OWNER', showToast, controlledSubTab, onSubTabChange, onOpenUserAdmin, onLogout }) {
+export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme, activeRole = 'OWNER', showToast, controlledSubTab, onSubTabChange, onOpenUserAdmin, onLogout, controlledMonth, onMonthChange }) {
   const [internalSubTab, setInternalSubTab] = useState('accounts'); // 'accounts' | 'ca' | 'themes'
   const subTab = controlledSubTab || internalSubTab;
   const setSubTab = onSubTabChange || setInternalSubTab;
-  const [fileRefError, setFileRefError] = useState('');
   const [settingsTab, setSettingsTab] = useState('access'); // 'access' | 'profile' | 'themes' | 'backups'
   const [showExpModal, setShowExpModal] = useState(false);
   const [voidExp, setVoidExp] = useState(null);
   const [voidReason, setVoidReason] = useState('');
   const [expSearch, setExpSearch] = useState('');
-  const [fileRef] = [useRef(null)];
-  void fileRefError; void setFileRefError;
+  const fileRef = useRef(null);
   const [cloudBackups, setCloudBackups] = useState([]);
   const [backupBusy, setBackupBusy] = useState(false);
 
@@ -82,7 +80,9 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
     return { sales, gstOut, expTotal, payrollPaid, payrollCorrectionsPaid, payrollRecovered };
   }, [data]);
 
-  const [month, setMonth] = useState(todayISO().slice(0, 7));
+  const [internalMonth, setInternalMonth] = useState(todayISO().slice(0, 7));
+  const month = controlledMonth || internalMonth;
+  const setMonth = onMonthChange || setInternalMonth;
   const within = (b) => b.date?.slice(0, 7) === month;
   const caReports = useMemo(() => {
     const gstBills = gstRegister(data).filter(within);
@@ -364,17 +364,19 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
       {/* TAB 2: CA-READY GSTR-1 & MONTHLY STOCK REGISTER */}
       {subTab === 'ca' && (
         <div className="space-y-4">
-          <label className="flex items-center gap-3 text-xs font-bold">
-            GST and stock month{' '}
-            <input
-              aria-label="Register month"
-              className={theme.inputBg + ' p-2'}
-              type="month"
-              max={todayISO().slice(0, 7)}
-              value={month}
-              onChange={(e) => setMonth(e.target.value || todayISO().slice(0, 7))}
-            />
-          </label>
+          {!controlledMonth && (
+            <label className="flex items-center justify-end gap-3 text-xs font-bold">
+              GST &amp; stock month{' '}
+              <input
+                aria-label="Register month"
+                className={`${theme.inputBg} px-2.5 py-1.5 rounded-xl`}
+                type="month"
+                max={todayISO().slice(0, 7)}
+                value={month}
+                onChange={(e) => setMonth(e.target.value || todayISO().slice(0, 7))}
+              />
+            </label>
+          )}
           <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
             <div className="flex items-center justify-between gap-2">
               <h3 className={`text-xs sm:text-sm font-black flex items-center gap-1.5 ${theme.textMain}`}>
@@ -529,9 +531,9 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
                 accentCls="bg-slate-900 text-white shadow-sm"
                 items={[
                   { id: 'access', label: 'Staff & Access' },
-                  { id: 'profile', label: 'GST & Profile' },
+                  { id: 'profile', label: 'Company & GST' },
                   { id: 'themes', label: 'Themes' },
-                  { id: 'backups', label: 'Backups & Safety' },
+                  { id: 'backups', label: 'Backups & Restore' },
                 ]}
               />
             }
@@ -719,143 +721,81 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
             </div>
           </div>
 
-          <form onSubmit={handleSaveSettings} className={`${settingsTab === 'profile' ? '' : 'hidden'} ${theme.cardBg} rounded-2xl p-5 space-y-3 text-xs w-full`}>
-            <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
-              <Settings className="w-4 h-4 text-amber-600" /> Factory Profile, Prefixes &amp; Invoice Footer
-            </h3>
+          <form onSubmit={handleSaveSettings} className={`${settingsTab === 'profile' ? 'space-y-4' : 'hidden'} text-xs w-full`}>
             {missingInvoiceIssuerFields(settingsDraft).length > 0 && (
-              <p className="text-[11px] rounded-lg p-2 bg-amber-100 text-amber-900">
-                GST billing profile is incomplete: {missingInvoiceIssuerFields(settingsDraft).join(', ')}. GSTIN may be left blank if you only issue Non-GST documents.
+              <p className="text-xs rounded-xl px-3.5 py-2.5 bg-amber-100 border border-amber-300 text-amber-950 font-semibold">
+                GST billing profile is incomplete: {missingInvoiceIssuerFields(settingsDraft).join(', ')}. GSTIN may be left blank if you only issue Non-GST bills.
               </p>
             )}
-            <p className={`text-[11px] ${theme.textMuted}`}>Complete the factory name, address and state before issuing documents. New documents retain the profile saved when they are issued.</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Factory Name</label>
-                <input
-                  aria-label="Factory Name"
-                  type="text"
-                  value={settingsDraft.factoryName}
-                  onChange={(e) => setSettingsDraft({ ...settingsDraft, factoryName: e.target.value })}
-                  className={`w-full px-2.5 py-1.5 rounded-xl font-bold ${theme.inputBg}`}
-                  required
-                />
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+              <div className={`${theme.cardBg} h-full rounded-2xl p-5 space-y-3 border-t-4 border-t-amber-500`}>
+                <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
+                  <Settings className="w-4 h-4 text-amber-600" /> Factory &amp; Address
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Field label="Factory Name *" className="sm:col-span-2">
+                    <input aria-label="Factory Name" type="text" required value={settingsDraft.factoryName} onChange={(e) => setSettingsDraft({ ...settingsDraft, factoryName: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-bold ${theme.inputBg}`} />
+                  </Field>
+                  <Field label="Factory Address *" className="sm:col-span-2">
+                    <input aria-label="Factory Address" type="text" required value={settingsDraft.address || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, address: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} />
+                  </Field>
+                  <Field label="State Code (2 digits) *">
+                    <input aria-label="Factory State Code" type="text" inputMode="numeric" pattern="[0-9]{2}" maxLength={2} placeholder="e.g. 09" required value={settingsDraft.stateCode || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, stateCode: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                  </Field>
+                  <Field label="Factory Phone">
+                    <input aria-label="Phone" type="text" placeholder="Mobile / Landline" value={settingsDraft.phone || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, phone: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                  </Field>
+                </div>
               </div>
-              <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>GSTIN</label>
-                <input
-                  aria-label="GSTIN"
-                  type="text"
-                  value={settingsDraft.gstin || ''}
-                  onChange={(e) => setSettingsDraft({ ...settingsDraft, gstin: e.target.value.toUpperCase() })}
-                  className={`w-full px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div className="sm:col-span-2">
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Factory Address</label>
-                <input
-                  aria-label="Factory Address"
-                  type="text"
-                  value={settingsDraft.address || ''}
-                  onChange={(e) => setSettingsDraft({ ...settingsDraft, address: e.target.value })}
-                  className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`}
-                  required
-                />
-              </div>
-              <div>
-                <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Factory State Code</label>
-                <input
-                  aria-label="Factory State Code"
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]{2}"
-                  maxLength={2}
-                  placeholder="e.g. 09"
-                  value={settingsDraft.stateCode || ''}
-                  onChange={(e) => setSettingsDraft({ ...settingsDraft, stateCode: e.target.value })}
-                  className={`w-full px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
-                  required
-                />
+
+              <div className={`${theme.cardBg} h-full rounded-2xl p-5 space-y-3 border-t-4 border-t-indigo-600`}>
+                <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
+                  <ShieldCheck className="w-4 h-4 text-indigo-600" /> GST &amp; Invoice Prefixes
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Field label="GSTIN (leave blank if Non-GST)" className="sm:col-span-2">
+                    <input aria-label="GSTIN" type="text" placeholder="09ABCDE1234F1Z5" value={settingsDraft.gstin || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, gstin: e.target.value.toUpperCase() })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                  </Field>
+                  <Field label="Default HSN Code">
+                    <input aria-label="HSN" type="text" placeholder="4412" value={settingsDraft.hsnCode || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, hsnCode: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                  </Field>
+                  <Field label="Default GST %">
+                    <input aria-label="Default GST Rate" type="number" min="0" max="28" step="0.5" value={settingsDraft.defaultGstRate ?? 18} onChange={(e) => setSettingsDraft({ ...settingsDraft, defaultGstRate: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                  </Field>
+                  <Field label="GST Invoice Prefix">
+                    <input aria-label="GST Prefix" type="text" placeholder="GST-" value={settingsDraft.gstPrefix || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, gstPrefix: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                  </Field>
+                  <Field label="Non-GST Bill Prefix">
+                    <input aria-label="Non-GST prefix" type="text" placeholder="NG-" value={settingsDraft.nonGstPrefix || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, nonGstPrefix: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                  </Field>
+                </div>
               </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <input
-                aria-label="GST Prefix"
-                type="text"
-                placeholder="GST Prefix"
-                value={settingsDraft.gstPrefix}
-                onChange={(e) => setSettingsDraft({ ...settingsDraft, gstPrefix: e.target.value })}
-                className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
-              />
-              <input
-                aria-label="Non-GST prefix"
-                type="text"
-                placeholder="Non-GST prefix"
-                value={settingsDraft.nonGstPrefix}
-                onChange={(e) => setSettingsDraft({ ...settingsDraft, nonGstPrefix: e.target.value })}
-                className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
-              />
-              <input
-                aria-label="HSN"
-                type="text"
-                placeholder="HSN"
-                value={settingsDraft.hsnCode}
-                onChange={(e) => setSettingsDraft({ ...settingsDraft, hsnCode: e.target.value })}
-                className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
-              />
-              <input
-                aria-label="Phone"
-                type="text"
-                placeholder="Phone"
-                value={settingsDraft.phone}
-                onChange={(e) => setSettingsDraft({ ...settingsDraft, phone: e.target.value })}
-                className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
-              />
+
+            <div className={`${theme.cardBg} rounded-2xl p-5 space-y-3 border-t-4 border-t-emerald-600`}>
+              <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
+                <Coins className="w-4 h-4 text-emerald-600" /> Bank Details &amp; Invoice Footer
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Field label="Bank Name">
+                  <input aria-label="Bank Name" type="text" value={settingsDraft.bankName || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, bankName: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} />
+                </Field>
+                <Field label="Account Number">
+                  <input aria-label="Account No" type="text" value={settingsDraft.accountNo || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, accountNo: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono ${theme.inputBg}`} />
+                </Field>
+                <Field label="IFSC Code">
+                  <input aria-label="IFSC" type="text" value={settingsDraft.ifsc || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, ifsc: e.target.value })} className={`w-full px-3 py-2 rounded-xl font-mono uppercase ${theme.inputBg}`} />
+                </Field>
+              </div>
+              <Field label="Custom Invoice Terms / Footer Note">
+                <textarea aria-label="Custom Invoice Terms / Footer Note" rows={2} value={settingsDraft.invoiceTerms || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, invoiceTerms: e.target.value })} className={`w-full px-3 py-2 rounded-xl ${theme.inputBg}`} />
+              </Field>
+              <div className="flex justify-end pt-1">
+                <button type="submit" className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 font-black uppercase cursor-pointer shadow">
+                  Save Company &amp; GST Settings
+                </button>
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input
-                aria-label="Bank Name"
-                type="text"
-                placeholder="Bank Name"
-                value={settingsDraft.bankName}
-                onChange={(e) => setSettingsDraft({ ...settingsDraft, bankName: e.target.value })}
-                className={`px-2.5 py-1.5 rounded-xl ${theme.inputBg}`}
-              />
-              <input
-                aria-label="Account No"
-                type="text"
-                placeholder="Account No"
-                value={settingsDraft.accountNo}
-                onChange={(e) => setSettingsDraft({ ...settingsDraft, accountNo: e.target.value })}
-                className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
-              />
-              <input
-                aria-label="IFSC"
-                type="text"
-                placeholder="IFSC"
-                value={settingsDraft.ifsc}
-                onChange={(e) => setSettingsDraft({ ...settingsDraft, ifsc: e.target.value })}
-                className={`px-2.5 py-1.5 rounded-xl font-mono ${theme.inputBg}`}
-              />
-            </div>
-            <div>
-              <label className={`block text-[10px] font-bold mb-1 ${theme.textSoft}`}>Custom Invoice Terms / Footer Note</label>
-              <textarea
-                aria-label="Custom Invoice Terms / Footer Note"
-                rows={2}
-                value={settingsDraft.invoiceTerms || ''}
-                onChange={(e) => setSettingsDraft({ ...settingsDraft, invoiceTerms: e.target.value })}
-                className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`}
-              />
-            </div>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 font-black uppercase cursor-pointer"
-            >
-              Save Settings
-            </button>
           </form>
           </div>
         </div>

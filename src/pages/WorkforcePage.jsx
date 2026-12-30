@@ -160,8 +160,7 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
               <Users className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Workforce &amp; Payroll</h2>
-              <p className={`text-[11px] truncate ${theme.textMuted}`}>Daily Haziri, Kharchi Advances &amp; Monthly Salaries</p>
+              <h2 className={`text-base sm:text-lg font-black truncate ${theme.textMain}`}>Staff &amp; Haziri</h2>
             </div>
           </div>
 

@@ -41,23 +41,22 @@ export function themeOf(theme = {}) {
 
 export function PageHeader({ icon: Icon, iconCls = 'bg-emerald-100 text-emerald-700', title, subtitle, theme, actions, tabs }) {
   const t = themeOf(theme);
+  const inlineTriple = Boolean(tabs && actions);
   return (
-    <div className="space-y-3">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          {Icon && (
-            <span className={`w-9 h-9 rounded-xl grid place-items-center shrink-0 ${iconCls}`}>
-              <Icon className="w-4 h-4" />
-            </span>
-          )}
-          <div className="min-w-0">
-            <h2 className={`text-base sm:text-lg font-black leading-tight truncate ${t.textMain}`}>{title}</h2>
-            {subtitle && <p className={`text-[11px] truncate ${t.textMuted}`}>{subtitle}</p>}
-          </div>
+    <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+      <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+        {Icon && (
+          <span className={`w-8 h-8 rounded-xl grid place-items-center shrink-0 ${iconCls}`}>
+            <Icon className="w-4 h-4" />
+          </span>
+        )}
+        <div className="min-w-0">
+          <h2 className={`text-base sm:text-lg font-black leading-tight truncate ${t.textMain}`}>{title}</h2>
+          {subtitle && !inlineTriple && <p className={`text-[11px] truncate ${t.textMuted}`}>{subtitle}</p>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
       </div>
-      {tabs}
+      {tabs && <div className={`min-w-0 ${inlineTriple ? 'lg:mx-auto' : 'lg:ml-auto'}`}>{tabs}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -65,7 +64,7 @@ export function PageHeader({ icon: Icon, iconCls = 'bg-emerald-100 text-emerald-
 export function TabBar({ items, active, onChange, theme, accentCls = 'bg-emerald-600 text-white shadow-sm' }) {
   const t = themeOf(theme);
   return (
-    <div className={`flex items-center gap-1 p-1 rounded-xl w-full sm:w-fit overflow-x-auto scrollbar-none ${t.subtleBg}`}>
+    <div className={`flex items-center gap-1 p-1 rounded-xl w-full lg:w-fit overflow-x-auto scrollbar-none ${t.subtleBg}`}>
       {items.map((item) => {
         const isActive = active === item.id;
         return (
