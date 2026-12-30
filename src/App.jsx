@@ -485,22 +485,22 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
 
       {mobileMenuOpen && <div onClick={() => setMobileMenuOpen(false)} className="no-print fixed inset-0 z-40 bg-black/50 backdrop-blur-xs lg:hidden" />}
 
-      {/* Strictly Fixed Non-Scrolling Left Sidebar */}
+      {/* Strictly Fixed Left Sidebar — scrollable nav, pinned footer (zero overlap) */}
       <aside
-        className={`no-print fixed lg:static top-0 left-0 z-50 h-dvh w-60 shrink-0 flex flex-col justify-between overflow-hidden transition-transform duration-200 ${
+        className={`no-print fixed lg:static top-0 left-0 z-50 h-dvh w-60 shrink-0 flex flex-col overflow-hidden transition-transform duration-200 ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         } ${theme.sidebarBg} border-r ${theme.sidebarBorder}`}
       >
-        <div className="p-3.5 space-y-3.5 overflow-hidden">
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
           <div className="relative">
             <button aria-label="Close" type="button" onClick={() => setMobileMenuOpen(false)} className="lg:hidden absolute top-0 right-0 p-1 rounded-lg bg-white/10 cursor-pointer">
               <X className="w-4 h-4" />
             </button>
-            <div className="flex flex-col items-center text-center gap-2 pt-0.5">
+            <div className="flex flex-col items-center text-center gap-1.5 pt-0.5">
               <img
                 src={`${import.meta.env.BASE_URL}ssm-logo.png`}
                 alt="SSM Infratech logo"
-                className="w-11 h-11 rounded-2xl shrink-0 shadow-md ring-2 ring-white/15"
+                className="w-10 h-10 rounded-2xl shrink-0 shadow-md ring-2 ring-white/15"
               />
               <div className="w-full px-1">
                 <div
@@ -528,7 +528,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                   key={item.id}
                   type="button"
                   onClick={() => handleNavigate(item.id)}
-                  className={`w-full px-3 py-2 rounded-xl text-xs flex items-center justify-between transition cursor-pointer ${
+                  className={`w-full px-3 py-1.5 rounded-xl text-xs flex items-center justify-between transition cursor-pointer ${
                     isActive ? theme.sidebarActive : theme.sidebarHover
                   }`}
                 >
@@ -542,7 +542,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
             })}
           </nav>
 
-          <div className="p-3 rounded-xl bg-white/10 border border-white/15 text-[10px] space-y-1.5 shadow-inner">
+          <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 text-[10px] space-y-1 shadow-inner">
             <div className="flex items-center justify-between gap-2">
               <span className="font-black text-amber-300 inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
@@ -550,53 +550,52 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
               </span>
               <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 font-bold text-[9px] uppercase">Synced</span>
             </div>
-            <p className="opacity-80 leading-relaxed">PO, drying, contractors, godown stock &amp; billing in one DB.</p>
+            <p className="opacity-80 leading-snug">PO, drying, contractors, godown stock &amp; billing in one DB.</p>
           </div>
+        </div>
 
+        <div className="shrink-0 p-3 border-t border-white/10 bg-black/10 space-y-2 text-[11px]">
           <button
             type="button"
             onClick={() => {
               setShowGuide(true);
               setMobileMenuOpen(false);
             }}
-            className="w-full px-3 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/30 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer"
+            className="w-full px-3 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/30 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer"
           >
             <BookOpen className="w-3.5 h-3.5 shrink-0" />
             <span>Operator Guide · गाइड</span>
           </button>
-        </div>
-
-          <div className="p-3 border-t border-white/10 space-y-2 text-[11px]">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="font-extrabold truncate leading-tight min-w-0">{authUser.name}</span>
-              <span className="ml-auto px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-200 border border-emerald-400/25 text-[9px] font-black uppercase tracking-wider shrink-0">
-                {authUser.role}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              {activeRole !== 'OWNER' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowUserAdmin(true);
-                    setMobileMenuOpen(false);
-                  }}
-                  className="flex-1 py-1.5 px-2 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <UserCog className="w-3 h-3" /> Log
-                </button>
-              )}
+          <div className="flex items-center gap-1.5 min-w-0 pt-1 border-t border-white/10">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="font-extrabold truncate leading-tight min-w-0">{authUser.name}</span>
+            <span className="ml-auto px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-200 border border-emerald-400/25 text-[9px] font-black uppercase tracking-wider shrink-0">
+              {authUser.role}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {activeRole !== 'OWNER' && (
               <button
                 type="button"
-                onClick={onLogout}
-                className="flex-1 py-1.5 px-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
-                title="Sign Out"
+                onClick={() => {
+                  setShowUserAdmin(true);
+                  setMobileMenuOpen(false);
+                }}
+                className="flex-1 py-1.5 px-2 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
               >
-                <LogOut className="w-3 h-3" /> Sign Out
+                <UserCog className="w-3 h-3" /> Log
               </button>
-            </div>
+            )}
+            <button
+              type="button"
+              onClick={onLogout}
+              className="flex-1 py-1.5 px-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+              title="Sign Out"
+            >
+              <LogOut className="w-3 h-3" /> Sign Out
+            </button>
           </div>
+        </div>
       </aside>
 
       {/* Independent Scrollable Content (no redundant topbar on desktop) */}
