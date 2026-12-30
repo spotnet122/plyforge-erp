@@ -648,40 +648,53 @@ export function Briefing({ data, theme, go, compact = false }) {
   const [more, set] = useState(false);
   const plan = forecast(data);
   const { alerts, metrics, team, stock } = briefing(data);
+  const visibleAlerts = alerts.slice(0, compact ? 2 : more ? alerts.length : 6);
   return (
-    <section className={panel(theme)}>
+    <section className={`${panel(theme)} space-y-3`}>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="font-bold text-sm grow">Factory briefing · {todayISO()}</h2>
-        <button onClick={() => (compact ? go('ceo') : set(!more))}>
-          {compact ? 'CEO review' : more ? 'Show priority only' : 'All actions'} <ArrowUpRight size={14} />
+        <h2 className="font-black text-sm grow">Factory Briefing · {todayISO()}</h2>
+        <button type="button" className="text-xs font-extrabold inline-flex items-center gap-1 text-amber-700 hover:underline cursor-pointer" onClick={() => (compact ? go('ceo') : set(!more))}>
+          {compact ? 'Profit & Advice' : more ? 'Show priority only' : 'All actions'} <ArrowUpRight size={14} />
         </button>
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
         {metrics.map(([label, value], i) => (
-          <article key={label} className={['bg-emerald-700', 'bg-indigo-700', 'bg-sky-800', 'bg-amber-800'][i % 4] + ' text-white rounded-xl py-2 px-3'}>
-            <p>{label}</p>
-            <strong className="text-base break-words">{value}</strong>
+          <article key={label} className={['bg-emerald-700', 'bg-indigo-700', 'bg-sky-800', 'bg-amber-800'][i % 4] + ' text-white rounded-xl py-2.5 px-3.5 h-full flex flex-col justify-between'}>
+            <p className="text-[10px] font-bold uppercase tracking-wider opacity-85 truncate">{label}</p>
+            <strong className="text-base sm:text-lg font-mono font-black tabular-nums break-words mt-0.5">{value}</strong>
           </article>
         ))}
       </div>
       {alerts.length === 0 ? (
-        <p className="flex items-center gap-2">
-          <CheckCircle2 size={15} /> No exceptions in the available records.
+        <p className="flex items-center gap-2 text-xs font-semibold">
+          <CheckCircle2 size={15} className="text-emerald-600" /> No exceptions in the available records.
         </p>
       ) : (
-        <div className="grid md:grid-cols-2 gap-2">
-          {alerts.slice(0, compact ? 2 : more ? alerts.length : 6).map(([title, detail, target], i) => (
-            <button key={i} className={theme.subtleBg + ' text-left flex justify-between gap-2 items-center p-3 rounded-xl'} onClick={() => go(target)}>
-              <span>
-                <b>{title}</b>
-                <span className="block font-normal mt-1">{detail}</span>
-              </span>
-              <ArrowUpRight className="shrink-0" size={16} />
-            </button>
-          ))}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
+          {visibleAlerts.map(([title, detail, target], i) => {
+            const isOddLast = visibleAlerts.length % 2 === 1 && i === visibleAlerts.length - 1;
+            return (
+              <button
+                key={i}
+                type="button"
+                className={`${theme.subtleBg} ${isOddLast ? 'md:col-span-2' : ''} h-full text-left flex justify-between gap-3 items-center px-3.5 py-2.5 rounded-xl cursor-pointer hover:shadow-sm transition`}
+                onClick={() => go(target)}
+              >
+                <span className="min-w-0">
+                  <b className="text-xs block truncate">{title}</b>
+                  <span className="block text-[11px] font-normal opacity-80 mt-0.5">{detail}</span>
+                </span>
+                <ArrowUpRight className="shrink-0 opacity-70" size={16} />
+              </button>
+            );
+          })}
         </div>
       )}
-      {alerts.length > (compact ? 2 : 6) && !more && <button onClick={() => (compact ? go('ceo') : set(true))}>Review all {alerts.length} items</button>}
+      {alerts.length > (compact ? 2 : 6) && !more && (
+        <button type="button" className="text-xs font-bold text-indigo-700 hover:underline cursor-pointer" onClick={() => (compact ? go('ceo') : set(true))}>
+          Review all {alerts.length} items →
+        </button>
+      )}
       {!compact && (
         <>
           <details>

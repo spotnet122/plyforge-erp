@@ -144,12 +144,12 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
         </div>
       </div>
 
-      {/* Tight 4-Card KPI Grid */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+      {/* Tight Symmetric 4-Card KPI Grid */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 items-stretch">
         {showCommercial ? (
           <div
             onClick={() => onNavigate('billing')}
-            className={`${theme.cardBg} rounded-2xl p-3.5 border-t-4 border-t-indigo-600 cursor-pointer hover:shadow-md transition min-w-0`}
+            className={`${theme.cardBg} h-full flex flex-col justify-between rounded-2xl p-3.5 border-t-4 border-t-indigo-600 cursor-pointer hover:shadow-md transition min-w-0`}
           >
             <div className="flex items-center justify-between gap-2">
               <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${theme.textMuted}`}>Net billing · all time</span>
@@ -234,10 +234,10 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
         </div>
       </div>
 
-      {/* Dual Split & Alerts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      {/* Symmetric Dual Split & Alerts Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
         {showCommercial && (
-          <div className={`lg:col-span-7 ${theme.cardBg} rounded-2xl p-4 space-y-3`}>
+          <div className={`h-full flex flex-col justify-between ${theme.cardBg} rounded-2xl p-4 space-y-3`}>
             <div className="flex items-center justify-between gap-2">
               <h3 className={`font-extrabold text-xs sm:text-sm flex items-center gap-1.5 ${theme.textMain}`}>
                 <TrendingUp className="w-4 h-4 text-orange-500 shrink-0" />
@@ -287,7 +287,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
           </div>
         )}
 
-        <div className={`${!showCommercial ? 'lg:col-span-12' : 'lg:col-span-5'} ${theme.cardBg} rounded-2xl p-4 space-y-2.5`}>
+        <div className={`${!showCommercial ? 'lg:col-span-2' : ''} h-full flex flex-col ${theme.cardBg} rounded-2xl p-4 space-y-2.5`}>
           <div className="flex items-center justify-between gap-2">
             <h3 className={`font-extrabold text-xs sm:text-sm flex items-center gap-1.5 ${theme.textMain}`}>
               <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />

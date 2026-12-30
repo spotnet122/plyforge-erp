@@ -26,7 +26,7 @@ function gstRegister(data) {
     }));
   return [...bills.map((b) => ({ ...b, subTaxable: invoiceBeforeTax(b) })), ...notes];
 }
-export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme, activeRole = 'OWNER', showToast, controlledSubTab, onSubTabChange, onOpenUserAdmin }) {
+export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme, activeRole = 'OWNER', showToast, controlledSubTab, onSubTabChange, onOpenUserAdmin, onLogout }) {
   const [internalSubTab, setInternalSubTab] = useState('accounts'); // 'accounts' | 'ca' | 'themes'
   const subTab = controlledSubTab || internalSubTab;
   const setSubTab = onSubTabChange || setInternalSubTab;
@@ -534,15 +534,26 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
               <p className={theme.textMuted}>
                 Manage the single Operator account, reset codes, permissions, and review the full factory activity log.
               </p>
-              {onOpenUserAdmin && (
-                <button
-                  type="button"
-                  onClick={onOpenUserAdmin}
-                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black cursor-pointer"
-                >
-                  Open Staff &amp; Access Manager
-                </button>
-              )}
+              <div className="flex flex-wrap gap-2">
+                {onOpenUserAdmin && (
+                  <button
+                    type="button"
+                    onClick={onOpenUserAdmin}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black cursor-pointer"
+                  >
+                    Open Staff &amp; Access Manager
+                  </button>
+                )}
+                {onLogout && (
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    className="px-3.5 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-black cursor-pointer"
+                  >
+                    Sign Out
+                  </button>
+                )}
+              </div>
               <label className={`flex items-start gap-2 pt-2 border-t border-stone-200/70 cursor-pointer ${theme.textSoft}`}>
                 <input
                   type="checkbox"

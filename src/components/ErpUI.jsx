@@ -97,11 +97,11 @@ export function TabBar({ items, active, onChange, theme, accentCls = 'bg-emerald
 export function KpiRow({ items, theme, cols = 'grid-cols-2 lg:grid-cols-4' }) {
   const t = themeOf(theme);
   return (
-    <div className={`grid ${cols} gap-3`}>
+    <div className={`grid ${cols} gap-3 items-stretch`}>
       {items.map((item) => (
         <div
           key={item.label}
-          className={`${t.cardBg} rounded-2xl px-3.5 py-3 border-t-[3px] ${KPI_BORDER[item.tone] || KPI_BORDER.emerald} min-w-0`}
+          className={`${t.cardBg} h-full flex flex-col justify-between rounded-2xl px-3.5 py-3 border-t-[3px] ${KPI_BORDER[item.tone] || KPI_BORDER.emerald} min-w-0`}
         >
           <div className={`text-[10px] font-bold uppercase tracking-wider truncate ${t.textMuted}`}>{item.label}</div>
           <div className={`mt-1 text-base sm:text-lg font-black font-mono tabular-nums truncate ${item.valueCls || t.textMain}`}>
@@ -125,7 +125,7 @@ export function StatusBadge({ children, tone = 'stone' }) {
 export function DataCard({ title, subtitle, search, onSearch, searchPlaceholder = 'Search...', toolbar, children, theme }) {
   const t = themeOf(theme);
   return (
-    <section className={`${t.cardBg} rounded-2xl overflow-hidden`}>
+    <section className={`${t.cardBg} h-full flex flex-col rounded-2xl overflow-hidden`}>
       <div className={`px-4 py-3 border-b ${t.isDark ? 'border-amber-900/35' : 'border-stone-200/80'} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5`}>
         <div className="min-w-0">
           <h3 className={`text-xs font-black uppercase tracking-wider truncate ${t.textMain}`}>{title}</h3>
