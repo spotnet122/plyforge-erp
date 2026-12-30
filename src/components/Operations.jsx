@@ -648,7 +648,9 @@ export function Briefing({ data, theme, go, compact = false }) {
   const [more, set] = useState(false);
   const plan = forecast(data);
   const { alerts, metrics, team, stock } = briefing(data);
-  const visibleAlerts = alerts.slice(0, compact ? 2 : more ? alerts.length : 6);
+  const slotAlert = metrics.length % 4 === 3 ? alerts[0] || null : null;
+  const remainingAlerts = slotAlert ? alerts.slice(1) : alerts;
+  const visibleAlerts = remainingAlerts.slice(0, compact ? 2 : more ? remainingAlerts.length : 6);
   return (
     <section className={`${panel(theme)} space-y-3`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -659,17 +661,33 @@ export function Briefing({ data, theme, go, compact = false }) {
       </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
         {metrics.map(([label, value], i) => (
-          <article key={label} className={['bg-emerald-700', 'bg-indigo-700', 'bg-sky-800', 'bg-amber-800'][i % 4] + ' text-white rounded-xl py-2.5 px-3.5 h-full flex flex-col justify-between'}>
+          <article key={label} className={['bg-emerald-700', 'bg-indigo-700', 'bg-sky-800', 'bg-amber-800'][i % 4] + ' text-white rounded-xl py-2.5 px-3.5 h-full flex flex-col justify-between min-w-0'}>
             <p className="text-[10px] font-bold uppercase tracking-wider opacity-85 truncate">{label}</p>
             <strong className="text-base sm:text-lg font-mono font-black tabular-nums break-words mt-0.5">{value}</strong>
           </article>
         ))}
+        {metrics.length % 4 === 3 && (slotAlert ? (
+          <button
+            type="button"
+            onClick={() => go(slotAlert[2])}
+            className="bg-rose-700 hover:bg-rose-800 text-white rounded-xl py-2.5 px-3.5 h-full flex flex-col justify-between text-left cursor-pointer transition min-w-0"
+          >
+            <span className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider opacity-90">
+              <span className="truncate">Action Needed</span>
+              <ArrowUpRight className="shrink-0" size={13} />
+            </span>
+            <strong className="text-xs sm:text-sm font-black leading-snug line-clamp-2 mt-0.5">{slotAlert[0]}</strong>
+          </button>
+        ) : (
+          <article className="bg-emerald-800 text-white rounded-xl py-2.5 px-3.5 h-full flex flex-col justify-between min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-wider opacity-85 truncate">Status</p>
+            <strong className="text-xs sm:text-sm font-black flex items-center gap-1.5 mt-0.5">
+              <CheckCircle2 size={15} className="shrink-0" /> All clear
+            </strong>
+          </article>
+        ))}
       </div>
-      {alerts.length === 0 ? (
-        <p className="flex items-center gap-2 text-xs font-semibold">
-          <CheckCircle2 size={15} className="text-emerald-600" /> No exceptions in the available records.
-        </p>
-      ) : (
+      {remainingAlerts.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
           {visibleAlerts.map(([title, detail, target], i) => {
             const isOddLast = visibleAlerts.length % 2 === 1 && i === visibleAlerts.length - 1;
@@ -690,7 +708,7 @@ export function Briefing({ data, theme, go, compact = false }) {
           })}
         </div>
       )}
-      {alerts.length > (compact ? 2 : 6) && !more && (
+      {remainingAlerts.length > (compact ? 2 : 6) && !more && (
         <button type="button" className="text-xs font-bold text-indigo-700 hover:underline cursor-pointer" onClick={() => (compact ? go('ceo') : set(true))}>
           Review all {alerts.length} items →
         </button>
