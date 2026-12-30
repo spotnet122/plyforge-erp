@@ -24,6 +24,7 @@ import { apiClient } from './services/apiClient';
 import AuthScreen from './components/AuthScreen';
 import UserAdminModal from './components/UserAdminModal';
 import { ERP_THEMES } from './utils/themes';
+import { TabBar } from './components/ErpUI.jsx';
 import PrintBillModal from './components/PrintBillModal';
 import PrintPayslipModal from './components/PrintPayslipModal';
 import PrintPassbookModal from './components/PrintPassbookModal';
@@ -372,7 +373,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
   const [initialBillMode, setInitialBillMode] = useState('GST');
   const [salesSubTab, setSalesSubTab] = useState('new');
   const [accountsSubTab, setAccountsSubTab] = useState('accounts');
-  const [profitSubTab, setProfitSubTab] = useState('ceo');
+  const [profitSubTab, setProfitSubTab] = useState('radar');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const wasSaving = React.useRef(saving);
@@ -440,7 +441,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
     const mapped =
       navId === 'dispatch' ? { nav: 'billing', sales: 'more' }
       : navId === 'workforce' ? { nav: 'accounts', accounts: 'staff' }
-      : navId === 'ceo' ? { nav: activeRole === 'OWNER' ? 'insights' : 'dashboard', profit: 'ceo' }
+      : navId === 'ceo' ? { nav: activeRole === 'OWNER' ? 'insights' : 'dashboard', profit: 'radar' }
       : { nav: navId };
     if (visibleNav.some((n) => n.id === mapped.nav)) {
       if (mapped.sales) setSalesSubTab(mapped.sales);
@@ -677,26 +678,28 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
               )}
               {activeNav === 'insights' && activeRole === 'OWNER' && (
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-violet-950/10 border border-violet-500/20 w-fit">
-                    {[
-                      { id: 'ceo', label: 'Profit Summary & Advice' },
-                      { id: 'analytics', label: 'Deep Analytics' },
-                    ].map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setProfitSubTab(t.id)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap cursor-pointer transition ${
-                          profitSubTab === t.id ? 'bg-violet-600 text-white shadow' : `${theme.textSoft} hover:bg-violet-500/10`
-                        }`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
+                  <div className={`${theme.cardBg} rounded-2xl p-3.5 space-y-2.5`}>
+                    <div>
+                      <h2 className={`text-base font-black leading-tight ${theme.textMain}`}>Profit &amp; Advice</h2>
+                      <p className={`text-[11px] ${theme.textMuted}`}>Owner-only growth radar, PO differences, contractor accountability &amp; deep analytics.</p>
+                    </div>
+                    <TabBar
+                      theme={theme}
+                      active={profitSubTab === 'ceo' ? 'radar' : profitSubTab}
+                      onChange={setProfitSubTab}
+                      accentCls="bg-violet-600 text-white shadow-sm"
+                      items={[
+                        { id: 'radar', label: 'Growth Radar' },
+                        { id: 'decisions', label: 'Decisions & Actions' },
+                        { id: 'cash', label: 'Cash vs Margin' },
+                        { id: 'planner', label: 'Capacity Planner' },
+                        { id: 'analytics', label: 'Deep Analytics' },
+                      ]}
+                    />
                   </div>
-                  {profitSubTab === 'ceo' ? (
+                  {profitSubTab !== 'analytics' ? (
                     <div className="space-y-4">
-                      <Briefing data={data} theme={theme} go={handleNavigate} />
+                      {(profitSubTab === 'radar' || profitSubTab === 'ceo') && <Briefing data={data} theme={theme} go={handleNavigate} />}
                       <FactoryCEOPage
                         data={data}
                         theme={theme}
@@ -705,6 +708,8 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                         onNavigate={handleNavigate}
                         onSaveAction={(action) => factoryStore.saveCEOAction(action)}
                         onSaveSettings={(patch) => factoryStore.updateSettings(patch)}
+                        controlledTab={profitSubTab === 'ceo' ? 'radar' : profitSubTab}
+                        hideHeader
                       />
                       <details className={`${theme.cardBg} rounded-2xl p-3`}>
                         <summary className={`cursor-pointer text-xs font-black ${theme.textMain}`}>More Owner Tools (Targets, Plans &amp; Record Search)</summary>

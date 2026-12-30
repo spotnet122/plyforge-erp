@@ -17,8 +17,10 @@ const fields = [
   ['unitsPerCycle', 'Units / cycle'],
   ['plannedLossPct', 'Expected reject %'],
 ];
-export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, onSaveAction, onSaveSettings }) {
-  const [ceoTab, setCeoTab] = useState('radar'); // 'radar' | 'decisions' | 'cash' | 'planner'
+export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, onSaveAction, onSaveSettings, controlledTab, hideHeader = false }) {
+  const [internalTab, setInternalTab] = useState('radar'); // 'radar' | 'decisions' | 'cash' | 'planner'
+  const ceoTab = controlledTab || internalTab;
+  const setCeoTab = setInternalTab;
   const [day, setDay] = useState(todayISO),
     [sku, setSku] = useState(''),
     [inputs, setInputs] = useState({}),
@@ -50,6 +52,7 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
   ];
   return (
     <main className="space-y-4">
+      {!hideHeader && (
       <PageHeader
         icon={Sparkles}
         iconCls="bg-violet-100 text-violet-700"
@@ -74,6 +77,7 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
           />
         }
       />
+      )}
 
       {ceoTab === 'radar' && (
         <div className="space-y-4">
