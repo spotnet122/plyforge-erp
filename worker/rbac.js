@@ -1,25 +1,16 @@
 export const ROLES = ['OWNER', 'OPERATOR'];
 
-// Owner oversees all reports, settings, backups, and sensitive overrides.
-// Operator handles all daily factory work, expenses, cash entries, and payouts,
-// but cannot delete/void records, alter rates/stock manually, edit settings,
-// or touch Factory CEO / backup restore controls.
+// Owner exclusively controls User Access, Settings, Backups/Export/Reset,
+// Factory CEO, and Full Profit/Margin Analytics.
+// Operator handles all day-to-day factory operations; cancellations, voids,
+// stock adjustments, and corrections remain reason-required and audited.
 export const OWNER_ONLY_COMMANDS = new Set([
   'startEmptyFactory',
   'importBackupJSON',
   'updateSettings',
-  'deleteExpense',
   'saveCEOAction',
   'saveCEOOperations',
   'saveWorkRate',
-  'voidBill',
-  'cancelSalesOrder',
-  'cancelPurchaseOrder',
-  'cancelShipment',
-  'cancelChallan',
-  'adjustFinishedStock',
-  'updateFinishedRate',
-  'correctPaidShift',
   'settlePayrollCorrection',
 ]);
 

@@ -292,7 +292,7 @@ export default function StockPage({ data, theme, activeRole = 'OWNER', showToast
                 <th className="px-3 py-2.5 text-right">Stock</th>
                 <th className="px-3 py-2.5 text-right">Rate/Sq.Ft</th>
                 <th className="px-3 py-2.5 text-right">Sheet ₹</th>
-                {isOwner && <th className="px-3 py-2.5 text-center">Adjust</th>}
+                <th className="px-3 py-2.5 text-center">Adjust</th>
               </tr>
             </thead>
             <tbody className={`divide-y ${theme.divideCls}`}>
@@ -320,11 +320,7 @@ export default function StockPage({ data, theme, activeRole = 'OWNER', showToast
                       <div className={`text-[10px] ${theme.textMuted}`}>{totalArea.toLocaleString('en-IN')} sf</div>
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                      {isOwner ? (
-                        <StockRateEditor product={p} theme={theme} />
-                      ) : (
-                        <span className={`font-mono font-bold text-xs ${theme.textMain}`}>{fmtINR(p.ratePerSqFt)}</span>
-                      )}
+                      <StockRateEditor product={p} theme={theme} />
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono">
                       <div className={`font-black ${theme.textMain}`}>{fmtINR(perSheetRate)}</div>
@@ -334,7 +330,6 @@ export default function StockPage({ data, theme, activeRole = 'OWNER', showToast
                         </div>
                       )}
                     </td>
-                    {isOwner && (
                     <td className="px-3 py-2.5 text-center whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
                         <button
@@ -355,7 +350,6 @@ export default function StockPage({ data, theme, activeRole = 'OWNER', showToast
                         </button>
                       </div>
                     </td>
-                    )}
                   </tr>
                 );
               })}

@@ -633,7 +633,6 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
                             </div>
                           );
                         })}
-                        {activeRole === 'OWNER' && (
                         <form
                           className="grid gap-2 py-2"
                           onSubmit={(e) => {
@@ -676,7 +675,6 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
                           <small>The original amount stays paid. Keep overtime and assigned work within the same 24-hour day. Any difference is tracked separately; a correction does not itself pay or collect money.</small>
                           <button className="font-bold border rounded-lg p-1">Record correction</button>
                         </form>
-                        )}
                       </details>
                     )}
                   </div>

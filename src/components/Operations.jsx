@@ -400,7 +400,7 @@ export function Challans({ data: d, theme, activeRole = 'OWNER', showToast }) {
             rows={[[c.date, c.party, c.destination, c.product, c.qty, c.vehicle]]}
             summary={[c.purpose, c.reference, c.closedOn, c.reason].filter(Boolean).join(' · ')}
           />
-          {c.status === 'OUT' && activeRole === 'OWNER' && (
+          {c.status === 'OUT' && (
             <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.cancelChallan({ id: c.id, ...v, returned: v.action === 'Return' }), showToast)}>
               <select aria-label="Action" name="action">
                 <option>Return</option>

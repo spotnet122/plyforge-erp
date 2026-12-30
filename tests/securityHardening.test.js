@@ -236,18 +236,13 @@ test('setup key mismatch, password bounds, forgot cooldown, reset role guard, lo
   assert.equal((await op('factory/records?kind=lots')).status, 403);
   const version = (await op('factory/version')).version;
   for (const [name, args] of [
+    ['startEmptyFactory', []],
+    ['importBackupJSON', ['{}']],
     ['updateSettings', [{ factoryName: 'Hacked' }]],
-    ['deleteExpense', ['missing', 'remove']],
-    ['voidBill', ['missing', 'cancel']],
-    ['cancelSalesOrder', ['missing', 'cancel']],
-    ['cancelPurchaseOrder', ['missing']],
-    ['cancelShipment', [{ billId: 'missing', shipmentId: 'missing', reason: 'cancel' }]],
-    ['cancelChallan', [{ id: 'missing', reason: 'cancel' }]],
-    ['adjustFinishedStock', ['missing', -5, 'tamper']],
-    ['updateFinishedRate', ['missing', 1]],
-    ['correctPaidShift', [{ payoutId: 'missing' }]],
-    ['settlePayrollCorrection', [{ payoutId: 'missing' }]],
     ['saveCEOAction', [{ title: 'CEO' }]],
+    ['saveCEOOperations', ['fuel', {}]],
+    ['saveWorkRate', [{ skuId: 'x', rate: 1 }]],
+    ['settlePayrollCorrection', [{ payoutId: 'missing' }]],
   ]) {
     const blocked = await op('factory/state', {
       expectedVersion: version,
@@ -255,7 +250,7 @@ test('setup key mismatch, password bounds, forgot cooldown, reset role guard, lo
     }, 'PUT');
     assert.equal(blocked.status, 403, `OPERATOR must be blocked from ${name}`);
   }
-  // Daily entry commands including expenses/cash stay allowed for OPERATOR (400 business check, not 403)
+  // Daily entry commands including expenses/cash stay allowed for OPERATOR
   for (const [name, args] of [
     ['addExpense', [{ amount: 50, title: 'Tea' }]],
     ['recordCash', [{ amount: 100, date: '2026-12-30', kind: 'Opening cash', note: 'Start' }]],

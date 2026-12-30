@@ -824,7 +824,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
                             {status}
                           </span>
                         </div>
-                        {activeRole === 'OWNER' && !['Received', 'Closed'].includes(status) && (
+                        {!['Received', 'Closed'].includes(status) && (
                           <button
                             type="button"
                             onClick={() => {

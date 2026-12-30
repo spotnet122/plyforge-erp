@@ -1029,7 +1029,7 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
                               <Wallet className="w-3 h-3" /> Pay
                             </button>
                           )}
-                          {isOwner && b.status !== 'VOID' && (
+                          {b.status !== 'VOID' && (
                             <button
                               type="button"
                               onClick={() => {
@@ -1216,24 +1216,22 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
                           Bill as {type === 'GST' ? 'GST' : 'Non-GST Bill'}
                         </button>
                       ))}
-                      {isOwner && (
-                        <button
-                          type="button"
-                          className="rounded-lg bg-rose-100 px-2.5 py-1 font-bold text-rose-800"
-                          onClick={() => {
-                            const reason = window.prompt('Reason to cancel sales order');
-                            if (reason !== null)
-                              try {
-                                factoryStore.cancelSalesOrder(order.id, reason);
-                                showToast('Sales order cancelled.');
-                              } catch (error) {
-                                showToast(error.message, true);
-                              }
-                          }}
-                        >
-                          Cancel
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="rounded-lg bg-rose-100 px-2.5 py-1 font-bold text-rose-800"
+                        onClick={() => {
+                          const reason = window.prompt('Reason to cancel sales order');
+                          if (reason !== null)
+                            try {
+                              factoryStore.cancelSalesOrder(order.id, reason);
+                              showToast('Sales order cancelled.');
+                            } catch (error) {
+                              showToast(error.message, true);
+                            }
+                        }}
+                      >
+                        Cancel
+                      </button>
                     </div>
                   )}
                   {order.status === 'BILLED' && <span className="font-semibold text-emerald-800">Invoice {order.billNumber}</span>}

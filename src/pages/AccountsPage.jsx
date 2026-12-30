@@ -308,25 +308,23 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
                       </div>
                       <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
                         <strong className="font-mono text-rose-600">{fmtINR(exp.amount)}</strong>
-                        {activeRole === 'OWNER' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const reason = window.prompt('Reason to void this expense');
-                              if (reason === null) return;
-                              try {
-                                factoryStore.deleteExpense(exp.id, reason);
-                                showToast('Expense voided with a reason.');
-                              } catch (error) {
-                                showToast(error.message, true);
-                              }
-                            }}
-                            className="text-stone-400 hover:text-rose-600 cursor-pointer"
-                            title="Void expense with reason"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const reason = window.prompt('Reason to void this expense');
+                            if (reason === null) return;
+                            try {
+                              factoryStore.deleteExpense(exp.id, reason);
+                              showToast('Expense voided with a reason.');
+                            } catch (error) {
+                              showToast(error.message, true);
+                            }
+                          }}
+                          className="text-stone-400 hover:text-rose-600 cursor-pointer"
+                          title="Void expense with reason"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   ))}
