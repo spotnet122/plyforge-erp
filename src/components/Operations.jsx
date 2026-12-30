@@ -4,7 +4,9 @@ import { factoryStore as store } from '../services/factoryStore.js';
 import { todayISO, fmtINR, round2, exportRowsToCSV } from '../utils/plywoodMath.js';
 import { sum, dueFor, priceJob } from '../utils/finance.js';
 import { forecast, bookRows, briefing, custody } from '../utils/control.js';
+import { ModalTrigger } from './ErpUI.jsx';
 import { Printer, Download, ArrowUpRight, CheckCircle2 } from 'lucide-react';
+const OperatorGuideContent = React.lazy(() => import('./OperatorGuide.jsx'));
 
 function panel(t) {
   return 'ops ' + t.cardBg + ' ' + t.textMain + ' rounded-2xl p-4 mb-3 text-xs space-y-3 shadow-sm';
@@ -116,8 +118,8 @@ export function Crew({ data: d, theme, showToast }) {
     [date, setDate] = useState(todayISO());
   const rows = (d.assignments || []).filter((a) => a.date === date && (filter === 'all' || (filter === 'company' ? !a.sourceId : a.sourceId === filter)));
   return (
-    <details className={panel(theme)}>
-      <summary>Daily work allocation · company &amp; contractor</summary>
+    <div className="mb-3">
+      <ModalTrigger theme={theme} label="Daily work allocation · company & contractor" title="Daily Work Allocation" maxWidth="max-w-3xl" buttonCls={panel(theme) + ' w-full justify-between font-extrabold cursor-pointer hover:shadow-md transition mb-0'}>
       <p>Assign hours to tasks separately from attendance. A worker may split the day across jobs.</p>
       <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.assignWorker(v), showToast)}>
         <Items list={d.employees} name="empId" label="Worker" />
@@ -167,7 +169,8 @@ export function Crew({ data: d, theme, showToast }) {
         ])}
         summary={sum(rows, (a) => a.hours) + ' worker hours'}
       />
-    </details>
+      </ModalTrigger>
+    </div>
   );
 }
 export function JobLedger({ data: d, theme, showToast }) {
@@ -188,8 +191,8 @@ export function JobLedger({ data: d, theme, showToast }) {
   ].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
   const rows = custody(d).filter((r) => !id || id === r.contractorId);
   return (
-    <details className={panel(theme)}>
-      <summary>Contract rates, custody &amp; passbook · {fmtINR(sum(rows, (r) => r.value))} held</summary>
+    <div className="mb-3">
+      <ModalTrigger theme={theme} label={`Contract rates, custody & passbook · ${fmtINR(sum(rows, (r) => r.value))} held`} title="Contract Rates, Custody & Passbook" maxWidth="max-w-4xl" buttonCls={panel(theme) + ' w-full justify-between font-extrabold cursor-pointer hover:shadow-md transition mb-0'}>
       <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.saveWorkRate(v), showToast)}>
         <Items list={d.contractors} name="contractorId" label="Contractor" />
         <Items list={d.finishedProducts} name="productId" label="Product" />
@@ -240,21 +243,21 @@ export function JobLedger({ data: d, theme, showToast }) {
         summary={'Ledger movement ' + fmtINR(sum(ledger, (r) => r[4]))}
       />
       {jobs.map((j) => (
-        <details key={j.id}>
-          <summary>
-            {j.number} · {j.contractorName} · {j.date}
-          </summary>
-          <Report
-            title={'Material issue slip · ' + j.number}
-            company={d.settings}
-            slip
-            headers={['Material', 'Quantity', 'Unit']}
-            rows={j.materials.map((m) => [m.name, m.qty, m.unit])}
-            summary={[j.date, j.contractorName, j.note].join(' · ')}
-          />
-        </details>
+        <div key={j.id} className="inline-block mr-2 mb-2">
+          <ModalTrigger theme={theme} label={`${j.number} · ${j.contractorName} · ${j.date}`} title={`Material Issue Slip · ${j.number}`} maxWidth="max-w-2xl">
+            <Report
+              title={'Material issue slip · ' + j.number}
+              company={d.settings}
+              slip
+              headers={['Material', 'Quantity', 'Unit']}
+              rows={j.materials.map((m) => [m.name, m.qty, m.unit])}
+              summary={[j.date, j.contractorName, j.note].join(' · ')}
+            />
+          </ModalTrigger>
+        </div>
       ))}
-    </details>
+      </ModalTrigger>
+    </div>
   );
 }
 export function JobRates({ data: d, selectedJob: j, field, outputs, lines, setLines, costs, setCosts }) {
@@ -302,8 +305,7 @@ export function JobRates({ data: d, selectedJob: j, field, outputs, lines, setLi
           </div>
         );
       })}
-      <details>
-        <summary>Allocate recorded company expenses</summary>
+      <ModalTrigger label="Allocate recorded company expenses" title="Allocate Company Expenses" maxWidth="max-w-xl">
         {d.expenses
           .filter((e) => e.status !== 'VOID' && !d.contractJobs.some((x) => x.expenseIds?.includes(e.id)))
           .map((e) => (
@@ -316,7 +318,7 @@ export function JobRates({ data: d, selectedJob: j, field, outputs, lines, setLi
               {e.date} · {e.title} · {fmtINR(e.amount)}
             </label>
           ))}
-      </details>
+      </ModalTrigger>
     </div>
   );
 }
@@ -369,8 +371,8 @@ export function JobBalance({ job, field, button, run }) {
 
 export function Challans({ data: d, theme, activeRole = 'OWNER', showToast }) {
   return (
-    <details className={panel(theme)}>
-      <summary>Delivery challans · {d.challans?.filter((c) => c.status === 'OUT').length || 0} open</summary>
+    <div className="mb-3">
+      <ModalTrigger theme={theme} label={`Delivery challans · ${d.challans?.filter((c) => c.status === 'OUT').length || 0} open`} title="Delivery Challans (Non-Sale Movement)" maxWidth="max-w-3xl" buttonCls={panel(theme) + ' w-full justify-between font-extrabold cursor-pointer hover:shadow-md transition mb-0'}>
       <p>
         Independent non-sale movement. Available stock decreases until goods return. For a billed sale, use shipments below to avoid a second stock deduction.
       </p>
@@ -412,17 +414,15 @@ export function Challans({ data: d, theme, activeRole = 'OWNER', showToast }) {
           )}
         </article>
       ))}
-    </details>
+      </ModalTrigger>
+    </div>
   );
 }
 
 function Planning({ d, showToast }) {
   const view = forecast(d);
   return (
-    <details>
-      <summary>
-        7-day plan · {fmtINR(view.commitments)} committed · {fmtINR(view.expected)} expected
-      </summary>
+    <ModalTrigger label={`7-day plan · ${fmtINR(view.commitments)} committed · ${fmtINR(view.expected)} expected`} title="7-Day Cash Plan" maxWidth="max-w-2xl">
       <p className="my-2">
         {view.known
           ? view.gap > 0
@@ -451,7 +451,7 @@ function Planning({ d, showToast }) {
             <button onClick={() => store.closePlan(r.id)}>Mark closed</button>
           </div>
         ))}
-    </details>
+    </ModalTrigger>
   );
 }
 export function Books({ data: d, theme, showToast }) {
@@ -471,8 +471,8 @@ export function Books({ data: d, theme, showToast }) {
         type === (b.purchaseDetails?.documentType === 'GST_INVOICE' ? 'GST' : b.purchaseDetails?.documentType === 'INTERNAL_VOUCHER' ? 'NON_GST' : 'UNKNOWN'))
   );
   return (
-    <details className={panel(theme)}>
-      <summary>Cash &amp; bank · purchase returns · combined registers</summary>
+    <div className="mb-3">
+      <ModalTrigger theme={theme} label="Cash & bank · purchase returns · combined registers" title="Cash, Bank, Returns & Combined Registers" maxWidth="max-w-4xl" buttonCls={panel(theme) + ' w-full justify-between font-extrabold cursor-pointer hover:shadow-md transition mb-0'}>
       <div className="ops-form">
         <label>
           From <input type="date" value={from} onChange={(e) => start(e.target.value)} />
@@ -514,30 +514,30 @@ export function Books({ data: d, theme, showToast }) {
         <option value="NON_GST">GST · No</option>
         <option value="UNKNOWN">Unclassified purchases</option>
       </select>
-      <details>
-        <summary>Customer payment receipts · print &amp; allocation</summary>
+      <ModalTrigger theme={theme} label="Customer payment receipts · print & allocation" title="Customer Payment Receipts" maxWidth="max-w-3xl">
+        <div className="space-y-2">
         {d.partyPayments.filter(dated).map((r) => (
-          <details key={r.id}>
-            <summary>
-              {r.date} · {r.partyName} · {fmtINR(r.amount)}
-            </summary>
-            <Report
-              company={company}
-              title={'Payment receipt · ' + r.id}
-              headers={['Date', 'Party', 'Mode', 'Received ₹']}
-              rows={[[r.date, r.partyName, r.mode, r.amount]]}
-              summary={[
-                r.note,
-                ...(r.allocations || []).map((a) => a.billNumber + ' ' + fmtINR(a.amount)),
-                r.openingApplied ? 'Opening balance ' + fmtINR(r.openingApplied) : '',
+          <div key={r.id} className="inline-block mr-2 mb-2">
+            <ModalTrigger theme={theme} label={`${r.date} · ${r.partyName} · ${fmtINR(r.amount)}`} title={`Payment Receipt · ${r.id}`} maxWidth="max-w-2xl">
+              <Report
+                company={company}
+                title={'Payment receipt · ' + r.id}
+                headers={['Date', 'Party', 'Mode', 'Received ₹']}
+                rows={[[r.date, r.partyName, r.mode, r.amount]]}
+                summary={[
+                  r.note,
+                  ...(r.allocations || []).map((a) => a.billNumber + ' ' + fmtINR(a.amount)),
+                  r.openingApplied ? 'Opening balance ' + fmtINR(r.openingApplied) : '',
               ]
                 .filter(Boolean)
                 .join(' · ')}
               slip
-            />
-          </details>
+              />
+            </ModalTrigger>
+          </div>
         ))}
-      </details>
+        </div>
+      </ModalTrigger>
       <Report
         company={company}
         title="Sales register"
@@ -553,8 +553,7 @@ export function Books({ data: d, theme, showToast }) {
           dueFor(d, b),
         ])}
       />
-      <details>
-        <summary>Supplier payments and balances</summary>
+      <ModalTrigger theme={theme} label="Supplier payments and balances" title="Supplier Payments & Balances" maxWidth="max-w-3xl">
         <Report
           company={company}
           title="Supplier ledger"
@@ -569,7 +568,7 @@ export function Books({ data: d, theme, showToast }) {
           ])}
           summary="Lifetime totals · current balance includes opening dues"
         />
-      </details>
+      </ModalTrigger>
       <Report
         company={company}
         title="Purchase register"
@@ -609,8 +608,7 @@ export function Books({ data: d, theme, showToast }) {
         <input aria-label="Reason" required name="reason" placeholder="Reason" />
         <button>Post debit note</button>
       </form>
-      <details>
-        <summary>Receive a supplier refund</summary>
+      <ModalTrigger theme={theme} label="Receive a supplier refund" title="Receive Supplier Refund" maxWidth="max-w-lg">
         <p>Leave unused credits on the supplier account or record cash actually received.</p>
         <form className="ops-form" onSubmit={(e) => submit(e, (v) => store.receiveSupplierRefund(v), showToast, 'Refund recorded')}>
           <select aria-label="Debit note" required name="returnId">
@@ -631,7 +629,7 @@ export function Books({ data: d, theme, showToast }) {
           </select>
           <button>Receive refund</button>
         </form>
-      </details>{' '}
+      </ModalTrigger>{' '}
       <Report
         company={company}
         title="Debit notes"
@@ -640,7 +638,8 @@ export function Books({ data: d, theme, showToast }) {
           .filter(dated)
           .map((n) => [n.date, n.number, n.grn, n.qty, n.tax, n.total, n.refunded || 0, n.valuationVariance || 0, n.reason])}
       />
-    </details>
+      </ModalTrigger>
+    </div>
   );
 }
 
@@ -715,18 +714,11 @@ export function Briefing({ data, theme, go, compact = false }) {
       )}
       {!compact && (
         <>
-          <details>
-            <summary>काम कैसे करें? · Operator guide</summary>
-            <ol className="list-decimal ml-5 space-y-2 leading-relaxed mt-2">
-              <li>खरीद में Supplier और Raw Stock जोड़ें। माल आने पर GRN भरें। बिल पर GST है तो दर, दस्तावेज़ नंबर और भुगतान जाँचें।</li>
-              <li>सुखाने पर Contractors → 1. Drying / Sorting में lot, सूखी मात्रा और कंपनी के labour hours दर्ज करें। Payroll में काम के घंटे और हाज़िरी अलग रखें।</li>
-              <li>ठेकेदार को दिए हर item की slip बनाएँ। काम लौटने पर इस्तेमाल, वापसी और waste अलग भरें। बचा माल ठेकेदार के खाते में रहेगा।</li>
-              <li>काम का rate, मंजूर pieces और खर्च मिलाएँ। QC approval से ही तैयार stock और मजदूरी जुड़ेंगे। मजदूरी में शामिल worker को दोबारा salary न दें।</li>
-              <li>बिक्री का bill केवल एक बार बनाएँ। भेजते समय उसी bill से shipment बनाएँ। बिना बिक्री बाहर जा रहे माल के लिए अलग challan है।</li>
-              <li>बकाया वसूली एक ही जगह दर्ज करें। Khata में मिली राशि पुराने खुले bills में पहले लगती है। Accounts में receipt और balance मिलाएँ।</li>
-              <li>दिन के अंत में cash, bank, बाहर गया माल, pending jobs और अगले सात दिनों के भुगतान जाँचें।</li>
-            </ol>
-          </details>
+          <ModalTrigger theme={theme} label="Operator Guide · काम कैसे करें?" title="Operator Guide (English + हिन्दी)" maxWidth="max-w-5xl">
+            <React.Suspense fallback={<p className="p-4 text-xs">Loading guide...</p>}>
+              <OperatorGuideContent theme={theme} />
+            </React.Suspense>
+          </ModalTrigger>
           <p className="font-medium">
             7 days · payments {fmtINR(plan.commitments)} · expected collections {fmtINR(plan.expected)} ·{' '}
             {plan.known ? 'cash + bank ' + fmtINR(plan.cash + plan.bank) : 'opening or mode verification pending'}

@@ -261,3 +261,25 @@ export function Field({ label, hint, children, className = '' }) {
     </label>
   );
 }
+
+export function ModalTrigger({ label, title, subtitle, buttonCls, theme, maxWidth = 'max-w-3xl', children, className = '' }) {
+  const [open, setOpen] = React.useState(false);
+  const t = themeOf(theme);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={
+          buttonCls ||
+          `${t.subtleBg} ${t.textMain} px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center justify-between gap-2 cursor-pointer hover:shadow-sm transition ${className}`
+        }
+      >
+        {label}
+      </button>
+      <AppModal open={open} title={title || (typeof label === 'string' ? label : 'Details')} subtitle={subtitle} theme={theme} maxWidth={maxWidth} onClose={() => setOpen(false)}>
+        {typeof children === 'function' ? children(() => setOpen(false)) : children}
+      </AppModal>
+    </>
+  );
+}

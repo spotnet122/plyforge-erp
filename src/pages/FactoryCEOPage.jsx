@@ -145,7 +145,7 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
             />
           </DataCard>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
             <DataCard theme={t} title="Expense Spikes (MoM)">
               <DataTable
                 theme={t}
@@ -163,16 +163,27 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
               />
             </DataCard>
 
-            <div className={`${panel} flex flex-col justify-between`}>
-              <div className="space-y-1.5 text-xs">
-                <h3 className="font-black text-sm">Own Staff &amp; Party Touch Summary</h3>
-                <p><strong>{growthAll.staffing.activeStaffCount}</strong> own factory workers · {fmtINR(growthAll.staffing.activeWages)} wages · {growthAll.staffing.dryingHours} drying hrs</p>
-                <p className="font-bold text-indigo-700">{growthAll.staffing.verdict}</p>
-                <p className="pt-2 border-t border-stone-200/70">
-                  Parties — Regular: <strong>{growthAll.partySegments.regular.length}</strong> · New: <strong>{growthAll.partySegments.newParties.length}</strong> · Inactive (30d+): <strong className="text-amber-700">{growthAll.partySegments.inactive.length}</strong> · Overdue: <strong className="text-rose-700">{growthAll.partySegments.overdue.length}</strong>
-                </p>
+            <DataCard theme={t} title="Own Staff & Party Touch Summary" subtitle="Direct factory workers & customer relationship breakdown.">
+              <div className="p-4 space-y-3 text-xs h-full flex flex-col justify-between">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className={`rounded-xl p-3 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}>
+                    <div className="text-[10px] font-bold uppercase tracking-wide opacity-70">Own Workers</div>
+                    <div className="text-xl font-black font-mono mt-0.5">{growthAll.staffing.activeStaffCount}</div>
+                    <div className="text-[11px] opacity-75 mt-0.5">{growthAll.staffing.dryingHours} drying hrs · {fmtINR(growthAll.staffing.activeWages)}</div>
+                  </div>
+                  <div className={`rounded-xl p-3 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}>
+                    <div className="text-[10px] font-bold uppercase tracking-wide opacity-70">Staff Status</div>
+                    <div className="text-sm font-extrabold text-indigo-700 mt-1">{growthAll.staffing.verdict}</div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 gap-2 text-center">
+                  <div className={`rounded-xl p-2.5 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}><div className="text-base font-black font-mono">{growthAll.partySegments.regular.length}</div><div className="text-[10px] font-semibold opacity-75">Regular</div></div>
+                  <div className={`rounded-xl p-2.5 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}><div className="text-base font-black font-mono">{growthAll.partySegments.newParties.length}</div><div className="text-[10px] font-semibold opacity-75">New</div></div>
+                  <div className={`rounded-xl p-2.5 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}><div className="text-base font-black font-mono text-amber-700">{growthAll.partySegments.inactive.length}</div><div className="text-[10px] font-semibold opacity-75">Inactive</div></div>
+                  <div className={`rounded-xl p-2.5 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}><div className="text-base font-black font-mono text-rose-700">{growthAll.partySegments.overdue.length}</div><div className="text-[10px] font-semibold opacity-75">Overdue</div></div>
+                </div>
               </div>
-            </div>
+            </DataCard>
           </div>
 
           <CEOIntelligencePanel data={data} theme={t} day={day} showToast={showToast} onNavigate={onNavigate} onSaveSettings={onSaveSettings} />
@@ -422,38 +433,38 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
       )}
       </div>
       <div className={ceoTab === 'cash' ? 'space-y-4' : 'hidden'}>
-      <section className={panel}>
-        <h3 className="font-black">Margin is not cash</h3>
-        <p className="text-sm">
-          Cash in {fmtINR(insights.metrics.cashIn)} · Cash out {fmtINR(insights.metrics.cashOut)} · Customer dues {fmtINR(insights.metrics.receivables)} ·
-          Pay suppliers {fmtINR(insights.metrics.supplierDues)} · Due back from suppliers {fmtINR(insights.metrics.supplierRefundsDue)}
-        </p>
-        <p className="text-xs">Margins use current recorded SKU cost, not an audited historical lot cost. Missing cost is not treated as profit.</p>
-        <div className="overflow-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr>
-                <th align="left">Product</th>
-                <th align="right">Sales before tax</th>
-                <th align="right">Estimated margin</th>
-              </tr>
-            </thead>
-            <tbody>
-              {insights.products
-                .filter((p) => !sku || p.productId === sku)
-                .map((p) => (
-                  <tr key={p.productId} className="border-t">
-                    <td>
-                      {p.name} · {p.size}
-                    </td>
-                    <td align="right">{fmtINR(p.revenue)}</td>
-                    <td align="right">{p.estimatedMargin === null ? 'Cost missing' : fmtINR(p.estimatedMargin)}</td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+        <KpiRow
+          theme={t}
+          items={[
+            { label: 'Cash In', value: fmtINR(insights.metrics.cashIn), tone: 'emerald' },
+            { label: 'Cash Out', value: fmtINR(insights.metrics.cashOut), tone: 'rose' },
+            { label: 'Customer Dues', value: fmtINR(insights.metrics.receivables), tone: 'amber' },
+            { label: 'Pay Suppliers', value: fmtINR(insights.metrics.supplierDues), hint: `Refund due: ${fmtINR(insights.metrics.supplierRefundsDue)}`, tone: 'sky' },
+          ]}
+        />
+        <DataCard theme={t} title="Margin is Not Cash" subtitle="Margins use current recorded SKU cost, not audited historical lot cost. Missing cost is never treated as profit.">
+          <DataTable
+            theme={t}
+            minWidth="min-w-[520px]"
+            emptyText="No product sales recorded yet."
+            headers={[
+              { label: 'Product' },
+              { label: 'Sales before tax', align: 'right' },
+              { label: 'Estimated margin', align: 'right' },
+            ]}
+            rows={insights.products
+              .filter((p) => !sku || p.productId === sku)
+              .map((p) => (
+                <tr key={p.productId}>
+                  <td className="px-3.5 py-2 font-semibold">{p.name} · {p.size}</td>
+                  <td className="px-3.5 py-2 text-right font-mono">{fmtINR(p.revenue)}</td>
+                  <td className="px-3.5 py-2 text-right font-mono font-bold">
+                    {p.estimatedMargin === null ? <StatusBadge tone="amber">Cost missing</StatusBadge> : fmtINR(p.estimatedMargin)}
+                  </td>
+                </tr>
+              ))}
+          />
+        </DataCard>
       </div>
     </main>
   );

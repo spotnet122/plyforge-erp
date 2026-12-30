@@ -1,3 +1,4 @@
+import { ModalTrigger } from './ErpUI.jsx';
 import React, { useMemo, useState } from 'react';
 import { Copy, MessageCircle, Settings2, TrendingUp, AlertTriangle, Users, Fuel, PackageX } from 'lucide-react';
 import { buildCEOPlaybook, formatDailyCEOBrief, getCEORules } from '../utils/ceoIntelligence';
@@ -59,31 +60,30 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
     <div className="space-y-4">
       {/* Top KPI summary + Rules toggle */}
       <section className={card}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+          <div className="min-w-0">
             <h3 className={`text-sm font-black uppercase tracking-wide ${main}`}>CEO Profit Playbook &amp; Control Center</h3>
-            <p className={`text-xs ${muted}`}>Ranked by ₹ impact from your actual purchase, production, manpower, billing &amp; fuel records.</p>
+            <p className={`text-xs ${muted}`}>
+              Ranked by ₹ impact from actual records · {share?.text === briefText ? share.label : `Brief for ${day}`}
+            </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleCopyBrief}
-              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white cursor-pointer hover:bg-emerald-500"
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white cursor-pointer hover:bg-emerald-500 whitespace-nowrap"
             >
-              <Copy className="w-3.5 h-3.5" /> Copy Daily Brief
+              <Copy className="w-3.5 h-3.5" /> Copy Brief
             </button>
             <a
               onClick={() => setShare({ text: briefText, label: 'WhatsApp draft opened. Confirm sending in WhatsApp.' })}
               href={`https://wa.me/?text=${encodeURIComponent(briefText)}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg bg-green-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-green-600"
+              className="inline-flex items-center gap-1 rounded-lg bg-green-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-green-600 whitespace-nowrap"
             >
-              <MessageCircle className="w-3.5 h-3.5" /> Open WhatsApp draft
+              <MessageCircle className="w-3.5 h-3.5" /> WhatsApp Draft
             </a>
-            <p className="text-xs w-full">
-              {share?.text === briefText ? share.label : 'Brief generated for ' + day + '.'} Manual sharing only. Delivery is not tracked.
-            </p>{' '}
             {onSaveSettings && (
               <button
                 type="button"
@@ -91,7 +91,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
                   setRulesDraft(savedRules);
                   setShowRules((v) => !v);
                 }}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold cursor-pointer ${theme.subtleBg || 'bg-stone-50'} ${main}`}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap ${theme.subtleBg || 'bg-stone-50'} ${main}`}
               >
                 <Settings2 className="w-3.5 h-3.5" /> Rules
               </button>
@@ -99,7 +99,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
           <div
             className={`rounded-xl p-3 border ${playbook.leaksTotalRs > 0 ? 'border-rose-200 bg-rose-50 text-rose-950' : subtle}`}
           >
@@ -213,8 +213,8 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
       </section>
 
       {/* Manpower + Demand & Top Money-Makers */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className={card}>
+      <div className="grid gap-4 lg:grid-cols-2 items-stretch">
+        <section className={`${card} h-full flex flex-col`}>
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-cyan-600" />
             <h3 className={`text-xs font-black uppercase tracking-wider ${main}`}>Manpower vs Demand &amp; Own vs Contractor</h3>
@@ -283,7 +283,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
           )}
         </section>
 
-        <section className={card}>
+        <section className={`${card} h-full flex flex-col`}>
           <div className="flex items-center gap-2">
             <TrendingUp className="w-4 h-4 text-emerald-600" />
             <h3 className={`text-xs font-black uppercase tracking-wider ${main}`}>Top Margin SKUs to Push</h3>
@@ -315,7 +315,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
             </table>
           )}
 
-          <div className="pt-2 border-t grid grid-cols-2 gap-2 text-xs">
+          <div className={`mt-auto pt-3 border-t ${rowBorder} grid grid-cols-2 gap-3 text-xs`}>
             <div className="flex items-start gap-1.5">
               <PackageX className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div>
@@ -336,11 +336,18 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
         </section>
       </div>
 
-      {/* Daily Brief Preview */}
-      <details className={card}>
-        <summary className={`cursor-pointer text-xs font-black uppercase tracking-wider ${main}`}>Preview Daily CEO Brief (WhatsApp Text)</summary>
-        <pre className={`whitespace-pre-wrap rounded-xl border p-3 text-xs font-sans ${subtle}`}>{briefText}</pre>
-      </details>
+      {/* Daily Brief Preview Modal */}
+      <div className="flex justify-end">
+        <ModalTrigger
+          theme={theme}
+          label="Preview Daily CEO Brief (WhatsApp Text)"
+          title="Daily CEO Brief (WhatsApp Text)"
+          maxWidth="max-w-xl"
+          buttonCls={`rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider ${theme.cardBg || 'bg-white border border-stone-200 shadow-sm'} ${main} inline-flex items-center gap-2 cursor-pointer hover:shadow-md transition`}
+        >
+          <pre className={`whitespace-pre-wrap rounded-xl border p-3 text-xs font-sans ${subtle}`}>{briefText}</pre>
+        </ModalTrigger>
+      </div>
     </div>
   );
 }

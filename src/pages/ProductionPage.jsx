@@ -3,7 +3,7 @@ import { Factory, Plus, Truck, Wallet, ArrowDownToLine, Layers, FileSpreadsheet,
 import { factoryStore } from '../services/factoryStore';
 import { Mode } from '../components/Operations.jsx';
 import PriceComparison from '../components/PriceComparison';
-import { AppModal, DataCard, DataTable, Field, KpiRow, PageHeader, StatusBadge, TabBar, themeOf } from '../components/ErpUI.jsx';
+import { AppModal, DataCard, DataTable, Field, KpiRow, ModalTrigger, PageHeader, StatusBadge, TabBar, themeOf } from '../components/ErpUI.jsx';
 import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
 import { supplierBalances } from '../utils/finance.js';
 import { orderStatus, purchaseComparables, receiptRates } from '../utils/purchasing';
@@ -1038,9 +1038,14 @@ export default function ProductionPage({ data, theme, showToast }) {
           </Field>
         </div>
 
-        <details className={`rounded-xl p-3 ${t.subtleBg}`}>
-          <summary className="cursor-pointer font-bold">More details (GST Bill, Lot, Grade, Supplier Comparison)</summary>
-          <div className="mt-3 space-y-3">
+        <ModalTrigger
+          theme={theme}
+          label="More Details (GST Bill, Lot, Grade, Supplier Comparison)"
+          title="More Purchase Details"
+          maxWidth="max-w-2xl"
+          buttonCls={`w-full justify-between px-3 py-2 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center ${t.subtleBg} ${t.textSoft}`}
+        >
+          <div className="space-y-3">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <Field label="Document Type" className="col-span-2">
                 <select value={inwardForm.documentType} onChange={(e) => setInwardForm({ ...inwardForm, documentType: e.target.value })} className={inputCls}>
@@ -1084,7 +1089,7 @@ export default function ProductionPage({ data, theme, showToast }) {
               );
             })()}
           </div>
-        </details>
+        </ModalTrigger>
       </AppModal>
 
       {/* MODAL 3: ONE-STEP DIRECT PURCHASE */}
@@ -1225,9 +1230,14 @@ export default function ProductionPage({ data, theme, showToast }) {
           </div>
         )}
 
-        <details className={`rounded-xl p-3 ${t.subtleBg}`}>
-          <summary className="cursor-pointer font-bold">More details (Driver, Vehicle, Freight, Reject, GST Bill)</summary>
-          <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <ModalTrigger
+          theme={theme}
+          label="More Details (Driver, Vehicle, Freight, Reject, GST Bill)"
+          title="Additional Purchase Details"
+          maxWidth="max-w-xl"
+          buttonCls={`w-full justify-between px-3 py-2 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center ${t.subtleBg} ${t.textSoft}`}
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             <Field label="Brought By / Driver">
               <input type="text" value={buyForm.broughtBy} onChange={(e) => setBuyForm((p) => ({ ...p, broughtBy: e.target.value }))} className={inputCls} />
             </Field>
@@ -1261,7 +1271,7 @@ export default function ProductionPage({ data, theme, showToast }) {
               <input type="text" value={buyForm.grade} onChange={(e) => setBuyForm((p) => ({ ...p, grade: e.target.value }))} className={inputCls} />
             </Field>
           </div>
-        </details>
+        </ModalTrigger>
       </AppModal>
 
       {/* MODAL 4: ADD SUPPLIER */}

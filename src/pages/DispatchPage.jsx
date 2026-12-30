@@ -1,4 +1,5 @@
 import {Report} from '../components/Operations.jsx'
+import { ModalTrigger } from '../components/ErpUI.jsx';
 import React, { useState } from 'react';
 import { Truck, Send } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
@@ -120,9 +121,9 @@ export default function DispatchPage({ data, theme = {}, activeRole = 'OWNER', s
                 >
                   <Send className="w-3 h-3" /> Share delivery update
                 </button>
-                <details className="ops"><summary>Shipment slip · print / PDF</summary>
- <Report title={'Delivery slip · '+shipment.number+' · '+shipment.status} company={data.settings} headers={['Bill','Product','Pieces']} rows={shipment.items.map(x=>[item.billNumber,item.items.find(i=>i.productId===x.productId)?.name,x.qty])} summary={[item.partyName,shipment.date,shipment.vehicleNo,shipment.transporter,shipment.lrNumber,shipment.note].filter(Boolean).join(' · ')} slip/>
- </details>
+                <ModalTrigger theme={theme} label="Shipment Slip (Print / PDF)" title={`Delivery Slip · ${shipment.number}`} maxWidth="max-w-3xl">
+                  <Report title={'Delivery slip · '+shipment.number+' · '+shipment.status} company={data.settings} headers={['Bill','Product','Pieces']} rows={shipment.items.map(x=>[item.billNumber,item.items.find(i=>i.productId===x.productId)?.name,x.qty])} summary={[item.partyName,shipment.date,shipment.vehicleNo,shipment.transporter,shipment.lrNumber,shipment.note].filter(Boolean).join(' · ')} slip/>
+                </ModalTrigger>
  {shipment.note && <p className={t.textSoft}>Dispatch note: {shipment.note}</p>}
                 {shipment.status === 'DELIVERED' && <p className="text-emerald-700 font-semibold">Delivered {shipment.deliveredOn} · Received by {shipment.receivedBy}{shipment.proofNote ? ` · Proof: ${shipment.proofNote}` : ''}</p>}
                 {shipment.status === 'CANCELLED' && <p className="text-rose-700 font-semibold">Cancelled: {shipment.cancelReason}</p>}

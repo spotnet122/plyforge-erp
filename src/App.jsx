@@ -12,20 +12,20 @@ import {
   Coins,
   Menu,
   X,
-  Sparkles,
   ShieldCheck,
   Truck,
   BarChart3,
   LogOut,
   UserCog,
   Settings,
+  BookOpen,
 } from 'lucide-react';
 import { factoryStore, FactoryStorageError } from './services/factoryStore';
 import { apiClient } from './services/apiClient';
 import AuthScreen from './components/AuthScreen';
 import UserAdminModal from './components/UserAdminModal';
 import { ERP_THEMES } from './utils/themes';
-import { TabBar } from './components/ErpUI.jsx';
+import { AppModal, ModalTrigger, TabBar } from './components/ErpUI.jsx';
 import PrintBillModal from './components/PrintBillModal';
 import PrintPayslipModal from './components/PrintPayslipModal';
 import PrintPassbookModal from './components/PrintPassbookModal';
@@ -69,6 +69,7 @@ const StockPage = lazyPage(() => import('./pages/StockPage'));
 const BillingPage = lazyPage(() => import('./pages/BillingPage'));
 const WorkforcePage = lazyPage(() => import('./pages/WorkforcePage'));
 const AccountsPage = lazyPage(() => import('./pages/AccountsPage'));
+const OperatorGuideContent = lazyPage(() => import('./components/OperatorGuide'));
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Home', icon: LayoutDashboard, dot: 'bg-amber-400', roles: ['OWNER', 'OPERATOR'] },
@@ -285,7 +286,7 @@ export default function App() {
   return (
     <>
       {error && (
-        <div role="alert" className="no-print fixed bottom-4 inset-x-4 z-[100] mx-auto max-w-lg rounded-xl bg-red-950 text-white p-4 shadow-xl">
+        <div role="alert" className="no-print fixed top-3 inset-x-4 z-[120] mx-auto max-w-lg rounded-xl bg-red-950 text-white px-4 py-3 shadow-2xl border border-white/15 text-xs font-semibold flex items-center justify-between gap-3">
           {error}{' '}
           <button type="button" className="underline" onClick={() => setError('')}>
             Dismiss
@@ -350,6 +351,7 @@ export default function App() {
 
 function FactoryApp({ data, authUser, onLogout, saving }) {
   const [activeNav, setActiveNav] = useState('dashboard');
+  const [showGuide, setShowGuide] = useState(false);
   const [newer, setNewer] = useState(false);
   useEffect(() => {
     let live = true;
@@ -467,7 +469,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
         <div
           role={toast.error ? 'alert' : 'status'}
           className={
-            'no-print fixed bottom-3 right-3 z-[90] max-w-[92vw] sm:max-w-md text-white p-3 rounded-xl shadow text-sm flex gap-3 items-center ' +
+            'no-print fixed top-3 left-1/2 -translate-x-1/2 z-[120] max-w-[92vw] sm:max-w-md text-white px-4 py-2.5 rounded-2xl shadow-2xl border border-white/15 text-xs sm:text-sm font-semibold flex gap-3 items-center ' +
             (toast.error ? 'bg-rose-800' : 'bg-emerald-900')
           }
         >
@@ -475,7 +477,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
             {toast.error ? 'Check entry · ' : ''}
             {toast.msg}
           </span>
-          <button type="button" className="p-2" aria-label="Dismiss message" onClick={() => setToast(null)}>
+          <button type="button" className="px-1.5 py-0.5 rounded-lg hover:bg-white/15 cursor-pointer" aria-label="Dismiss message" onClick={() => setToast(null)}>
             ×
           </button>
         </div>
@@ -490,21 +492,31 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
         } ${theme.sidebarBg} border-r ${theme.sidebarBorder}`}
       >
         <div className="p-3.5 space-y-3.5 overflow-hidden">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div className="relative">
+            <button aria-label="Close" type="button" onClick={() => setMobileMenuOpen(false)} className="lg:hidden absolute top-0 right-0 p-1 rounded-lg bg-white/10 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+            <div className="flex flex-col items-center text-center gap-2 pt-0.5">
               <img
                 src={`${import.meta.env.BASE_URL}ssm-logo.png`}
                 alt="SSM Infratech logo"
-                className="w-9 h-9 rounded-xl shrink-0 shadow-sm ring-1 ring-white/15"
+                className="w-11 h-11 rounded-2xl shrink-0 shadow-md ring-2 ring-white/15"
               />
-              <div className="min-w-0">
-                <div className="font-black text-sm tracking-tight truncate">{data.settings.factoryName || 'SSM Infratech'}</div>
-                <div className="text-[10px] opacity-75 truncate">Factory Management</div>
+              <div className="w-full px-1">
+                <div
+                  className={`font-black tracking-tight leading-snug text-center break-words ${
+                    (data.settings.factoryName || 'SSM Infratech').length > 22
+                      ? 'text-[11px]'
+                      : (data.settings.factoryName || 'SSM Infratech').length > 14
+                        ? 'text-[13px]'
+                        : 'text-sm'
+                  }`}
+                >
+                  {data.settings.factoryName || 'SSM Infratech'}
+                </div>
+                <div className="text-[10px] opacity-70 tracking-wide">Factory Management</div>
               </div>
             </div>
-            <button aria-label="Close" type="button" onClick={() => setMobileMenuOpen(false)} className="lg:hidden p-1 rounded-lg bg-white/10 cursor-pointer">
-              <X className="w-4 h-4" />
-            </button>
           </div>
 
           <nav className="space-y-1">
@@ -530,21 +542,37 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
             })}
           </nav>
 
-          <div className="p-2.5 rounded-xl bg-white/8 border border-white/10 text-[10px] space-y-1">
-            <div className="font-black text-amber-300 flex items-center gap-1">
-              <Sparkles className="w-3 h-3 shrink-0" /> Live Factory Portal
+          <div className="p-3 rounded-xl bg-white/10 border border-white/15 text-[10px] space-y-1.5 shadow-inner">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-black text-amber-300 inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                Live Factory Portal
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 font-bold text-[9px] uppercase">Synced</span>
             </div>
-            <p className="opacity-75 leading-relaxed">Production, stock, bills and contractor accounts in one place.</p>
+            <p className="opacity-80 leading-relaxed">PO, drying, contractors, godown stock &amp; billing in one DB.</p>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowGuide(true);
+              setMobileMenuOpen(false);
+            }}
+            className="w-full px-3 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/30 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer"
+          >
+            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+            <span>Operator Guide · गाइड</span>
+          </button>
         </div>
 
           <div className="p-3 border-t border-white/10 space-y-2 text-[11px]">
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <div className="min-w-0 flex-1">
-                <div className="font-extrabold truncate leading-tight">{authUser.name}</div>
-                <div className="text-[9px] uppercase tracking-wider opacity-70">{authUser.role}</div>
-              </div>
+              <span className="font-extrabold truncate leading-tight min-w-0">{authUser.name}</span>
+              <span className="ml-auto px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-200 border border-emerald-400/25 text-[9px] font-black uppercase tracking-wider shrink-0">
+                {authUser.role}
+              </span>
             </div>
             <div className="flex items-center gap-1.5">
               {activeRole !== 'OWNER' && (
@@ -634,22 +662,34 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                       items={[
                         { id: 'accounts', label: 'Expenses' },
                         { id: 'staff', label: 'Staff & Haziri' },
-                        { id: 'ca', label: 'CA Export' },
                       ]}
                     />
-                    {accountsSubTab === 'ca' && (
-                      <label className={`flex items-center gap-2 text-xs font-bold shrink-0 ${theme.textSoft}`}>
-                        <span>Month</span>
-                        <input
-                          aria-label="Register month"
-                          type="month"
-                          max={todayISO().slice(0, 7)}
-                          value={caMonth}
-                          onChange={(e) => setCaMonth(e.target.value || todayISO().slice(0, 7))}
-                          className={`${theme.inputBg} px-2.5 py-1.5 rounded-xl font-mono text-xs`}
-                        />
-                      </label>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {accountsSubTab === 'ca' && (
+                        <label className={`flex items-center gap-2 text-xs font-bold shrink-0 ${theme.textSoft}`}>
+                          <span>Month</span>
+                          <input
+                            aria-label="Register month"
+                            type="month"
+                            max={todayISO().slice(0, 7)}
+                            value={caMonth}
+                            onChange={(e) => setCaMonth(e.target.value || todayISO().slice(0, 7))}
+                            className={`${theme.inputBg} px-2.5 py-1.5 rounded-xl font-mono text-xs`}
+                          />
+                        </label>
+                      )}
+                      <div className={`p-1 rounded-xl ${theme.subtleBg}`}>
+                        <button
+                          type="button"
+                          onClick={() => setAccountsSubTab('ca')}
+                          className={`px-3.5 py-1.5 rounded-lg text-[11px] font-extrabold whitespace-nowrap cursor-pointer transition ${
+                            accountsSubTab === 'ca' ? 'bg-amber-500 text-zinc-950 shadow-sm' : `${theme.textSoft} hover:bg-black/5`
+                          }`}
+                        >
+                          CA Export
+                        </button>
+                      </div>
+                    </div>
                   </div>
                   {accountsSubTab === 'staff' ? (
                     <WorkforcePage data={data} theme={theme} activeRole={activeRole} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />
@@ -707,13 +747,20 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                         controlledTab={profitSubTab === 'ceo' ? 'radar' : profitSubTab}
                         hideHeader
                       />
-                      <details className={`${theme.cardBg} rounded-2xl p-3`}>
-                        <summary className={`cursor-pointer text-xs font-black ${theme.textMain}`}>More Owner Tools (Targets, Plans &amp; Record Search)</summary>
-                        <div className="mt-3 space-y-4">
-                          <FactoryOperationsPanel data={data} theme={theme} showToast={showToast} onSave={(type, row) => factoryStore.saveCEOOperations(type, row)} />
-                          <FactoryRecordSearch theme={theme} connected={Boolean(authUser)} />
-                        </div>
-                      </details>
+                      <div className="flex justify-end">
+                        <ModalTrigger
+                          theme={theme}
+                          label="More Owner Tools (Targets, Plans & Record Search)"
+                          title="Owner Tools — Targets, Plans & Record Search"
+                          maxWidth="max-w-4xl"
+                          buttonCls={`${theme.cardBg} ${theme.textMain} px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer hover:shadow-md transition`}
+                        >
+                          <div className="space-y-4">
+                            <FactoryOperationsPanel data={data} theme={theme} showToast={showToast} onSave={(type, row) => factoryStore.saveCEOOperations(type, row)} />
+                            <FactoryRecordSearch theme={theme} connected={Boolean(authUser)} />
+                          </div>
+                        </ModalTrigger>
+                      </div>
                     </div>
                   ) : (
                     <InsightsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
@@ -748,6 +795,20 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
       <PrintPassbookModal party={previewPassbookParty} data={data} onClose={() => setPreviewPassbookParty(null)} />
       {showUserAdmin && (
         <UserAdminModal owner={activeRole === 'OWNER'} contractors={data.contractors || []} onClose={() => setShowUserAdmin(false)} showToast={showToast} />
+      )}
+      {showGuide && (
+        <AppModal
+          open={showGuide}
+          onClose={() => setShowGuide(false)}
+          title="Operator Guide (English + हिन्दी)"
+          subtitle="Complete step-by-step factory guide matched to the latest build."
+          theme={theme}
+          maxWidth="max-w-5xl"
+        >
+          <React.Suspense fallback={<p className="p-4 text-xs">Loading guide...</p>}>
+            <OperatorGuideContent theme={theme} showToast={showToast} />
+          </React.Suspense>
+        </AppModal>
       )}
     </div>
   );

@@ -1,7 +1,7 @@
 import EntryDialog from '../components/EntryDialog.jsx';
 import { payWindow, wages } from '../utils/reconciliation.js';
 import { Crew } from '../components/Operations.jsx';
-import { AppModal, DataCard, DataTable, Field, StatusBadge } from '../components/ErpUI.jsx';
+import { AppModal, DataCard, DataTable, Field, ModalTrigger, StatusBadge } from '../components/ErpUI.jsx';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Users, CheckCircle2, HandCoins, Wallet, Plus, Printer, Calendar } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
@@ -581,8 +581,13 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
                       Gross {fmtINR(p.grossEarned)} • Deducted -{fmtINR(p.advanceDeducted)}
                     </div>
                     {p.shifts?.length > 0 && (
-                      <details className="mt-1">
-                        <summary className="cursor-pointer">Paid days and corrections</summary>
+                      <ModalTrigger
+                        theme={theme}
+                        label="Paid Days & Corrections"
+                        title={`Paid Days & Corrections — ${p.empName}`}
+                        maxWidth="max-w-xl"
+                        buttonCls="mt-1 px-2.5 py-1 rounded-lg bg-cyan-100 hover:bg-cyan-200 text-cyan-900 text-[10px] font-bold cursor-pointer inline-flex items-center"
+                      >
                         {(p.corrections || []).map((c) => {
                           const state = correctionState(c);
                           return (
@@ -662,7 +667,7 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
                           <small>The original amount stays paid. Keep overtime and assigned work within the same 24-hour day. Any difference is tracked separately; a correction does not itself pay or collect money.</small>
                           <button className="font-bold border rounded-lg p-1">Record correction</button>
                         </form>
-                      </details>
+                      </ModalTrigger>
                     )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">

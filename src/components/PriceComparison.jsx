@@ -1,3 +1,4 @@
+import { ModalTrigger } from './ErpUI.jsx';
 import React from 'react';
 import { fmtINR } from '../utils/plywoodMath';
 
@@ -179,12 +180,14 @@ export default function PriceComparison({
         </div>
       )}
 
-      <details className="rounded-lg border border-stone-200 bg-white text-stone-900">
-        <summary className="cursor-pointer px-2 py-1.5 font-semibold">
-          Full {kind.toLowerCase()} price history ({history.length})
-        </summary>
-        <div className="max-h-52 overflow-auto">
-          <table className="w-full text-left">
+      <ModalTrigger
+        label={`Full ${kind.toLowerCase()} price history (${history.length})`}
+        title={`${kind} Price History`}
+        maxWidth="max-w-3xl"
+        buttonCls="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-900 text-xs font-semibold cursor-pointer"
+      >
+        <div className="max-h-80 overflow-auto">
+          <table className="w-full text-left text-xs">
             <thead>
               <tr>
                 <th className="p-2">Date</th>
@@ -209,7 +212,7 @@ export default function PriceComparison({
             </tbody>
           </table>
         </div>
-      </details>
+      </ModalTrigger>
     </div>
   );
 }

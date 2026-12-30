@@ -595,7 +595,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
               <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
                 <Palette className="w-4 h-4 text-orange-500" /> Personal theme on this device
               </h3>
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 items-stretch">
                 {THEME_ORDER.map((key) => {
                   const t = ERP_THEMES[key];
                   const active = activeThemeKey === t.id;
