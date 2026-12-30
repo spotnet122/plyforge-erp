@@ -262,6 +262,9 @@ export default {
       if (!env.ASSETS) return withSecurityHeaders(new Response('Not found', { status: 404 }), null, isHttps);
       const assetRes = await env.ASSETS.fetch(request);
       const isImmutableAsset = url.pathname.startsWith('/assets/');
+      if (isImmutableAsset && (assetRes.headers.get('Content-Type') || '').includes('text/html')) {
+        return withSecurityHeaders(new Response('Asset not found', { status: 404 }), 'no-store', isHttps);
+      }
       const isPublicLanding = (url.pathname === '/' || url.pathname === '/index.html') && !url.searchParams.has('app');
       const cc = isImmutableAsset
         ? 'public, max-age=31536000, immutable'

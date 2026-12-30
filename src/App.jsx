@@ -27,18 +27,46 @@ import { ERP_THEMES, THEME_ORDER } from './utils/themes';
 import PrintBillModal from './components/PrintBillModal';
 import PrintPayslipModal from './components/PrintPayslipModal';
 import PrintPassbookModal from './components/PrintPassbookModal';
-const DashboardPage = React.lazy(() => import('./pages/DashboardPage'));
-const ProductionPage = React.lazy(() => import('./pages/ProductionPage'));
-const ContractorPage = React.lazy(() => import('./pages/ContractorPage'));
-const DispatchPage = React.lazy(() => import('./pages/DispatchPage'));
-const InsightsPage = React.lazy(() => import('./pages/InsightsPage'));
-const FactoryCEOPage = React.lazy(() => import('./pages/FactoryCEOPage'));
-const FactoryOperationsPanel = React.lazy(() => import('./components/FactoryOperationsPanel'));
-const FactoryRecordSearch = React.lazy(() => import('./components/FactoryRecordSearch'));
-const StockPage = React.lazy(() => import('./pages/StockPage'));
-const BillingPage = React.lazy(() => import('./pages/BillingPage'));
-const WorkforcePage = React.lazy(() => import('./pages/WorkforcePage'));
-const AccountsPage = React.lazy(() => import('./pages/AccountsPage'));
+function lazyPage(loader) {
+  return React.lazy(() =>
+    loader().catch((err) => {
+      const msg = String(err?.message || err || '');
+      const isChunkError = /dynamically imported module|Importing a module script failed|Failed to fetch/i.test(msg);
+      if (isChunkError) {
+        try {
+          if (!sessionStorage.getItem('ssm.chunkReloaded')) {
+            sessionStorage.setItem('ssm.chunkReloaded', '1');
+            window.location.reload();
+            return new Promise(() => {});
+          }
+          sessionStorage.removeItem('ssm.chunkReloaded');
+        } catch {
+          // ignore storage errors
+        }
+      }
+      throw err;
+    }).then((mod) => {
+      try {
+        sessionStorage.removeItem('ssm.chunkReloaded');
+      } catch {
+        // ignore storage errors
+      }
+      return mod;
+    })
+  );
+}
+const DashboardPage = lazyPage(() => import('./pages/DashboardPage'));
+const ProductionPage = lazyPage(() => import('./pages/ProductionPage'));
+const ContractorPage = lazyPage(() => import('./pages/ContractorPage'));
+const DispatchPage = lazyPage(() => import('./pages/DispatchPage'));
+const InsightsPage = lazyPage(() => import('./pages/InsightsPage'));
+const FactoryCEOPage = lazyPage(() => import('./pages/FactoryCEOPage'));
+const FactoryOperationsPanel = lazyPage(() => import('./components/FactoryOperationsPanel'));
+const FactoryRecordSearch = lazyPage(() => import('./components/FactoryRecordSearch'));
+const StockPage = lazyPage(() => import('./pages/StockPage'));
+const BillingPage = lazyPage(() => import('./pages/BillingPage'));
+const WorkforcePage = lazyPage(() => import('./pages/WorkforcePage'));
+const AccountsPage = lazyPage(() => import('./pages/AccountsPage'));
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Home', icon: LayoutDashboard, dot: 'bg-amber-400', roles: ['OWNER', 'OPERATOR'] },

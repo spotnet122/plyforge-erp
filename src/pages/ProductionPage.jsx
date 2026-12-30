@@ -60,11 +60,11 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
     supplier: data.suppliers?.[0]?.name || '',
   });
 
-  const coreOptions = data.rawMaterials.filter(
-    (r) => r.category.toLowerCase().includes('core') || r.category === 'Timber' || /fanthi|फंठी/i.test(r.category + ' ' + r.name)
+  const coreOptions = (data.rawMaterials || []).filter(
+    (r) => String(r.category || '').toLowerCase().includes('core') || r.category === 'Timber' || /fanthi|फंठी/i.test(`${r.category || ''} ${r.name || ''}`)
   );
-  const faceOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('face') || r.category.toLowerCase().includes('core'));
-  const glueOptions = data.rawMaterials.filter((r) => r.category.toLowerCase().includes('glue'));
+  const faceOptions = (data.rawMaterials || []).filter((r) => String(r.category || '').toLowerCase().includes('face') || String(r.category || '').toLowerCase().includes('core'));
+  const glueOptions = (data.rawMaterials || []).filter((r) => String(r.category || '').toLowerCase().includes('glue'));
 
   useEffect(() => {
     if (!poForm.supplierId && (data.suppliers || []).length > 0) {
@@ -109,7 +109,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
     shift: 'Day Shift',
     machine: 'Hot Press #1 (12-Daylight)',
     productId: data.finishedProducts[0]?.id || '',
-    bGradeProductId: data.finishedProducts.find((p) => p.name.toLowerCase().includes('b-grade'))?.id || '',
+    bGradeProductId: (data.finishedProducts || []).find((p) => String(p.name || '').toLowerCase().includes('b-grade'))?.id || '',
     coreId: coreOptions[0]?.id || data.rawMaterials[0]?.id || '',
     coreUsed: '',
     faceId: faceOptions[0]?.id || data.rawMaterials[0]?.id || '',
@@ -125,7 +125,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
     productionReference: '',
     duplicateReviewReason: '',
 
-    supervisor: data.employees.find((e) => e.role.toLowerCase().includes('supervisor'))?.name || 'Plant Supervisor',
+    supervisor: (data.employees || []).find((e) => String(e.role || '').toLowerCase().includes('supervisor'))?.name || 'Plant Supervisor',
   });
 
   const batchOverlap = factoryStore.productionBatchReview?.({ ...batchForm, bGradeProductId: Number(batchForm.bGradeSheets) > 0 ? batchForm.bGradeProductId : '' }) || [];
