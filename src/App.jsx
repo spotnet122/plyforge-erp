@@ -77,7 +77,7 @@ const NAV_ITEMS = [
   { id: 'contractor', label: 'Contractors', icon: Truck, dot: 'bg-orange-400', roles: ['OWNER', 'OPERATOR'] },
   { id: 'stock', label: 'Godown Stock', icon: Layers, dot: 'bg-blue-400', roles: ['OWNER', 'OPERATOR'] },
   { id: 'billing', label: 'Sales & Bills', icon: Receipt, dot: 'bg-indigo-400', roles: ['OWNER', 'OPERATOR'] },
-  { id: 'accounts', label: 'Hisab & Staff', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'OPERATOR'] },
+  { id: 'accounts', label: 'Accounts & Staff', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'OPERATOR'] },
   { id: 'ops', label: 'Daily & Weekly', icon: BarChart3, dot: 'bg-cyan-400', roles: ['OPERATOR'] },
   { id: 'insights', label: 'Profit & Advice', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER'] },
   { id: 'settings', label: 'Settings', icon: Settings, dot: 'bg-slate-400', roles: ['OWNER'] },
@@ -496,15 +496,15 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
             <button aria-label="Close" type="button" onClick={() => setMobileMenuOpen(false)} className="lg:hidden absolute top-0 right-0 p-1 rounded-lg bg-white/10 cursor-pointer">
               <X className="w-4 h-4" />
             </button>
-            <div className="flex flex-col items-center text-center gap-1.5 pt-0.5">
+            <div className="flex items-center justify-center gap-2.5 pl-1 pr-6 lg:pr-1 pt-0.5">
               <img
                 src={`${import.meta.env.BASE_URL}ssm-logo.png`}
                 alt="SSM Infratech logo"
                 className="w-10 h-10 rounded-2xl shrink-0 shadow-md ring-2 ring-white/15"
               />
-              <div className="w-full px-1">
+              <div className="min-w-0 text-left">
                 <div
-                  className={`font-black tracking-tight leading-snug text-center break-words ${
+                  className={`font-black tracking-tight leading-snug break-words ${
                     (data.settings.factoryName || 'SSM Infratech').length > 22
                       ? 'text-[11px]'
                       : (data.settings.factoryName || 'SSM Infratech').length > 14
@@ -542,7 +542,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
             })}
           </nav>
 
-          <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 text-[10px] space-y-1 shadow-inner">
+          <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 text-[10px] shadow-inner">
             <div className="flex items-center justify-between gap-2">
               <span className="font-black text-amber-300 inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
@@ -550,7 +550,6 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
               </span>
               <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 font-bold text-[9px] uppercase">Synced</span>
             </div>
-            <p className="opacity-80 leading-snug">PO, drying, contractors, godown stock &amp; billing in one DB.</p>
           </div>
         </div>
 
@@ -574,18 +573,16 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
             </span>
           </div>
           <div className="flex items-center gap-1.5">
-            {activeRole !== 'OWNER' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setShowUserAdmin(true);
-                  setMobileMenuOpen(false);
-                }}
-                className="flex-1 py-1.5 px-2 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
-              >
-                <UserCog className="w-3 h-3" /> Log
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowUserAdmin('logs');
+                setMobileMenuOpen(false);
+              }}
+              className="flex-1 py-1.5 px-2 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <UserCog className="w-3 h-3" /> Log
+            </button>
             <button
               type="button"
               onClick={onLogout}
@@ -793,7 +790,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
       <PrintPayslipModal payout={previewPayslip} settings={data.settings} employees={data.employees} onClose={() => setPreviewPayslip(null)} />
       <PrintPassbookModal party={previewPassbookParty} data={data} onClose={() => setPreviewPassbookParty(null)} />
       {showUserAdmin && (
-        <UserAdminModal owner={activeRole === 'OWNER'} contractors={data.contractors || []} onClose={() => setShowUserAdmin(false)} showToast={showToast} />
+        <UserAdminModal owner={activeRole === 'OWNER'} logsOnly={showUserAdmin === 'logs'} contractors={data.contractors || []} onClose={() => setShowUserAdmin(false)} showToast={showToast} />
       )}
       {showGuide && (
         <AppModal

@@ -2,7 +2,7 @@ import { activityDetail, entryName } from '../utils/recordMessages.js';
 import React, { useEffect, useState } from 'react';
 import { apiClient } from '../services/apiClient';
 
-export default function UserAdminModal({ onClose, owner }) {
+export default function UserAdminModal({ onClose, owner, logsOnly = false }) {
   const [users, setUsers] = useState([]),
     [logs, setLogs] = useState([]),
     [message, notify] = useState(''),
@@ -33,19 +33,19 @@ export default function UserAdminModal({ onClose, owner }) {
       <section
         className="w-full max-w-xl overflow-auto max-h-[90dvh] rounded-2xl bg-white text-slate-900 p-5 space-y-4 text-sm"
         role="dialog"
-        aria-label="Manage access"
+        aria-label={logsOnly ? 'Activity log' : 'Manage access'}
       >
         <button className="float-right font-bold" onClick={onClose}>
           Close ×
         </button>
-        <h2 className="text-xl font-bold">{owner ? 'Factory access' : 'My activity'}</h2>
-        {owner && <p>One owner · one computer operator. Other accounts cannot sign in. Verify the person before granting access.</p>}
+        <h2 className="text-xl font-bold">{owner ? (logsOnly ? 'Factory activity' : 'Factory access') : 'My activity'}</h2>
+        {owner && !logsOnly && <p>One owner · one computer operator. Other accounts cannot sign in. Verify the person before granting access.</p>}
         {message && (
           <p role="status" className="p-3 bg-amber-100 rounded-xl">
             {message}
           </p>
         )}
-        {owner && (
+        {owner && !logsOnly && (
           <fieldset disabled={busy} className="space-y-3">
             {users
               .filter((u) => u.role === 'OWNER' || (u.is_active && u.role === 'OPERATOR') || !operator)
