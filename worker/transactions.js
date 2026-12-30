@@ -46,11 +46,11 @@ function dataForReference(data, cmd) {
 // factory_state runs first with a unique writeToken marker; every subsequent
 // record, audit receipt, inquiry, and chunked backup write checks that exact
 // (version, writeToken) so concurrent stale writes touch zero rows.
-export async function saveCommand(db, current, state, user, cmd) {
+export async function saveCommand(db, current, state, user, cmd, {validated = false} = {}) {
   const now = new Date().toISOString();
   const v = current.version;
   const next = v + 1;
-  const marker = makeRowStorageMarker(crypto.randomUUID());
+  const marker = makeRowStorageMarker(crypto.randomUUID(), validated);
   const destructive = ['startEmptyFactory', 'importBackupJSON', 'CLOUD_RESTORE'].includes(cmd.name);
   const guard = "EXISTS (SELECT 1 FROM factory_state WHERE id = 'main' AND version = ? AND data_json = ?)";
 
@@ -108,7 +108,7 @@ export async function saveCommand(db, current, state, user, cmd) {
   stmts.push(...rowStmts);
 
   if (current.isLegacy || next === 2 || next % 5 === 0 || destructive) {
-    const { statements: backupStmts } = buildChunkedBackupStatements(db, {
+    const { statements: backupStmts } = await buildChunkedBackupStatements(db, {
       id: crypto.randomUUID(),
       version: destructive || current.isLegacy ? v : next,
       createdBy: user.name,

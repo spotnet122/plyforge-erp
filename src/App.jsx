@@ -1,4 +1,5 @@
-import { useERPRoute } from './utils/erpNavigation.js';
+import { createEmptyFactoryData } from './data/emptyFactoryData.js';
+import { readERPRoute, useERPRoute } from './utils/erpNavigation.js';
 import { draftDescription } from './utils/recordMessages.js';
 import { todayISO } from './utils/plywoodMath.js';
 import { connect } from './services/connect.js';
@@ -117,18 +118,73 @@ class ErpErrorBoundary extends React.Component {
 export default function App() {
   const [sync, setSync] = useState(null);
   const disconnect = React.useRef(null);
+  const sessionEpoch = React.useRef(0);
+  const fullLoad = React.useRef(null);
+  const [bootstrap,setBootstrap] = useState(null);
   const [data, setData] = useState(() => factoryStore.getState());
   const [error, setError] = useState('');
   const [authState, setAuthState] = useState({ loading: true, apiAvailable: false, initialized: false, user: null, offlineMode: false });
 
-  const loadRemoteForUser = async (user) => {
-    const remote = await apiClient.getFactoryState();
-    factoryStore.applyRemoteState(remote.state, remote.version);
+  function hasPendingDrafts(user) {
+    try { return Object.keys(localStorage).some(k=>k.startsWith('plyforge.pending.'+user.id+'.')); }
+    catch { return true; } // preserve existing recovery path if storage is unavailable
+  }
+  function applyFullRemote(remote,user,epoch) {
+    if(sessionEpoch.current!==epoch)return false;
+    if(!remote.state || !Number.isSafeInteger(remote.version)) throw Error('Could not open factory records.');
+    disconnect.current?.();
     factoryStore.remoteInquiryRevision = Number(remote.inquiryRevision || 0);
     factoryStore.remoteStateProjection = remote.stateProjection || '';
+    factoryStore.applyRemoteState(remote.state,remote.version);
+    disconnect.current = connect(user,setSync,remote);
+    setData(factoryStore.getState());
+    setBootstrap(null);
+    return true;
+  }
+  const loadRemoteForUser = async (user) => {
+    const epoch = ++sessionEpoch.current;
     disconnect.current?.();
-    disconnect.current = connect(user, setSync, remote);
-    setAuthState((prev) => ({ ...prev, loading: false, user }));
+    disconnect.current=null;
+    fullLoad.current=null;
+    setSync(null);
+    // Dashboard is read-only. Load its compact server summary first; only
+    // hydrate the transaction workspace when the route needs it.
+    if(readERPRoute(window.location.search,user.role).page==='dashboard' && !hasPendingDrafts(user)) {
+      try {
+        const view=await apiClient.getDashboardBootstrap();
+        if(sessionEpoch.current!==epoch)return;
+        if(!view.dashboard || !view.settings || !Number.isSafeInteger(view.version)) throw Error('Dashboard is unavailable.');
+        const empty=createEmptyFactoryData();
+        setData({...empty,settings:{...empty.settings,...view.settings}});
+        setBootstrap(view);
+        setAuthState(prev=>({...prev,loading:false,user}));
+        return;
+      } catch { /* Older worker or temporary summary failure: use normal full load. */ }
+    }
+    const remote=await apiClient.getFactoryState();
+    if(applyFullRemote(remote,user,epoch))setAuthState(prev=>({...prev,loading:false,user}));
+  };
+  const loadWorkspace = async () => {
+    if(disconnect.current)return true;
+    if(fullLoad.current)return fullLoad.current;
+    const epoch=sessionEpoch.current,user=authState.user;
+    if(!user)return false;
+    const promise=(async()=>applyFullRemote(await apiClient.getFactoryState(),user,epoch))();
+    fullLoad.current=promise;
+    try{return await promise;}
+    finally{if(fullLoad.current===promise)fullLoad.current=null;}
+  };
+  const refreshWorkspace = async () => {
+    if(disconnect.current)return disconnect.current.refresh();
+    if(fullLoad.current)return fullLoad.current;
+    const epoch=sessionEpoch.current;
+    const view=await apiClient.getDashboardBootstrap();
+    if(epoch!==sessionEpoch.current || disconnect.current || fullLoad.current)return false;
+    if(!view.dashboard || !view.settings)throw Error('Could not refresh dashboard.');
+    const empty=createEmptyFactoryData();
+    setData({...empty,settings:{...empty.settings,...view.settings}});
+    setBootstrap(view);
+    return true;
   };
 
   useEffect(() => {
@@ -160,6 +216,7 @@ export default function App() {
     })();
     return () => {
       cancelled = true;
+      sessionEpoch.current++;
       disconnect.current?.();
     };
   }, []);
@@ -338,7 +395,9 @@ export default function App() {
             data={data}
             authUser={authState.user}
             saving={Boolean(sync)}
-            onRefresh={() => disconnect.current?.refresh()}
+            bootstrap={bootstrap}
+            onLoadWorkspace={loadWorkspace}
+            onRefresh={refreshWorkspace}
             onLogout={async () => {
               try {
                 await apiClient.logout();
@@ -346,8 +405,12 @@ export default function App() {
                 setError('Sign out was not confirmed. Reconnect and retry.');
                 return;
               }
+              sessionEpoch.current++;
               disconnect.current?.();
+              disconnect.current=null;
+              fullLoad.current=null;
               factoryStore.data = null;
+              setBootstrap(null);
               setData(null);
               setAuthState((prev) => ({ ...prev, user: null }));
             }}
@@ -358,10 +421,23 @@ export default function App() {
   );
 }
 
-function FactoryApp({ data, authUser, onLogout, onRefresh, saving }) {
+function FactoryApp({ data, authUser, onLogout, onRefresh, onLoadWorkspace, bootstrap, saving }) {
   const activeRole = authUser?.role || 'OPERATOR';
   const [route, navigate] = useERPRoute(activeRole);
   const activeNav = route.page;
+  const [workspaceError,setWorkspaceError]=useState('');
+  const [workspaceLoading,setWorkspaceLoading]=useState(false);
+  const needsWorkspace=Boolean(bootstrap && activeNav!=='dashboard');
+  const openWorkspace=async()=>{
+    setWorkspaceError('');
+    setWorkspaceLoading(true);
+    try{await onLoadWorkspace();}
+    catch(e){setWorkspaceError(e.message||'Could not open records. Try again.');}
+    finally{setWorkspaceLoading(false);}
+  };
+  useEffect(()=>{
+    if(needsWorkspace)openWorkspace();
+  },[needsWorkspace]);
   const [showGuide, setShowGuide] = useState(false);
   const [newer, setNewer] = useState(false);
   useEffect(() => {
@@ -371,7 +447,9 @@ function FactoryApp({ data, authUser, onLogout, onRefresh, saving }) {
       checking = true;
       try {
         const r = await apiClient.revision();
-        if (live) setNewer(r.version > factoryStore.remoteVersion || Number(r.inquiryRevision || 0) > Number(factoryStore.remoteInquiryRevision || 0));
+        const version=bootstrap?.version??factoryStore.remoteVersion;
+        const enquiry=bootstrap?.inquiryRevision??factoryStore.remoteInquiryRevision;
+        if (live) setNewer(r.version > version || Number(r.inquiryRevision || 0) > Number(enquiry || 0));
       } catch (e) {
         if (live && e.status === 401) location.reload();
       } finally { checking = false; }
@@ -383,7 +461,7 @@ function FactoryApp({ data, authUser, onLogout, onRefresh, saving }) {
       clearInterval(id);
       window.removeEventListener('focus', check);
     };
-  }, []);
+  }, [bootstrap?.version,bootstrap?.inquiryRevision]);
   const [showUserAdmin, setShowUserAdmin] = useState(false);
   const accountsSubTab = activeNav === 'accounts' ? route.view : 'accounts';
   const profitSubTab = activeNav === 'insights' ? route.view : 'radar';
@@ -639,10 +717,15 @@ function FactoryApp({ data, authUser, onLogout, onRefresh, saving }) {
               )}
               {activeNav === 'dashboard' && (
                 <div className="space-y-4">
-                  {activeRole === 'OWNER' && <Briefing data={data} theme={theme} go={handleNavigate} compact />}
-                  <DashboardPage data={data} theme={theme} activeRole={activeRole} onNavigate={handleNavigate} onStartBill={handleStartBill} />
+                  {activeRole === 'OWNER' && <Briefing data={data} summary={bootstrap?.briefing} theme={theme} go={handleNavigate} compact />}
+                  <DashboardPage data={data} summary={bootstrap?.dashboard} theme={theme} activeRole={activeRole} onNavigate={handleNavigate} onStartBill={handleStartBill} />
                 </div>
               )}
+              {needsWorkspace && <div className="p-4 text-sm rounded-xl border border-current/15" role={workspaceError?'alert':'status'}>
+                {workspaceError || 'Opening factory records…'}
+                {workspaceError && <button type="button" className="ml-2 font-bold underline" disabled={workspaceLoading} onClick={openWorkspace}>Retry</button>}
+              </div>}
+              {!bootstrap && <>
               {activeNav === 'production' && <ProductionPage controlledTab={route.view} onTabChange={view => navigate({view})} data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
               {activeNav === 'contractor' && <ContractorPage controlledTab={route.view} onTabChange={view => navigate({view})} data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
               {activeNav === 'stock' && <StockPage controlledTab={route.view} onTabChange={view => navigate({view})} data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
@@ -796,6 +879,7 @@ function FactoryApp({ data, authUser, onLogout, onRefresh, saving }) {
                   onLogout={onLogout}
                 />
               )}
+              </>}
             </React.Suspense>
           </div>
         </main>

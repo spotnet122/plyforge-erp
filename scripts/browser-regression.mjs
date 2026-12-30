@@ -39,15 +39,20 @@ async function openApp({ env }, role) {
   const page = await browser.newPage({ viewport: { width: 1366, height: 850 } });
   page.setDefaultTimeout(9000);
   const errors = [];
+  const apiCalls = [];
   let cookie = '';
   page.on('pageerror', err => errors.push(err.message));
   await page.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.origin !== 'https://local.example') return route.abort();
     if (url.pathname.startsWith('/api/')) {
+      const entry={path:url.pathname,method:req.method(),query:url.search};
+      apiCalls.push(entry);
       const response = await worker.fetch(new Request(url, { method: req.method(), headers: { cookie, 'Content-Type':'application/json' }, body: req.postData() }), env);
       if (response.headers.has('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
-      return route.fulfill({ status: response.status, contentType:'application/json', body: await response.text() });
+      const body=await response.text();
+      Object.assign(entry,{status:response.status,bytes:Buffer.byteLength(body)});
+      return route.fulfill({ status: response.status, contentType:'application/json', body });
     }
     const asset = 'dist' + (url.pathname === '/' ? '/index.html' : url.pathname);
     if (!existsSync(asset)) return route.abort();
@@ -67,13 +72,13 @@ async function openApp({ env }, role) {
     await page.waitForTimeout(150);
   }
   async function settled() { await page.locator('[inert]').waitFor({state:'detached'}); }
-  return {page,main,go,settled,errors};
+  return {page,main,go,settled,errors,apiCalls};
 }
 
 try {
   for (const role of ['OWNER','OPERATOR']) {
     const ctx = await makeFixture();
-    const { page, main, go, settled, errors } = await openApp(ctx,role);
+    const { page, main, go, settled, errors, apiCalls } = await openApp(ctx,role);
     const modules = [...common,...(role==='OWNER'?['Profit & Advice','Settings']:['Daily & Weekly'])];
     const state = async () => (await ctx.owner('factory/state')).state;
     const waitReceipt = async predicate => {
@@ -85,6 +90,36 @@ try {
       throw Error('Expected isolated Worker mutation did not reach D1');
     };
     try {
+      const gets=(path,since=0)=>apiCalls.slice(since).filter(c=>c.path==='/api/factory/'+path&&c.method==='GET');
+      const homeText=async()=>{
+        await main.getByText('Recent Sales Bills',{exact:true}).waitFor();
+        return (await main.innerText()).replace(/\s+/g,' ').trim();
+      };
+      // Only the compact summary is fetched for the initial authenticated Home.
+      // Verify metrics actually render and still match the full hydrated view.
+      const stagedText=await homeText();
+      await page.waitForTimeout(400);
+      assert.equal(gets('bootstrap').length,1,role+' initial bootstrap');
+      assert.equal(gets('state').length,0,role+' must not fetch full state on Home');
+      assert.match(stagedText,/Ready stock/i);
+      if(role==='OWNER'){
+        assert.match(stagedText,/Net billing · all time/i);
+        assert.match(stagedText,/Factory Briefing/i);
+        assert.doesNotMatch(stagedText,/Active bills/i);
+      }else{
+        assert.match(stagedText,/Active bills/i);
+        assert.doesNotMatch(stagedText,/Factory Briefing|Net billing · all time/i);
+      }
+      const beforeHydration=apiCalls.length;
+      await go('Purchase & Raw');
+      await main.getByText('Purchase & Raw Material',{exact:true}).waitFor();
+      assert.equal(gets('state',beforeHydration).length,1,role+' first operational module hydrates once');
+      assert.equal(gets('state',beforeHydration)[0].query,'');
+      assert.ok(gets('bootstrap')[0].bytes<gets('state',beforeHydration)[0].bytes/5);
+      await go('Home');
+      assert.equal(await homeText(),stagedText,role+' hydrated Home text must equal staged view');
+      assert.equal(gets('state',beforeHydration).length,1,role+' return to Home reuses hydrated workspace');
+      console.log(role,'staged Home KPI parity, delayed single full-state hydration',gets('bootstrap')[0].bytes,'vs',gets('state',beforeHydration)[0].bytes,'bytes');
       for (const width of widths) {
         await page.setViewportSize({width,height:844});
         for (const module of modules) {
@@ -122,8 +157,12 @@ try {
         console.log(role,width,'five contractor tabs plus classification and ledger controls hit-tested');
       }
       // The current URL must survive reload, and Back returns to an actual previous ERP tab.
+      const beforeDeep=apiCalls.length;
       await page.reload();
       await main.getByText('Rejected Sheets & Rework',{exact:true}).waitFor();
+      assert.equal(gets('bootstrap',beforeDeep).length,0,role+' direct operational deep link bypasses summary');
+      assert.equal(gets('state',beforeDeep).length,1,role+' direct operational deep link hydrates full once');
+      console.log(role,'direct rework deep link uses full state, no summary');
       await main.getByRole('button',{name:/Receive Ready/}).and(main.locator('button[aria-pressed]')).click();
       await page.goBack();
       await main.getByText('Rejected Sheets & Rework',{exact:true}).waitFor();
@@ -209,6 +248,29 @@ try {
       await page.getByRole('button',{name:'Close',exact:true}).and(page.locator('button:not(aside button)')).click();
       console.log(role,'page-size limit, Next/Previous, cross-page search and cancelled invoice preview verified');
 
+      // Simulate a real retained command in this user's local draft namespace.
+      // Home must open the transactional workspace on reload and retain the
+      // pending command until the user explicitly retries it.
+      await go('Home');
+      await homeText();
+      const latest=await ctx.owner('factory/state');
+      const userId=ctx.env.sql.prepare('SELECT id FROM users WHERE role=?').get(role).id;
+      const draft={command:{id:crypto.randomUUID(),name:'adjustFinishedStock',args:[saleProduct.id,1,'Browser recovered draft']},expectedVersion:latest.version};
+      const key='plyforge.pending.'+userId+'.'+draft.command.id;
+      await page.evaluate(({key,draft})=>localStorage.setItem(key,JSON.stringify(draft)),{key,draft});
+      const beforePending=apiCalls.length;
+      await page.reload();
+      await page.getByText('You have unfinished entries. Tap Retry to check and save them.',{exact:true}).waitFor();
+      await homeText();
+      assert.equal(gets('bootstrap',beforePending).length,0,role+' local drafts bypass staged summary');
+      assert.equal(gets('state',beforePending).length,1,role+' pending draft recovery fully hydrates');
+      assert.equal(apiCalls.slice(beforePending).filter(c=>c.path==='/api/factory/state'&&c.method==='PUT').length,0);
+      assert.equal((await state()).finishedProducts.find(p=>p.id===saleProduct.id).sheetStock,9);
+      await page.getByRole('button',{name:'Retry',exact:true}).click();
+      await waitReceipt(d=>d.finishedProducts.find(p=>p.id===saleProduct.id)?.sheetStock===10);
+      await page.waitForFunction(key=>localStorage.getItem(key)===null,key);
+      assert.equal(apiCalls.slice(beforePending).filter(c=>c.path==='/api/factory/state'&&c.method==='PUT').length,1);
+      console.log(role,'pending draft bypasses bootstrap, waits for Retry, then persists exactly once');
       assert.deepEqual(errors,[]);
     } finally {
       await page.close();

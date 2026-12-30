@@ -1,4 +1,6 @@
 import { loadBackupState, parseBackupMeta, saveChunkedBackup } from './factorySnapshot.js';
+import { buildDashboardBootstrap } from './dashboardBootstrap.js';
+import { hasCanonicalTargetedState, hasTargetedProof, tryTargetedCommand } from './targetedCommands.js';
 import { executeCommand, saveCommand } from './transactions.js';
 import { getFactoryHead, getPriorFactorySnapshot, loadAuthoritativeFactoryState } from './factoryStateCache.js';
 import { submitPublicInquiry } from './publicInquiries.js';
@@ -264,7 +266,7 @@ export default {
       if (url.pathname === '/api/health' && request.method === 'GET') {
         if (!(await ready(env.DB)))
           return json({ ok: false, error: 'Database not ready. Verify D1 migrations through 0005.' }, 503);
-        return json({ ok: true, mode: 'cloudflare-d1', storage: 'd1-rows', securitySchema: 4, performanceSchema: 5 });
+        return json({ ok: true, mode: 'cloudflare-d1', storage: 'd1-rows', securitySchema: 4, performanceSchema: 5, enterpriseSchema: 1 });
       }
 
       // Public landing inquiry endpoint (no auth required, returns only reference number)
@@ -671,6 +673,12 @@ export default {
         return json(await searchFactoryRecords(env.DB, filters));
       }
 
+      if (url.pathname === '/api/factory/bootstrap' && request.method === 'GET') {
+        const snapshot=await ensureFactoryState(env);
+        const view=buildDashboardBootstrap(snapshot.data,user);
+        if(!view) return json({error:'Forbidden.'},403);
+        return json({...view,version:snapshot.version,inquiryRevision:snapshot.inquiryRevision,stateProjection:user.role==='OWNER'?'owner-v1':'operator-v1'});
+      }
       if (url.pathname === '/api/factory/version' && request.method === 'GET') {
         const head = await getFactoryHead(env.DB);
         return json({ version: head.version, inquiryRevision: head.inquiryRevision });
@@ -717,7 +725,10 @@ export default {
         const body = await readJson(request, STATE_BODY_MAX_BYTES);
         if (!body?.command || !Number.isSafeInteger(body.expectedVersion) || !/^[a-f0-9-]{36}$/.test(body.command.id || ''))
           return json({ error: 'Reload the application to use the current save format.' }, 400);
-        const current = await ensureFactoryState(env);
+        const head = await getFactoryHead(env.DB);
+        const targeted = await tryTargetedCommand(env.DB,{head,user,body});
+        if(targeted) return json(targeted.body,targeted.status);
+        const current = await ensureFactoryState(env,head);
 
         const stateProjection = user.role === 'OWNER' ? 'owner-v1' : 'operator-v1';
         const meta = { inquiryRevision: current.inquiryRevision, stateProjection };
@@ -738,7 +749,13 @@ export default {
         } catch (e) {
           return json({ error: e.message }, e?.status === 403 ? 403 : 400);
         }
-        const ok = await saveCommand(env.DB, current, state, user, body.command);
+        // A proven complete snapshot remains canonical through the normal
+        // FactoryStore command path. Destructive/first writes must establish
+        // the proof against the actual number history before enabling shortcuts.
+        const previousProof=hasTargetedProof(current.raw);
+        const validated = previousProof && !['importBackupJSON','startEmptyFactory'].includes(body.command.name)
+          ? true : hasCanonicalTargetedState(state);
+        const ok = await saveCommand(env.DB, current, state, user, body.command, {validated});
         if (!ok) return json({ error: 'Another user saved first. Review the pending change.' }, 409);
         const nextVersion = current.version + 1;
         const visibleState = filterFactoryStateForUser(state, user);
@@ -786,6 +803,8 @@ FROM factory_backups ORDER BY created_at DESC,version DESC,id DESC LIMIT 21 OFFS
             reason: r.reason,
             created_at: r.created_at,
             size_bytes: meta.sizeBytes,
+            stored_bytes: meta.storedBytes ?? meta.sizeBytes,
+            encoding: meta.encoding || 'legacy',
             chunks: meta.chunks,
           };
         });
@@ -819,7 +838,7 @@ FROM factory_backups ORDER BY created_at DESC,version DESC,id DESC LIMIT 21 OFFS
           ),
         ]);
         await recordAudit(env, user, 'CLOUD_BACKUP', `Saved cloud backup v${current.version}`, request);
-        return json({ id, version: current.version, created_at: now, size_bytes: saved.sizeBytes, chunks: saved.chunks }, 201);
+        return json({ id, version: current.version, created_at: now, size_bytes: saved.sizeBytes, stored_bytes: saved.storedBytes ?? saved.sizeBytes, encoding: saved.encoding || 'legacy', chunks: saved.chunks }, 201);
       }
 
       if (url.pathname === '/api/backups/restore' && request.method === 'POST') {
@@ -849,7 +868,7 @@ FROM factory_backups ORDER BY created_at DESC,version DESC,id DESC LIMIT 21 OFFS
           name: 'CLOUD_RESTORE',
           id: crypto.randomUUID(),
           args: [{ name: 'from ' + backup.id + ' v' + backup.version }],
-        });
+        }, {validated:hasCanonicalTargetedState(restored)});
         if (!updated) {
           return json(
             { error: 'Factory data was updated by another user. Reload and recheck the changes before retrying.' },

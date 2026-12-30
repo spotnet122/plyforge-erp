@@ -1,4 +1,4 @@
-import { productionOutput } from '../utils/factoryCEO.js';
+import { summarizeDashboard } from '../utils/dashboardSummary.js';
 import React, { useMemo } from 'react';
 import {
   Layers,
@@ -17,78 +17,16 @@ import {
 } from 'lucide-react';
 import { fmtINR, todayISO } from '../utils/plywoodMath';
 import { DataCard, DataTable, StatusBadge } from '../components/ErpUI.jsx';
-import { documentSales, supplierBalances } from '../utils/finance.js';
 
-export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNavigate, onStartBill }) {
+export default function DashboardPage({ data, summary, theme, activeRole = 'OWNER', onNavigate, onStartBill }) {
   const today = todayISO();
   const showCommercial = activeRole === 'OWNER';
   const canCreateBill = ['OWNER', 'OPERATOR'].includes(activeRole);
 
-  const stats = useMemo(() => {
-    const validBills = data.bills.filter((b) => b.status !== 'VOID');
-    const gstBills = validBills.filter((b) => b.billType === 'GST');
-    const nonGstBills = validBills.filter((b) => b.billType === 'NON_GST');
-
-    const notesByBill = new Map();
-    for(const c of data.creditNotes) if(c.status!=='VOID') {
-      const v=notesByBill.get(c.origBillNumber)||{grandTotal:0,totalTaxAmt:0};
-      v.grandTotal+=Number(c.grandTotal||0);v.totalTaxAmt+=Number(c.totalTaxAmt||0);
-      notesByBill.set(c.origBillNumber,v);
-    }
-    const gross=(list,key)=>list.reduce((a,b)=>a+Number(b[key]||0)-Number(notesByBill.get(b.billNumber)?.[key]||0),0);
-    const gstSales = gross(gstBills,'grandTotal');
-    const nonGstSales = gross(nonGstBills,'grandTotal');
-    const billing = documentSales(data.bills, data.creditNotes);
-    const totalSales = billing.net;
-    const totalGstCollected = gross(gstBills,'totalTaxAmt');
-
-    const totalSheets = data.finishedProducts.reduce((a, p) => a + Number(p.sheetStock || 0), 0);
-    const totalSqFt = data.finishedProducts.reduce((a, p) => a + Number(p.sheetStock || 0) * Number(p.sqftPerSheet || 32), 0);
-    const stockValuation = data.finishedProducts.reduce(
-      (a, p) => a + Number(p.sheetStock || 0) * Number(p.sqftPerSheet || 32) * Number(p.prodCostPerSqFt || 0),
-      0
-    );
-
-    const totalReceivable = data.parties.reduce((a, p) => a + Number(p.balance || 0), 0);
-    const supplierPosition = supplierBalances(data.suppliers);
-    const todayOutput = productionOutput(data, today);
-    const allOutput = productionOutput(data);
-
-    const activeEmps = data.employees.filter((e) => e.active !== false);
-    const presentToday = activeEmps.filter((e) => {
-      const rec = data.attendance?.[`${e.id}__${today}`];
-      return rec?.status === 'P' || rec?.status === 'HD';
-    }).length;
-    const totalAdvances = activeEmps.reduce((a, e) => a + Number(e.advanceBalance || 0), 0);
-
-    const totalExpenses = data.expenses.filter((item) => item.status !== 'VOID').reduce((a, e) => a + Number(e.amount || 0), 0);
-    const lowRaw = data.rawMaterials.filter((r) => Number(r.stockQty) <= Number(r.minQty));
-    const lowFinished = data.finishedProducts.filter((p) => Number(p.sheetStock) <= Number(p.minStock));
-
-    return {
-      totalSales,
-      billing,
-      gstSales,
-      nonGstSales,
-      gstCount: gstBills.length,
-      nonGstCount: nonGstBills.length,
-      totalGstCollected,
-      totalSheets,
-      totalSqFt,
-      stockValuation,
-      totalReceivable,
-      totalSupplierPayable: supplierPosition.payable,
-      totalSupplierRefundDue: supplierPosition.receivable,
-      todayOutput,
-      allOutput,
-      activeEmpCount: activeEmps.length,
-      presentToday,
-      totalAdvances,
-      totalExpenses,
-      lowRaw,
-      lowFinished,
-    };
-  }, [data, today]);
+  const { stats, recentBills, recentJobs } = useMemo(
+    () => summary || summarizeDashboard(data, activeRole, today),
+    [summary, data, activeRole, today]
+  );
 
   const gstPct = stats.totalSales > 0 ? Math.round((stats.gstSales / stats.totalSales) * 100) : 50;
 
@@ -333,6 +271,16 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
                   </span>
                 </div>
               ))}
+              {stats.lowFinishedCount > stats.lowFinished.length && (
+                <button type="button" className="text-[11px] font-bold text-rose-700 hover:underline" onClick={() => onNavigate('stock')}>
+                  View all {stats.lowFinishedCount} finished stock alerts
+                </button>
+              )}
+              {stats.lowRawCount > stats.lowRaw.length && (
+                <button type="button" className="text-[11px] font-bold text-amber-800 hover:underline" onClick={() => onNavigate('production')}>
+                  View all {stats.lowRawCount} raw stock alerts
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -360,7 +308,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
               { label: 'Type', align: 'center' },
               { label: showCommercial ? 'Amount' : 'Sheets', align: 'right' },
             ]}
-            rows={data.bills.slice(0, 5).map((b) => (
+            rows={recentBills.map((b) => (
               <tr key={b.id} className={theme.tableRowHover}>
                 <td className="px-3.5 py-2">
                   <div className="font-mono font-bold">{b.billNumber}</div>
@@ -372,7 +320,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
                   </StatusBadge>
                 </td>
                 <td className={`px-3.5 py-2 text-right font-mono font-black tabular-nums ${b.status === 'VOID' ? 'line-through opacity-50' : ''}`}>
-                  {!showCommercial ? `${(b.items || []).reduce((s, it) => s + Number(it.qty || 0), 0)} Sh` : fmtINR(b.grandTotal)}
+                  {!showCommercial ? `${b.sheetQty} Sh` : fmtINR(b.grandTotal)}
                 </td>
               </tr>
             ))}
@@ -397,8 +345,8 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
               { label: 'Status', align: 'center' },
               { label: 'Output / Mats', align: 'right' },
             ]}
-            rows={(data.contractJobs || []).slice(0, 5).map((j) => {
-              const okQty = (j.outputs || []).reduce((s, o) => s + Number(o.goodQty || 0), 0);
+            rows={recentJobs.map((j) => {
+              const okQty = j.okQty;
               return (
                 <tr key={j.id} className={theme.tableRowHover}>
                   <td className="px-3.5 py-2">
@@ -411,7 +359,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
                     </StatusBadge>
                   </td>
                   <td className="px-3.5 py-2 text-right font-mono font-bold tabular-nums">
-                    {okQty > 0 ? `+${okQty} OK` : `${(j.materials || []).length} mat`}
+                    {okQty > 0 ? `+${okQty} OK` : `${j.materialCount} mat`}
                   </td>
                 </tr>
               );

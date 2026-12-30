@@ -4,6 +4,7 @@ import { factoryStore as store } from '../services/factoryStore.js';
 import { todayISO, fmtINR, round2, exportRowsToCSV } from '../utils/plywoodMath.js';
 import { sum, dueFor, priceJob } from '../utils/finance.js';
 import { forecast, bookRows, briefing, custody } from '../utils/control.js';
+import { summarizeCompactBriefing } from '../utils/compactBriefing.js';
 import { ModalTrigger } from './ErpUI.jsx';
 import { Printer, Download, ArrowUpRight, ArrowLeft, ArrowRight, CheckCircle2 } from 'lucide-react';
 const OperatorGuideContent = React.lazy(() => import('./OperatorGuide.jsx'));
@@ -646,17 +647,22 @@ export function Books({ data: d, theme, showToast }) {
   );
 }
 
-export function Briefing({ data, theme, go, compact = false }) {
+export function Briefing({ data, summary, theme, go, compact = false }) {
   const [more, set] = useState(false);
-  const plan = forecast(data);
-  const { alerts, metrics, team, stock } = briefing(data);
+  // Home uses the same compact payload whether server-staged or fully hydrated.
+  // Full CEO view still computes all actions, forecasts and stock/team reports.
+  const plan = compact ? null : forecast(data);
+  const computed = compact ? (summary || summarizeCompactBriefing(data)) : briefing(data);
+  const { alerts, metrics, team, stock } = computed;
+  const totalAlerts = computed.totalAlerts ?? alerts.length;
+  const reportDate = computed.today ?? todayISO();
   const slotAlert = metrics.length % 4 === 3 ? alerts[0] || null : null;
   const remainingAlerts = slotAlert ? alerts.slice(1) : alerts;
   const visibleAlerts = remainingAlerts.slice(0, compact ? 2 : more ? remainingAlerts.length : 6);
   return (
     <section className={`${panel(theme)} space-y-3`}>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="font-black text-sm grow">Factory Briefing · {todayISO()}</h2>
+        <h2 className="font-black text-sm grow">Factory Briefing · {reportDate}</h2>
         <button type="button" className="text-xs font-extrabold inline-flex items-center gap-1 text-amber-700 hover:underline cursor-pointer" onClick={() => (compact ? go('ceo') : set(!more))}>
           {compact ? 'Profit & Advice' : more ? 'Show priority only' : 'All actions'} <ArrowUpRight size={14} />
         </button>
@@ -710,9 +716,9 @@ export function Briefing({ data, theme, go, compact = false }) {
           })}
         </div>
       )}
-      {remainingAlerts.length > (compact ? 2 : 6) && !more && (
+      {totalAlerts - (slotAlert ? 1 : 0) > (compact ? 2 : 6) && !more && (
         <button type="button" className="text-xs font-bold text-indigo-700 hover:underline cursor-pointer" onClick={() => (compact ? go('ceo') : set(true))}>
-          Review all {alerts.length} items <ArrowRight aria-hidden="true" className="inline-block size-3.5 align-middle" />
+          Review all {totalAlerts} items <ArrowRight aria-hidden="true" className="inline-block size-3.5 align-middle" />
         </button>
       )}
       {!compact && (

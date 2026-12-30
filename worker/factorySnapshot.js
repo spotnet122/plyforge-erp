@@ -1,5 +1,6 @@
 import { createEmptyFactoryData } from '../src/data/emptyFactoryData.js';
 import { decodeState } from './registerPages.js';
+import { encodeBackupPayload, decodeBackupPayload, assertBackupMeta, MAX_BACKUP_DECODE_BYTES } from './backupCodec.js';
 
 export const ROW_STORAGE_MARKER = 'rows';
 export const CHUNK_BACKUP_MARKER = 'chunks';
@@ -43,8 +44,8 @@ export function isRowStorageMarker(rawJson) {
   }
 }
 
-export function makeRowStorageMarker(writeToken) {
-  return JSON.stringify({ __storage: ROW_STORAGE_MARKER, writeToken });
+export function makeRowStorageMarker(writeToken, validated = false) {
+  return JSON.stringify({ __storage: ROW_STORAGE_MARKER, writeToken, ...(validated ? { targetedV: 1 } : {}) });
 }
 
 export function parseBackupMeta(row) {
@@ -57,6 +58,11 @@ export function parseBackupMeta(row) {
           isChunked: true,
           chunks: Number(marker.chunks || 0),
           sizeBytes: Number(marker.sizeBytes || 0),
+          formatVersion: marker.formatVersion,
+          encoding: marker.encoding,
+          storedBytes: marker.storedBytes,
+          compressedBytes: marker.compressedBytes,
+          sha256: marker.sha256,
         };
       }
     } catch {
@@ -445,7 +451,7 @@ export async function compareAndSaveFactoryRows(
   return { ok: won, version: nextVersion, writes };
 }
 
-export function buildChunkedBackupStatements(
+export async function buildChunkedBackupStatements(
   db,
   {
     id,
@@ -460,14 +466,9 @@ export function buildChunkedBackupStatements(
     pruneAll = false,
   }
 ) {
-  const jsonStr = JSON.stringify(stateData);
-  const sizeBytes = encoder.encode(jsonStr).byteLength;
-  const chunks = splitIntoUtf8SafeChunks(jsonStr, BACKUP_CHUNK_CHARS);
-  const marker = JSON.stringify({
-    __storage: CHUNK_BACKUP_MARKER,
-    chunks: chunks.length,
-    sizeBytes,
-  });
+  const { payload, ...meta } = await encodeBackupPayload(JSON.stringify(stateData));
+  const chunks = splitIntoUtf8SafeChunks(payload, BACKUP_CHUNK_CHARS);
+  const marker = JSON.stringify({ __storage: CHUNK_BACKUP_MARKER, chunks: chunks.length, ...meta });
 
   const hasGuard = guardVersion !== null && guardMarker !== null;
   const guardSql = hasGuard ? "EXISTS (SELECT 1 FROM factory_state WHERE id = 'main' AND version = ? AND data_json = ?)" : '';
@@ -535,11 +536,11 @@ export function buildChunkedBackupStatements(
     );
   }
 
-  return { statements, sizeBytes, chunks: chunks.length };
+  return { statements, ...meta, chunks: chunks.length };
 }
 
 export async function saveChunkedBackup(db, { id, version, createdBy, reason, stateData, createdAt, prune = false }) {
-  const { statements, sizeBytes, chunks } = buildChunkedBackupStatements(db, {
+  const { statements, ...meta } = await buildChunkedBackupStatements(db, {
     id,
     version,
     createdBy,
@@ -550,7 +551,7 @@ export async function saveChunkedBackup(db, { id, version, createdBy, reason, st
     pruneAll: prune,
   });
   await db.batch(statements);
-  return { id, version, sizeBytes, chunks };
+  return { id, version, ...meta };
 }
 
 export async function loadBackupState(db, backupRow) {
@@ -559,13 +560,28 @@ export async function loadBackupState(db, backupRow) {
     const decoded = await decodeState(db, backupRow.data_json);
     return { ...createEmptyFactoryData(), ...decoded };
   }
+  // Validate marker version and byte sizes before reading actual chunks. D1 TEXT
+  // length is characters, so count bytes explicitly using the BLOB representation.
+  const versioned = meta.formatVersion !== undefined || meta.encoding !== undefined || meta.sha256 !== undefined || meta.storedBytes !== undefined || meta.compressedBytes !== undefined;
+  if (versioned) assertBackupMeta(meta);
+  const expectedStored = versioned ? meta.storedBytes : meta.sizeBytes;
+  if (!Number.isSafeInteger(meta.chunks) || meta.chunks < 1 || !Number.isSafeInteger(expectedStored) ||
+      expectedStored <= 0 || (versioned && expectedStored > MAX_BACKUP_DECODE_BYTES) ||
+      meta.chunks > Math.ceil(expectedStored / BACKUP_CHUNK_CHARS) + 1) throw Error('Invalid backup size or chunk metadata.');
+  const stats = await db.prepare(
+    'SELECT COUNT(*) AS chunks, COALESCE(SUM(LENGTH(CAST(chunk_data AS BLOB))), 0) AS bytes, COALESCE(MAX(LENGTH(CAST(chunk_data AS BLOB))),0) AS largest FROM factory_backup_chunks WHERE backup_id = ?'
+  ).bind(backupRow.id).first();
+  if (!stats || Number(stats.chunks) !== meta.chunks || Number(stats.bytes) !== expectedStored ||
+      Number(stats.largest) > BACKUP_CHUNK_CHARS * 4) throw Error('Backup chunks are incomplete or missing.');
   const { results } = await db
     .prepare('SELECT chunk_index, chunk_data FROM factory_backup_chunks WHERE backup_id = ? ORDER BY chunk_index ASC')
     .bind(backupRow.id)
     .all();
-  if (!results || results.length !== meta.chunks) {
+  if (!results || results.length !== meta.chunks ||
+      results.some((row, i) => Number(row.chunk_index) !== i || typeof row.chunk_data !== 'string')) {
     throw new Error('Backup chunks are incomplete or missing.');
   }
-  const combined = results.map((r) => r.chunk_data).join('');
+  const chunks = results.map(r => r.chunk_data);
+  const combined = versioned ? await decodeBackupPayload(meta, chunks) : chunks.join('');
   return { ...createEmptyFactoryData(), ...JSON.parse(combined) };
 }

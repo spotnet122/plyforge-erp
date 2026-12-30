@@ -65,6 +65,7 @@ export const apiClient = {
   createUser: (payload) => request('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
   updateUser: (id, payload) => request(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   issueResetToken: (id) => request(`/api/users/${id}/reset-token`, { method: 'POST' }),
+  getDashboardBootstrap: () => request('/api/factory/bootstrap'),
   getFactoryState: (known) => {
     const query = known && Number.isSafeInteger(known.version) && Number.isSafeInteger(known.inquiryRevision) && ['owner-v1','operator-v1'].includes(known.stateProjection)
       ? '?' + new URLSearchParams({knownVersion:String(known.version),knownInquiryRevision:String(known.inquiryRevision),knownProjection:known.stateProjection,deltaFormat:'2'})

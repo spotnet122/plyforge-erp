@@ -146,7 +146,9 @@ test('> 2 MB dataset with ₹ and surrogate-pair boundaries round-trips via chun
     createdAt: new Date().toISOString(),
     prune: true,
   });
-  assert.ok(saved.chunks >= 4);
+  assert.ok(saved.chunks >= 1);
+  assert.equal(saved.encoding, 'gzip-base64');
+  assert.ok(saved.storedBytes < bytes / 2);
   assert.equal(saved.sizeBytes, bytes);
 
   const list = await a('backups');

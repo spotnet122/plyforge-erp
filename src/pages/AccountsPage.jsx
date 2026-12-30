@@ -683,12 +683,14 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
               </div>
               {activeRole === 'OWNER' && cloudBackups.length > 0 && (
                 <div className="pt-2 border-t border-stone-200/70 space-y-1.5 max-h-40 overflow-y-auto">
-                  <p className="text-xs">Showing {cloudBackups.length} backups. Your last 20 automatic backups and all manual backups are kept.</p>
+                  <p className="text-xs">Showing {cloudBackups.length} backups. Your last 20 automatic and 25 manual backups are kept. Recovery checkpoints are preserved.</p>
                   {cloudBackups.map((b) => (
                     <div key={b.id} className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 ${theme.subtleBg}`}>
                       <span className="text-xs break-words">
                         <strong>{backupName(b.reason)}</strong> · #{b.version} · {new Date(b.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}{' '}
-                        IST · {backupSize(b.size_bytes)}
+                        IST · {Number.isFinite(b.stored_bytes) && b.stored_bytes < b.size_bytes
+                          ? <span title={'Original '+backupSize(b.size_bytes)}>{backupSize(b.stored_bytes)} stored</span>
+                          : backupSize(b.size_bytes)}
                       </span>
                       <button
                         type="button"
