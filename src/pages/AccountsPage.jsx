@@ -232,7 +232,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
             <form onSubmit={handleAddExpense} className={`lg:col-span-4 ${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs`}>
               <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Log Factory Expense</h3>
               <select
-                aria-label="Electricity / DG Diesel"
+                aria-label="Expense category"
                 value={expForm.category}
                 onChange={(e) => setExpForm({ ...expForm, category: e.target.value })}
                 className={`w-full px-2.5 py-2 rounded-xl font-semibold ${theme.inputBg}`}

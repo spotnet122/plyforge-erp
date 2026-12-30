@@ -132,10 +132,11 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
           </form>
 
           <div className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
-            <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Same-site material handover</h3>
-            {
+            <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Give Raw Material to Contractor</h3>
+            <details className={`rounded-xl border border-stone-200/70 p-2.5 text-xs ${t.subtleBg}`}>
+              <summary className={`cursor-pointer font-bold ${t.textSoft}`}>Optional: Factory Drying (only if you dry logs/veneer first)</summary>
               <form
-                className="grid gap-2 sm:grid-cols-2"
+                className="mt-2 grid gap-2 sm:grid-cols-2"
                 onSubmit={(e) => {
                   e.preventDefault();
                   run(() => {
@@ -144,7 +145,6 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                   }, 'Drying recorded and usable balance updated.');
                 }}
               >
-                <strong className="col-span-full">Factory drying · book a received lot</strong>
                 <select
                   required
                   aria-label="Purchase receipt lot"
@@ -199,7 +199,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                   </p>
                 ))}
               </form>
-            }
+            </details>
             <div className="grid gap-2 sm:grid-cols-2">
               <select
                 aria-label="Select contractor"
@@ -216,18 +216,18 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
               </select>
               <input aria-label="Date" className={field} type="date" value={issue.date} onChange={(e) => setIssue({ ...issue, date: e.target.value })} />
               <label className="text-xs">
-                Production route
+                Work type
                 <select className={field} value={issue.process || 'AUTO'} onChange={(e) => setIssue({ ...issue, process: e.target.value })}>
-                  <option value="AUTO">Press for dry lots, direct otherwise</option>
-                  <option value="PRESS">In-house press register</option>
-                  <option value="DIRECT">Direct job receipt</option>
+                  <option value="AUTO">Auto (direct unless dry lot chosen)</option>
+                  <option value="DIRECT">Direct (contractor returns ready goods)</option>
+                  <option value="PRESS">Own press register (optional)</option>
                 </select>
               </label>
               <label className="text-xs">
-                Allocate costs by
+                Split cost by
                 <select className={field} value={issue.costBasis || 'AREA'} onChange={(e) => setIssue({ ...issue, costBasis: e.target.value })}>
-                  <option value="AREA">Finished area</option>
-                  <option value="PIECE">Accepted pieces</option>
+                  <option value="AREA">Finished area (Sq.Ft)</option>
+                  <option value="PIECE">Accepted pieces (sheets)</option>
                 </select>
               </label>
               <select
@@ -245,7 +245,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
               </select>
               {
                 <select aria-label="Drying lot" className={field} value={issue.lotId || ''} onChange={(e) => setIssue({ ...issue, lotId: e.target.value })}>
-                  <option value="">Unallocated stock (general)</option>
+                  <option value="">General raw stock</option>
                   {receipts
                     .filter((lot) => lot.rawId === issue.rawId && lot.drying?.remainingQty > 0)
                     .map((lot) => (
@@ -506,7 +506,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                       · Issued {item.qty} {item.unit}
                     </span>
                     <label className="block mt-2">
-                      Actual consumption{' '}
+                      Material used{' '}
                       <input
                         className={field + ' w-full'}
                         type="number"
@@ -518,7 +518,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                       />
                     </label>
                     <p className="font-semibold py-1">
-                      Still held · {round2(item.qty - Number(returns[item.rawId] || 0) - Number(waste[item.rawId] || 0) - Number(used[item.rawId] || 0))}{' '}
+                      Left with contractor · {round2(item.qty - Number(returns[item.rawId] || 0) - Number(waste[item.rawId] || 0) - Number(used[item.rawId] || 0))}{' '}
                       {item.unit}
                     </p>
                     <div className="flex gap-2">
@@ -851,7 +851,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
                     disabled={productionWarnings.length > 0 && (activeRole !== 'OWNER' || !ownerReview[job.id]?.trim())}
                     onClick={() => run(() => factoryStore.approveContractJob(job.id, { reviewReason: ownerReview[job.id] || '' }), 'Approved goods added to finished stock.')}
                   >
-                    Approve after Inspection
+                    Approve &amp; Add to Stock
                   </button>
                 </>
               )}
@@ -891,7 +891,7 @@ export default function ContractorPage({ data, theme = {}, activeRole = 'OWNER',
       </div>
 
       <section className={`space-y-3 rounded-2xl p-4 ${t.cardBg}`}>
-        <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Rejected Goods &amp; Rework Register</h3>
+        <h3 className={`text-xs font-black uppercase tracking-wider ${t.textMain}`}>Rejected Sheets &amp; Rework</h3>
         <p className={`text-xs ${t.textMuted}`}>
           Classify each rejected size as scrap or rework. Only recovered sheets enter saleable stock after rework is closed.
         </p>

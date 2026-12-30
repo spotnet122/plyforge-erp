@@ -15,7 +15,7 @@ import { analyzeSupplierComparison } from '../utils/ceoIntelligence';
 import { receiptDateException } from '../utils/stockRateEntry';
 
 export default function ProductionPage({ data, theme, activeRole = 'OWNER', showToast }) {
-  const [subTab, setSubTab] = useState('press'); // 'press' | 'raw' | 'suppliers'
+  const [subTab, setSubTab] = useState('suppliers'); // 'suppliers' | 'raw' | 'press'
   const [batchError, setBatchError] = useState('');
   const [supplierError, setSupplierError] = useState('');
   const [inwardModal, setInwardModal] = useState(null);
@@ -351,9 +351,9 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
 
         <div className="flex items-center gap-1 p-1 rounded-xl bg-emerald-950/10 border border-emerald-500/20 overflow-x-auto scrollbar-none shrink-0">
           {[
-            { id: 'press', label: 'Press + BOM' },
+            { id: 'suppliers', label: 'Purchase & Suppliers' },
             { id: 'raw', label: `Raw Stock (${data.rawMaterials.length})` },
-            { id: 'suppliers', label: `Purchase & Suppliers` },
+            { id: 'press', label: 'Own Press (Optional)' },
           ].map((t) => (
             <button
               key={t.id}
@@ -1506,7 +1506,7 @@ export default function ProductionPage({ data, theme, activeRole = 'OWNER', show
                   </div>
                   <div className="grid grid-cols-12 gap-2">
                     <select
-                      aria-label="Raw Id"
+                      aria-label="Raw Material"
                       value={line.rawId}
                       onChange={(e) => {
                         const rm = data.rawMaterials.find((r) => r.id === e.target.value);
