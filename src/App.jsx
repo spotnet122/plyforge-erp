@@ -50,7 +50,7 @@ const NAV_ITEMS = [
   { id: 'billing', label: 'Sales & Billing', icon: Receipt, dot: 'bg-indigo-400', roles: ['OWNER', 'OPERATOR'] },
   { id: 'dispatch', label: 'Dispatch & Challan', icon: Truck, dot: 'bg-teal-400', roles: ['OWNER', 'OPERATOR'] },
   { id: 'workforce', label: 'Payroll & Haziri', icon: Users, dot: 'bg-cyan-400', roles: ['OWNER', 'OPERATOR'] },
-  { id: 'accounts', label: 'Accounts & Studio', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER'] },
+  { id: 'accounts', label: 'Accounts & Studio', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'OPERATOR'] },
   { id: 'ceo', label: 'Factory CEO', icon: Sparkles, dot: 'bg-teal-400', roles: ['OWNER'] },
   { id: 'insights', label: 'Analytics & Advisor', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER', 'OPERATOR'] },
 ];
@@ -607,7 +607,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                 </>
               )}
               {activeNav === 'workforce' && <WorkforcePage data={data} theme={theme} activeRole={activeRole} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />}
-              {activeNav === 'accounts' && activeRole === 'OWNER' && (
+              {activeNav === 'accounts' && (
                 <>
                   <Books data={data} theme={theme} showToast={showToast} />
                   <AccountsPage

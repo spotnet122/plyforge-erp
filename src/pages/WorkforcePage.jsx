@@ -563,16 +563,16 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
                   </div>
                   <button
                     type="button"
-                    disabled={activeRole !== 'OWNER' || emp.inContract || !marked.days}
-                    title={activeRole !== 'OWNER' ? 'Owner approval required' : emp.inContract ? 'Included in contractor payment' : marked.days ? 'Pay unpaid days' : settledLabel}
+                    disabled={emp.inContract || !marked.days}
+                    title={emp.inContract ? 'Included in contractor payment' : marked.days ? 'Pay unpaid days' : settledLabel}
                     onClick={() => openSettleModal(emp)}
                     className={`px-3 py-2 rounded-xl text-[11px] font-black flex items-center gap-1 shrink-0 whitespace-nowrap ${
-                      activeRole !== 'OWNER' || emp.inContract || !marked.days
+                      emp.inContract || !marked.days
                         ? 'bg-stone-200 text-stone-600 cursor-not-allowed'
                         : 'bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer'
                     }`}
                   >
-                    <Wallet className="w-3.5 h-3.5" /> {activeRole !== 'OWNER' ? 'Owner only' : !marked.days && hasSlip ? 'Paid' : 'Settle'}
+                    <Wallet className="w-3.5 h-3.5" /> {!marked.days && hasSlip ? 'Paid' : 'Settle'}
                   </button>
                 </div>
               );

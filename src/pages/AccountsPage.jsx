@@ -184,7 +184,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
           {[
             { id: 'accounts', label: 'Expenses' },
             { id: 'ca', label: 'CA GSTR-1 & Stock' },
-            { id: 'themes', label: 'Themes & Profile' },
+            ...(activeRole === 'OWNER' ? [{ id: 'themes', label: 'Themes & Profile' }] : []),
           ].map((t) => (
             <button
               key={t.id}
@@ -203,14 +203,16 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
       {/* TAB 1: EXPENSES */}
       {subTab === 'accounts' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-emerald-500 min-w-0`}>
-              <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Sales before tax</span>
-              <div className="text-lg font-black font-mono text-emerald-600 truncate mt-0.5">{fmtINR(pnl.sales.total)}</div>
-              <p className={`mt-1 text-[11px] ${theme.textMuted}`}>
-                Goods {fmtINR(pnl.sales.goods)} · Loading &amp; freight {fmtINR(pnl.sales.charges)}
-              </p>
-            </div>
+          <div className={`grid grid-cols-2 ${activeRole === 'OWNER' ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3`}>
+            {activeRole === 'OWNER' && (
+              <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-emerald-500 min-w-0`}>
+                <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Sales before tax</span>
+                <div className="text-lg font-black font-mono text-emerald-600 truncate mt-0.5">{fmtINR(pnl.sales.total)}</div>
+                <p className={`mt-1 text-[11px] ${theme.textMuted}`}>
+                  Goods {fmtINR(pnl.sales.goods)} · Loading &amp; freight {fmtINR(pnl.sales.charges)}
+                </p>
+              </div>
+            )}
             <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-indigo-600 min-w-0`}>
               <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>GST Output Tax</span>
               <div className="text-lg font-black font-mono text-indigo-600 truncate mt-0.5">{fmtINR(pnl.gstOut)}</div>
@@ -306,23 +308,25 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
                       </div>
                       <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
                         <strong className="font-mono text-rose-600">{fmtINR(exp.amount)}</strong>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const reason = window.prompt('Reason to void this expense');
-                            if (reason === null) return;
-                            try {
-                              factoryStore.deleteExpense(exp.id, reason);
-                              showToast('Expense voided with a reason.');
-                            } catch (error) {
-                              showToast(error.message, true);
-                            }
-                          }}
-                          className="text-stone-400 hover:text-rose-600 cursor-pointer"
-                          title="Void expense with reason"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {activeRole === 'OWNER' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const reason = window.prompt('Reason to void this expense');
+                              if (reason === null) return;
+                              try {
+                                factoryStore.deleteExpense(exp.id, reason);
+                                showToast('Expense voided with a reason.');
+                              } catch (error) {
+                                showToast(error.message, true);
+                              }
+                            }}
+                            className="text-stone-400 hover:text-rose-600 cursor-pointer"
+                            title="Void expense with reason"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -484,7 +488,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
       )}
 
       {/* TAB 3: THEME STUDIO & PROFILE SETTINGS */}
-      {subTab === 'themes' && (
+      {subTab === 'themes' && activeRole === 'OWNER' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <div className="lg:col-span-5 space-y-4">
             <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>

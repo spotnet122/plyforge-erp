@@ -1268,7 +1268,7 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
                       >
                         <Printer className="w-3 h-3" /> Print CN
                       </button>
-                      {isOwner && Number(cn.refundDue || 0) > Number(cn.refundPaid || 0) && (
+                      {Number(cn.refundDue || 0) > Number(cn.refundPaid || 0) && (
                         <button
                           type="button"
                           className="block rounded-lg bg-amber-100 px-2.5 py-1 font-bold text-amber-900"
