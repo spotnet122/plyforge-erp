@@ -15,6 +15,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { fmtINR, todayISO } from '../utils/plywoodMath';
+import { DataCard, DataTable, StatusBadge } from '../components/ErpUI.jsx';
 import { documentSales, supplierBalances } from '../utils/finance.js';
 
 export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNavigate, onStartBill }) {
@@ -128,16 +129,16 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
                 onClick={() => onNavigate('production')}
                 className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow whitespace-nowrap cursor-pointer"
               >
-                <Factory className="w-3.5 h-3.5 shrink-0" /> Press Log
+                <Factory className="w-3.5 h-3.5 shrink-0" /> Purchase &amp; PO
               </button>
             )}
             {['OWNER','OPERATOR'].includes(activeRole) && (
               <button
                 type="button"
-                onClick={() => onNavigate('workforce')}
+                onClick={() => onNavigate('contractor')}
                 className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
-                <ClipboardCheck className="w-3.5 h-3.5 shrink-0" /> Mark Haziri
+                <ClipboardCheck className="w-3.5 h-3.5 shrink-0" /> Contractors
               </button>
             )}
           </div>
@@ -210,7 +211,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
             {stats.todayOutput.accepted} <span className={`text-xs font-bold ${theme.textMuted}`}>pieces</span>
           </div>
           <div className="text-[10px] mt-1.5 font-semibold text-emerald-600">
-            Press {stats.todayOutput.press} · Contractors {stats.todayOutput.contractor}
+            Contractors: {stats.todayOutput.contractor} today
             <span className={`block ${theme.textMuted}`}>All time {stats.allOutput.accepted} pieces</span>
           </div>
         </div>
@@ -331,53 +332,86 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
         </div>
       </div>
 
-      {/* Bottom Compact Lists */}
+      {/* Bottom Clean Tables */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
-          <div className="px-4 py-2.5 border-b border-stone-200/70 flex items-center justify-between">
-            <h4 className={`font-extrabold text-xs uppercase tracking-wider ${theme.textMain}`}>Recent bills</h4>
-            {showCommercial && <button type="button" onClick={() => onNavigate('billing')} className="text-[11px] font-bold text-indigo-600 cursor-pointer">View All</button>}
-          </div>
-          <div className={`divide-y ${theme.divideCls}`}>
-            {data.bills.slice(0, 4).map((b) => (
-              <div key={b.id} className={`px-4 py-2 flex items-center justify-between gap-2 text-xs ${theme.tableRowHover}`}>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-black shrink-0 ${b.billType === 'GST' ? 'bg-indigo-100 text-indigo-800' : 'bg-amber-100 text-amber-900'}`}>
-                      {b.billType === 'GST' ? 'GST' : 'Non-GST'}
-                    </span>
-                    <span className={`font-mono font-bold shrink-0 ${theme.textMain}`}>{b.billNumber}</span>
-                    {b.status === 'VOID' && <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[9px] font-black shrink-0">VOIDED</span>}
-                    <span className={`truncate font-semibold ${theme.textSoft}`}>{b.partyName}</span>
-                  </div>
-                </div>
-                <div className="text-right shrink-0 whitespace-nowrap">
-                  <span className={`font-mono font-black ${b.status === 'VOID' ? 'line-through text-stone-400' : theme.textMain}`}>{!showCommercial ? `${(b.items || []).reduce((s, it) => s + Number(it.qty || 0), 0)} Sh` : fmtINR(b.grandTotal)}</span>
-                </div>
-              </div>
+        <DataCard
+          theme={theme}
+          title="Recent Sales Bills"
+          toolbar={
+            showCommercial ? (
+              <button type="button" onClick={() => onNavigate('billing')} className="text-[11px] font-bold text-indigo-600 cursor-pointer">
+                View All →
+              </button>
+            ) : null
+          }
+        >
+          <DataTable
+            theme={theme}
+            minWidth="min-w-[360px]"
+            emptyText="No sales bills yet."
+            headers={[
+              { label: 'Bill / Party' },
+              { label: 'Type', align: 'center' },
+              { label: showCommercial ? 'Amount' : 'Sheets', align: 'right' },
+            ]}
+            rows={data.bills.slice(0, 5).map((b) => (
+              <tr key={b.id} className={theme.tableRowHover}>
+                <td className="px-3.5 py-2">
+                  <div className="font-mono font-bold">{b.billNumber}</div>
+                  <div className={`text-[10px] truncate max-w-[180px] ${theme.textMuted}`}>{b.partyName}</div>
+                </td>
+                <td className="px-3.5 py-2 text-center">
+                  <StatusBadge tone={b.status === 'VOID' ? 'rose' : b.billType === 'GST' ? 'indigo' : 'amber'}>
+                    {b.status === 'VOID' ? 'VOID' : b.billType === 'GST' ? 'GST' : 'Non-GST'}
+                  </StatusBadge>
+                </td>
+                <td className={`px-3.5 py-2 text-right font-mono font-black tabular-nums ${b.status === 'VOID' ? 'line-through opacity-50' : ''}`}>
+                  {!showCommercial ? `${(b.items || []).reduce((s, it) => s + Number(it.qty || 0), 0)} Sh` : fmtINR(b.grandTotal)}
+                </td>
+              </tr>
             ))}
-          </div>
-        </div>
+          />
+        </DataCard>
 
-        <div className={`${theme.cardBg} rounded-2xl overflow-hidden`}>
-          <div className="px-4 py-2.5 border-b border-stone-200/70 flex items-center justify-between">
-            <h4 className={`font-extrabold text-xs uppercase tracking-wider ${theme.textMain}`}>Recent Press Runs</h4>
-            <button type="button" onClick={() => onNavigate('production')} className="text-[11px] font-bold text-emerald-600 cursor-pointer">Production</button>
-          </div>
-          <div className={`divide-y ${theme.divideCls}`}>
-            {data.productionBatches.slice(0, 4).map((pb) => (
-              <div key={pb.id} className={`px-4 py-2 flex items-center justify-between gap-2 text-xs ${theme.tableRowHover}`}>
-                <div className="min-w-0 flex-1">
-                  <div className={`font-bold truncate ${theme.textMain}`}>{pb.productName}</div>
-                  <div className={`text-[10px] truncate ${theme.textMuted}`}>{pb.batchNo} • {pb.shift}</div>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-mono font-black text-[10px] shrink-0 whitespace-nowrap">
-                  +{pb.aGradeSheets} A {pb.bGradeSheets > 0 ? `/ ${pb.bGradeSheets} B` : ''}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <DataCard
+          theme={theme}
+          title="Recent Contractor Jobs"
+          toolbar={
+            <button type="button" onClick={() => onNavigate('contractor')} className="text-[11px] font-bold text-amber-600 cursor-pointer">
+              Contractors →
+            </button>
+          }
+        >
+          <DataTable
+            theme={theme}
+            minWidth="min-w-[360px]"
+            emptyText="No contractor jobs issued yet."
+            headers={[
+              { label: 'Job / Contractor' },
+              { label: 'Status', align: 'center' },
+              { label: 'Output / Mats', align: 'right' },
+            ]}
+            rows={(data.contractJobs || []).slice(0, 5).map((j) => {
+              const okQty = (j.outputs || []).reduce((s, o) => s + Number(o.goodQty || 0), 0);
+              return (
+                <tr key={j.id} className={theme.tableRowHover}>
+                  <td className="px-3.5 py-2">
+                    <div className="font-mono font-bold">{j.number}</div>
+                    <div className={`text-[10px] truncate max-w-[180px] ${theme.textMuted}`}>{j.contractorName} · {j.date}</div>
+                  </td>
+                  <td className="px-3.5 py-2 text-center">
+                    <StatusBadge tone={j.status === 'SETTLED' ? 'emerald' : j.status === 'APPROVED' ? 'indigo' : j.status === 'RECEIVED' ? 'amber' : 'sky'}>
+                      {j.status}
+                    </StatusBadge>
+                  </td>
+                  <td className="px-3.5 py-2 text-right font-mono font-bold tabular-nums">
+                    {okQty > 0 ? `+${okQty} OK` : `${(j.materials || []).length} mat`}
+                  </td>
+                </tr>
+              );
+            })}
+          />
+        </DataCard>
       </div>
     </div>
   );

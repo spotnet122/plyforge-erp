@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { Sparkles } from 'lucide-react';
 import { capacityPlan, dailyActual, factoryExceptions } from '../utils/factoryCEO.js';
 import { analyzeFactory } from '../utils/factoryInsights.js';
 import { getCEORules } from '../utils/ceoIntelligence.js';
 import CEOIntelligencePanel from '../components/CEOIntelligencePanel.jsx';
+import { DataCard, DataTable, KpiRow, PageHeader, StatusBadge, TabBar } from '../components/ErpUI.jsx';
 import { todayISO, fmtINR } from '../utils/plywoodMath.js';
 
 const fields = [
@@ -16,6 +18,7 @@ const fields = [
   ['plannedLossPct', 'Expected reject %'],
 ];
 export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, onSaveAction, onSaveSettings }) {
+  const [ceoTab, setCeoTab] = useState('radar'); // 'radar' | 'decisions' | 'cash' | 'planner'
   const [day, setDay] = useState(todayISO),
     [sku, setSku] = useState(''),
     [inputs, setInputs] = useState({}),
@@ -47,13 +50,132 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
   ];
   return (
     <main className="space-y-4">
-      <header className="rounded-2xl bg-slate-900 text-white p-5">
-        <p className="text-xs uppercase tracking-widest text-emerald-300">SSM Infratech • Operations</p>
-        <h2 className="text-2xl font-black">Factory CEO</h2>
-        <p className="text-sm text-slate-200">
-          Daily production, manpower, costs, leaks and decisions. Recommendations do not place orders, post stock or send messages.
-        </p>
-      </header>
+      <PageHeader
+        icon={Sparkles}
+        iconCls="bg-violet-100 text-violet-700"
+        title="Profit & Advice"
+        subtitle="Owner-only growth radar: PO diffs, contractor output, expenses, own staff & party follow-ups."
+        theme={t}
+        actions={
+          <input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} className={`px-3 py-1.5 rounded-xl text-xs font-mono ${t?.inputBg || ''}`} />
+        }
+        tabs={
+          <TabBar
+            theme={t}
+            active={ceoTab}
+            onChange={setCeoTab}
+            accentCls="bg-violet-600 text-white shadow-sm"
+            items={[
+              { id: 'radar', label: 'Growth Radar' },
+              { id: 'decisions', label: 'Decisions & Actions', count: alerts.length + tasks.filter((x) => x.status === 'OPEN').length },
+              { id: 'cash', label: 'Cash vs Margin' },
+              { id: 'planner', label: 'Capacity Planner' },
+            ]}
+          />
+        }
+      />
+
+      {ceoTab === 'radar' && (
+        <div className="space-y-4">
+          <KpiRow
+            theme={t}
+            items={[
+              { label: 'PO Diff Bills', value: growthAll.poVariances.length, hint: 'Rate / qty mismatches', tone: growthAll.poVariances.length ? 'amber' : 'emerald' },
+              { label: 'Pending Contractor', value: growthAll.contractors.reduce((s, c) => s + c.issuedJobs, 0), hint: `${growthAll.contractors.length} active contractors`, tone: 'orange' },
+              { label: 'Expense Spikes', value: growthAll.expenseSpikes.length, hint: '25%+ jump vs last month', tone: growthAll.expenseSpikes.length ? 'rose' : 'emerald' },
+              { label: 'Inactive Parties', value: growthAll.partySegments.inactive.length, hint: `${growthAll.partySegments.overdue.length} overdue dues`, tone: growthAll.partySegments.overdue.length ? 'rose' : 'sky' },
+            ]}
+          />
+
+          <DataCard theme={t} title="PO vs Bill Differences" subtitle="Every mismatch between ordered PO and received bill.">
+            <DataTable
+              theme={t}
+              minWidth="min-w-[680px]"
+              emptyText="All received POs match ordered qty & rate."
+              headers={[
+                { label: 'Bill / PO' },
+                { label: 'Supplier & Item' },
+                { label: 'Driver / Vehicle' },
+                { label: 'PO → Bill Rate', align: 'right' },
+                { label: 'Impact', align: 'right' },
+              ]}
+              rows={growthAll.poVariances.map((v) => (
+                <tr key={v.grnNumber}>
+                  <td className="px-3.5 py-2 font-mono font-bold text-teal-700">{v.grnNumber} · {v.orderNumber}</td>
+                  <td className="px-3.5 py-2"><strong>{v.rawName}</strong> <span className="opacity-70">({v.supplierName})</span></td>
+                  <td className="px-3.5 py-2">{[v.broughtBy, v.vehicleNo].filter(Boolean).join(' · ') || '—'}</td>
+                  <td className="px-3.5 py-2 text-right font-mono">{fmtINR(v.orderedRate)} → {fmtINR(v.actualRate)}</td>
+                  <td className="px-3.5 py-2 text-right">
+                    <StatusBadge tone={v.rateDiff > 0 ? 'rose' : v.pendingAfter > 0 ? 'amber' : 'emerald'}>
+                      {v.rateDiff !== 0 ? `${v.rateDiff > 0 ? '+' : ''}${fmtINR(v.valueDiff)}` : ''} {v.pendingAfter > 0 ? `${v.pendingAfter} short` : ''}
+                    </StatusBadge>
+                  </td>
+                </tr>
+              ))}
+            />
+          </DataCard>
+
+          <DataCard theme={t} title="Contractor Supply vs Output" subtitle="Catch contractors holding extra material or generating high rejects.">
+            <DataTable
+              theme={t}
+              minWidth="min-w-[640px]"
+              emptyText="No contractor jobs recorded yet."
+              headers={[
+                { label: 'Contractor' },
+                { label: 'Issued Value', align: 'right' },
+                { label: 'OK / Rejected', align: 'right' },
+                { label: 'Reject %', align: 'right' },
+                { label: 'Waste Value', align: 'right' },
+                { label: 'Pending Jobs', align: 'center' },
+              ]}
+              rows={growthAll.contractors.map((c) => (
+                <tr key={c.contractorId}>
+                  <td className="px-3.5 py-2 font-bold">{c.name}</td>
+                  <td className="px-3.5 py-2 text-right font-mono">{fmtINR(c.issuedValue)}</td>
+                  <td className="px-3.5 py-2 text-right font-mono">{c.goodQty} / {c.rejectedQty}</td>
+                  <td className="px-3.5 py-2 text-right"><StatusBadge tone={c.rejectPct > 3 ? 'rose' : 'emerald'}>{c.rejectPct}%</StatusBadge></td>
+                  <td className="px-3.5 py-2 text-right font-mono">{fmtINR(c.wasteValue)}</td>
+                  <td className="px-3.5 py-2 text-center"><StatusBadge tone={c.issuedJobs > 0 ? 'amber' : 'emerald'}>{c.issuedJobs}</StatusBadge></td>
+                </tr>
+              ))}
+            />
+          </DataCard>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <DataCard theme={t} title="Expense Spikes (MoM)">
+              <DataTable
+                theme={t}
+                minWidth="min-w-[360px]"
+                emptyText="No sudden category expense jumps this month."
+                headers={[{ label: 'Category' }, { label: 'Current', align: 'right' }, { label: 'Last Mo', align: 'right' }, { label: 'Jump', align: 'right' }]}
+                rows={growthAll.expenseSpikes.map((e) => (
+                  <tr key={e.category}>
+                    <td className="px-3.5 py-2 font-bold">{e.category}</td>
+                    <td className="px-3.5 py-2 text-right font-mono">{fmtINR(e.current)}</td>
+                    <td className="px-3.5 py-2 text-right font-mono">{fmtINR(e.previous)}</td>
+                    <td className="px-3.5 py-2 text-right"><StatusBadge tone={e.pct >= 50 ? 'rose' : 'amber'}>+{e.pct}%</StatusBadge></td>
+                  </tr>
+                ))}
+              />
+            </DataCard>
+
+            <div className={`${panel} flex flex-col justify-between`}>
+              <div className="space-y-1.5 text-xs">
+                <h3 className="font-black text-sm">Own Staff &amp; Party Touch Summary</h3>
+                <p><strong>{growthAll.staffing.activeStaffCount}</strong> own factory workers · {fmtINR(growthAll.staffing.activeWages)} wages · {growthAll.staffing.dryingHours} drying hrs</p>
+                <p className="font-bold text-indigo-700">{growthAll.staffing.verdict}</p>
+                <p className="pt-2 border-t border-stone-200/70">
+                  Parties — Regular: <strong>{growthAll.partySegments.regular.length}</strong> · New: <strong>{growthAll.partySegments.newParties.length}</strong> · Inactive (30d+): <strong className="text-amber-700">{growthAll.partySegments.inactive.length}</strong> · Overdue: <strong className="text-rose-700">{growthAll.partySegments.overdue.length}</strong>
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <CEOIntelligencePanel data={data} theme={t} day={day} showToast={showToast} onNavigate={onNavigate} onSaveSettings={onSaveSettings} />
+        </div>
+      )}
+
+      <div className={ceoTab === 'decisions' ? 'space-y-4' : 'hidden'}>
       <section aria-live="polite" className={panel}>
         <h3 className="font-bold text-sm">Action reminders · {day}</h3>
         {tasks.filter((x) => x.status === 'OPEN' && x.dueDate <= day).length === 0 ? (
@@ -68,78 +190,6 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
             ))
         )}
       </section>
-      <CEOIntelligencePanel data={data} theme={t} day={day} showToast={showToast} onNavigate={onNavigate} onSaveSettings={onSaveSettings} />
-      {growthAll && (
-        <section className={panel}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="font-black text-sm">Growth, Accountability &amp; Profit Radar</h3>
-              <p className="text-[11px] opacity-75">PO differences, contractor supply-vs-output, expense spikes, own staff balance &amp; party follow-ups.</p>
-            </div>
-            <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-black">Live DB</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-            <div className={`rounded-xl p-3 space-y-1 ${t?.subtleBg || 'bg-stone-50'}`}>
-              <div className="font-black text-teal-800">PO vs Bill Differences ({growthAll.poVariances.length})</div>
-              {growthAll.poVariances.length === 0 ? (
-                <p className="opacity-75">All received POs match ordered qty &amp; rate.</p>
-              ) : (
-                growthAll.poVariances.slice(0, 3).map((v) => (
-                  <p key={v.grnNumber}>
-                    <strong>{v.grnNumber}</strong> ({v.supplierName}): {v.rateDiff !== 0 ? `₹${v.rateDiff}/${v.unit} diff` : ''} {v.pendingAfter > 0 ? `· ${v.pendingAfter} short` : ''}
-                    {v.broughtBy ? ` · ${v.broughtBy}` : ''}
-                  </p>
-                ))
-              )}
-            </div>
-            <div className={`rounded-xl p-3 space-y-1 ${t?.subtleBg || 'bg-stone-50'}`}>
-              <div className="font-black text-amber-800">Contractor Supply vs Output ({growthAll.contractors.length})</div>
-              {growthAll.contractors.length === 0 ? (
-                <p className="opacity-75">No contractor jobs recorded yet.</p>
-              ) : (
-                growthAll.contractors.slice(0, 3).map((c) => (
-                  <p key={c.contractorId}>
-                    <strong>{c.name}</strong>: {c.goodQty} ok / {c.rejectedQty} rej ({c.rejectPct}%) · ₹{c.issuedValue} issued
-                    {c.issuedJobs > 0 ? ` · ${c.issuedJobs} pending` : ''}
-                  </p>
-                ))
-              )}
-            </div>
-            <div className={`rounded-xl p-3 space-y-1 ${t?.subtleBg || 'bg-stone-50'}`}>
-              <div className="font-black text-rose-800">Expense Spikes ({growthAll.expenseSpikes.length})</div>
-              {growthAll.expenseSpikes.length === 0 ? (
-                <p className="opacity-75">No sudden category expense jumps this month.</p>
-              ) : (
-                growthAll.expenseSpikes.slice(0, 3).map((e) => (
-                  <p key={e.category}>
-                    <strong>{e.category}</strong>: +{e.pct}% ({fmtINR(e.current)} vs {fmtINR(e.previous)})
-                  </p>
-                ))
-              )}
-            </div>
-            <div className={`rounded-xl p-3 space-y-1 ${t?.subtleBg || 'bg-stone-50'}`}>
-              <div className="font-black text-indigo-800">Own Staff Check (No Contractor Labour)</div>
-              <p>
-                <strong>{growthAll.staffing.activeStaffCount}</strong> own workers · {fmtINR(growthAll.staffing.activeWages)} wages · {growthAll.staffing.dryingHours} dry hrs
-              </p>
-              <p className="font-bold">{growthAll.staffing.verdict}</p>
-            </div>
-            <div className={`rounded-xl p-3 space-y-1 sm:col-span-2 ${t?.subtleBg || 'bg-stone-50'}`}>
-              <div className="font-black text-violet-800">Party Touch &amp; Sales Follow-ups</div>
-              <p>
-                Regular (active 30d): <strong>{growthAll.partySegments.regular.length}</strong> · New: <strong>{growthAll.partySegments.newParties.length}</strong> · Inactive (30d+):{' '}
-                <strong className="text-amber-700">{growthAll.partySegments.inactive.length}</strong> · Overdue dues:{' '}
-                <strong className="text-rose-700">{growthAll.partySegments.overdue.length}</strong>
-              </p>
-              {growthAll.partySegments.inactive.slice(0, 2).map((p) => (
-                <p key={p.id} className="text-[11px] opacity-80">
-                  Follow up: {p.name} (last bill {p.idleDays} days ago)
-                </p>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
       {!((data.rawMaterials || []).length && (data.finishedProducts || []).length && (data.contractors || []).length) && (
         <section className={panel}>
           <h3 className="font-black">Start here · factory setup</h3>
@@ -149,6 +199,8 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
           </p>
         </section>
       )}
+      </div>
+      <div className={ceoTab === 'planner' ? 'space-y-4' : 'hidden'}>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs font-bold">
           Business day
@@ -294,6 +346,8 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
           </>
         )}
       </section>
+      </div>
+      <div className={ceoTab === 'decisions' ? 'space-y-4' : 'hidden'}>
       <section className={panel}>
         <h3 className="font-black">Decisions that need attention</h3>
         <p className="text-xs">Confirm stock, lead times and party records before acting. Follow-ups are editable drafts only.</p>
@@ -362,6 +416,8 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
           ))}
         </section>
       )}
+      </div>
+      <div className={ceoTab === 'cash' ? 'space-y-4' : 'hidden'}>
       <section className={panel}>
         <h3 className="font-black">Margin is not cash</h3>
         <p className="text-sm">
@@ -394,6 +450,7 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
           </table>
         </div>
       </section>
+      </div>
     </main>
   );
 }
