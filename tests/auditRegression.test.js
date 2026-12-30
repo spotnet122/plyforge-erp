@@ -280,7 +280,8 @@ test('DB03: unique references across staff and web', async () => {
   const inquiry = await api('public/inquiries', { ...entry, name: 'Different buyer' });
   const rows = (await api('factory/state')).state.inquiries;
   check('DB03: unique references across staff and web', 2, new Set(rows.map((r) => r.number)).size);
-  check('DB04: new web lead changes revision', true, (await api('factory/version')).version > first.version);
+  const observed = await api('factory/version');
+  check('DB04: new web lead changes only inquiry revision', [first.version, 1], [observed.version, observed.inquiryRevision]);
   env.sql.close();
 });
 test('DB05: visible leads before next user save', async () => {

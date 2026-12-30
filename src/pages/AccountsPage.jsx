@@ -702,6 +702,8 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
                           try {
                             const res = await apiClient.restoreBackup(b.id, factoryStore.remoteVersion);
                             factoryStore.applyRemoteState(res.state, res.version);
+                            factoryStore.remoteInquiryRevision = Number(res.inquiryRevision || 0);
+                            factoryStore.remoteStateProjection = res.stateProjection || '';
                             showToast(`Records restored from backup #${b.version}.`);
                           } catch (err) {
                             showToast(err.message, true);

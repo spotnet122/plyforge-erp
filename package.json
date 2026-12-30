@@ -13,7 +13,7 @@
     "cf:db:local": "npx --yes wrangler@4.126.0 d1 migrations apply DB --local",
     "cf:db:remote": "npx --yes wrangler@4.126.0 d1 migrations apply DB --remote",
     "cf:deploy": "npm run cf:deploy:git",
-    "cf:deploy:git": "npm run verify && npx --yes wrangler@4.126.0 deploy --dry-run && npm run cf:db:remote && npx --yes wrangler@4.126.0 d1 execute DB --remote --command \"SELECT r.collection, r.record_id, c.chunk_index, f.version FROM factory_records r, factory_backup_chunks c, factory_state f LIMIT 0\" && npx --yes wrangler@4.126.0 deploy",
+    "cf:deploy:git": "npm run verify && npx --yes wrangler@4.126.0 deploy --dry-run && npm run cf:db:remote && npx --yes wrangler@4.126.0 d1 execute DB --remote --command \"SELECT r.collection, r.record_id, c.chunk_index, f.version, q.fingerprint FROM factory_records r, factory_backup_chunks c, factory_state f, public_inquiry_requests q LIMIT 0\" && npx --yes wrangler@4.126.0 deploy",
     "verify": "npm test && npm run build"
   },
   "dependencies": {

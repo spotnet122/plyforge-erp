@@ -9,6 +9,7 @@ import { dispatchLines, validateMovementDate } from '../utils/dispatch.js';
 import { checkedWages, paidShift, restoreLots, productKey, businessDay } from '../utils/reconciliation.js';
 import { assertStockAvailableOnDate } from '../utils/registers.js';
 import { snapshotInvoiceIssuer, missingInvoiceIssuerFields } from '../utils/invoicePrint.js';
+import { validateBackupIntegrity } from '../utils/backupIntegrity.js';
 import { preserveInvoiceNumbers, allocateInvoiceNumber, allocateQuoteNumber, allocateCreditNoteNumber } from '../utils/invoiceNumbers.js';
 const STORAGE_KEY = 'plyforge_factory_erp_v1';
 
@@ -2615,7 +2616,7 @@ export class FactoryStore {
   }
 
   importBackupJSON(rawJson) {
-    this._save(parseFactoryData(rawJson), true);
+    this._save(validateBackupIntegrity(parseFactoryData(rawJson)), true);
   }
 
   resetDemoData() {

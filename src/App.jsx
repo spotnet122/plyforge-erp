@@ -124,6 +124,8 @@ export default function App() {
   const loadRemoteForUser = async (user) => {
     const remote = await apiClient.getFactoryState();
     factoryStore.applyRemoteState(remote.state, remote.version);
+    factoryStore.remoteInquiryRevision = Number(remote.inquiryRevision || 0);
+    factoryStore.remoteStateProjection = remote.stateProjection || '';
     disconnect.current?.();
     disconnect.current = connect(user, setSync);
     setAuthState((prev) => ({ ...prev, loading: false, user }));
@@ -362,7 +364,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
       if (document.hidden) return;
       try {
         const r = await apiClient.revision();
-        if (live) setNewer(r.version > factoryStore.remoteVersion);
+        if (live) setNewer(r.version > factoryStore.remoteVersion || Number(r.inquiryRevision || 0) > Number(factoryStore.remoteInquiryRevision || 0));
       } catch (e) {
         if (live && e.status === 401) location.reload();
       }

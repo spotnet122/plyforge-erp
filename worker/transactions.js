@@ -12,6 +12,11 @@ export function executeCommand(data, cmd, user) {
     err.status = 403;
     throw err;
   }
+  if (user.role !== 'OWNER' && cmd.name === 'addFinishedProduct' && Number(cmd.args[0]?.prodCostPerSqFt || 0) !== 0) {
+    const err = new Error('Only the owner can specify production cost.');
+    err.status = 403;
+    throw err;
+  }
   const store = new FactoryStore(null, { emptyOnInit: true });
   store.applyRemoteState(data);
   store.command = cmd;

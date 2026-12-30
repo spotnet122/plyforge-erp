@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { FactoryStore } from '../src/services/factoryStore.js';
 import { SEED_FACTORY_DATA } from '../src/data/seedFactoryData.js';
 import { createEmptyFactoryData } from '../src/data/emptyFactoryData.js';
-import { filterFactoryStateForUser } from '../worker/rbac.js';
+import { canRunCommand, filterFactoryStateForUser } from '../worker/rbac.js';
 import { recordFilters, searchFactoryRecords } from '../worker/factoryRecordSearch.js';
 test('drying lot stays in the same workplace and good output posts at QC only once',()=>{
  const store=new FactoryStore();store.importBackupJSON(JSON.stringify(SEED_FACTORY_DATA));
@@ -23,7 +23,7 @@ test('drying lot stays in the same workplace and good output posts at QC only on
  assert.throws(()=>store.approveContractJob(job.id),/received/i);
  assert.equal(finished(),prod.sheetStock+5);
 });
-test('zero-start and owner records survive reload without access from sales',()=>{
+test('zero-start and owner records survive reload without disclosure or writes from operators or sales',()=>{
  const store=new FactoryStore(null,{emptyOnInit:true});
  assert.deepEqual(store.getState().rawMaterials,[]);
  const a=store.saveCEOAction({title:'Verify dry stock',owner:'Floor lead',dueDate:'2026-12-19',status:'OPEN'});
@@ -33,7 +33,16 @@ test('zero-start and owner records survive reload without access from sales',()=
  assert.equal(reopened.getState().ceoFuelLogs[0].hours,3);
  assert.deepEqual(reopened.getState().expenses,[]);
  assert.equal(filterFactoryStateForUser(reopened.getState(),{role:'SALES'}),null);
- assert.equal(filterFactoryStateForUser(reopened.getState(),{role:'OPERATOR'}).ceoActions[0].id,a.id);
+ const ownerView=filterFactoryStateForUser(reopened.getState(),{role:'OWNER'});
+ const operatorView=filterFactoryStateForUser(reopened.getState(),{role:'OPERATOR'});
+ assert.equal(ownerView.ceoActions[0].id,a.id);
+ assert.equal(ownerView.ceoFuelLogs[0].hours,3);
+ assert.deepEqual(operatorView.ceoActions,[]);
+ assert.deepEqual(operatorView.ceoFuelLogs,[]);
+ assert.deepEqual(operatorView.ceoShiftPlans,[]);
+ assert.equal(canRunCommand('OPERATOR','saveCEOAction'),false);
+ assert.equal(canRunCommand('OPERATOR','saveCEOOperations'),false);
+ assert.equal(canRunCommand('OWNER','saveCEOAction'),true);
 });
 test('register search accepts only known registers, binds filters and caps pagination',async()=>{
  assert.throws(()=>recordFilters(new URLSearchParams({kind:'users'})),/register/i);

@@ -128,7 +128,7 @@ test('a failed save stays pending until a successful retry, without exposing sto
   });
   let count = 0;
   t.mock.method(apiClient, 'saveFactoryState', async (payload) => {
-    assert.deepEqual(payload, row);
+    assert.deepEqual(payload, { ...row, inquiryRevision: 0, stateProjection: '' });
     if (++count === 1) throw Error('Please reconnect.');
     return { state: new FactoryStore().getState(), version: 2 };
   });

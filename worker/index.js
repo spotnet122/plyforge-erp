@@ -1,5 +1,6 @@
 import { loadBackupState, loadFactorySnapshot, parseBackupMeta, saveChunkedBackup } from './factorySnapshot.js';
 import { executeCommand, saveCommand } from './transactions.js';
+import { submitPublicInquiry } from './publicInquiries.js';
 import { recordFilters, searchFactoryRecords } from './factoryRecordSearch.js';
 import { createEmptyFactoryData } from '../src/data/emptyFactoryData.js';
 import {
@@ -18,14 +19,13 @@ import {
   verifySignedValue,
 } from './auth.js';
 import { canManageUsers, canWriteFactoryState, filterFactoryStateForUser, normalizeRole } from './rbac.js';
-import { preserveInvoiceNumbers } from '../src/utils/invoiceNumbers.js';
 import { stateDelta } from '../src/utils/stateDelta.js';
 import { todayISO } from '../src/utils/plywoodMath.js';
 async function ready(db) {
   try {
     await db
       .prepare(
-        'SELECT r.collection,r.record_id,r.data_json,r.sort_index,c.chunk_data,c.chunk_index,f.version,b.reason,i.number,u.role,s.token_hash,l.action,p.expires_at FROM factory_records r,factory_backup_chunks c,factory_state f,factory_backups b,inquiries i,users u,sessions s,audit_logs l,password_resets p LIMIT 0'
+        'SELECT r.collection,r.record_id,r.data_json,r.sort_index,c.chunk_data,c.chunk_index,f.version,b.reason,i.number,u.role,s.token_hash,l.action,p.expires_at,q.fingerprint FROM factory_records r,factory_backup_chunks c,factory_state f,factory_backups b,inquiries i,users u,sessions s,audit_logs l,password_resets p,public_inquiry_requests q LIMIT 0'
       )
       .all();
     return true;
@@ -229,6 +229,7 @@ async function ensureFactoryState(env) {
     const head = await env.DB.prepare("SELECT version FROM factory_state WHERE id='main'").first();
     if (Number(head?.version) !== snapshot.version) continue;
     snapshot.data.inquiries = mergeInquiries(snapshot.data.inquiries || [], leads.reverse());
+    snapshot.inquiryRevision = Number(cursor || 0);
     return snapshot;
   }
   throw Error('Please retry after pending saves finish.');
@@ -282,8 +283,8 @@ export default {
     try {
       if (url.pathname === '/api/health' && request.method === 'GET') {
         if (!(await ready(env.DB)))
-          return json({ ok: false, error: 'Database not ready. Verify D1 migrations through 0002.' }, 503);
-        return json({ ok: true, mode: 'cloudflare-d1', storage: 'd1-rows' });
+          return json({ ok: false, error: 'Database not ready. Verify D1 migrations through 0004.' }, 503);
+        return json({ ok: true, mode: 'cloudflare-d1', storage: 'd1-rows', securitySchema: 4 });
       }
 
       // Public landing inquiry endpoint (no auth required, returns only reference number)
@@ -308,42 +309,9 @@ export default {
           note: String(body?.note || '').trim().slice(0, 500),
           status: 'NEW',
         };
-        const createdAt = new Date().toISOString();
-        let savedNumber = null;
-        for (let attempt = 0; attempt < 5; attempt++) {
-          try {
-            const offset = 101 + attempt;
-            await env.DB.batch([
-              env.DB.prepare(
-                "INSERT INTO inquiries (id, number, date, name, phone, city, product, grade, size, qty, note, status, created_at) SELECT ?, 'INQ-' || (? + COALESCE(MAX(rowid),0)), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM inquiries"
-              ).bind(
-                entry.id,
-                offset,
-                entry.date,
-                entry.name,
-                entry.phone,
-                entry.city,
-                entry.product,
-                entry.grade,
-                entry.size,
-                entry.qty,
-                entry.note,
-                entry.status,
-                createdAt
-              ),
-              env.DB.prepare("UPDATE factory_state SET version=version+1,updated_at=? WHERE id='main'").bind(createdAt),
-            ]);
-            savedNumber = (await env.DB.prepare('SELECT number FROM inquiries WHERE id=?').bind(entry.id).first())?.number;
-            break;
-          } catch (err) {
-            if (!String(err?.message || '').includes('UNIQUE') || attempt === 4) throw err;
-          }
-        }
-        entry.number = savedNumber;
-        return json(
-          { inquiry: { number: entry.number, date: entry.date, product: entry.product, qty: entry.qty, phone: entry.phone } },
-          201
-        );
+        // Public intake is independent of the factory transaction CAS version.
+        const { body: receipt, status } = await submitPublicInquiry(env, entry, request);
+        return json(receipt, status);
       }
 
       if (url.pathname === '/api/auth/status' && request.method === 'GET') {
@@ -725,7 +693,8 @@ export default {
 
       if (url.pathname === '/api/factory/version' && request.method === 'GET') {
         const row = await env.DB.prepare("SELECT version FROM factory_state WHERE id='main'").first();
-        return json({ version: row?.version || 1 });
+        const intake = await env.DB.prepare('SELECT COALESCE(MAX(rowid),0) AS revision FROM inquiries').first();
+        return json({ version: row?.version || 1, inquiryRevision: Number(intake?.revision || 0) });
       }
       if (url.pathname === '/api/factory/state' && request.method === 'GET') {
         const snapshot = await ensureFactoryState(env);
@@ -734,6 +703,8 @@ export default {
         return json({
           state: filtered,
           version: snapshot.version,
+          inquiryRevision: snapshot.inquiryRevision,
+          stateProjection: user.role === 'OWNER' ? 'owner-v1' : 'operator-v1',
           updatedAt: snapshot.updatedAt,
           storageMode: snapshot.isLegacy ? 'legacy' : 'rows',
         });
@@ -745,12 +716,16 @@ export default {
           return json({ error: 'Reload the application to use the current save format.' }, 400);
         const current = await ensureFactoryState(env);
 
+        const stateProjection = user.role === 'OWNER' ? 'owner-v1' : 'operator-v1';
+        const meta = { inquiryRevision: current.inquiryRevision, stateProjection };
         const receipt = await env.DB.prepare('SELECT user_id FROM audit_logs WHERE id=?')
           .bind('op:' + body.command.id)
           .first();
         if (receipt?.user_id === user.id)
           return json(
-            body.compact ? { reload: true, version: current.version } : { state: current.data, version: current.version }
+            body.compact
+              ? { ...meta, reload: true, version: current.version }
+              : { ...meta, state: filterFactoryStateForUser(current.data, user), version: current.version }
           );
         if (receipt || body.expectedVersion !== current.version)
           return json({ error: 'Newer records exist. Review your saved draft before entering it again.' }, 409);
@@ -762,15 +737,23 @@ export default {
         }
         const ok = await saveCommand(env.DB, current, state, user, body.command);
         if (!ok) return json({ error: 'Another user saved first. Review the pending change.' }, 409);
+        const nextVersion = current.version + 1;
+        const visibleState = filterFactoryStateForUser(state, user);
         if (body.compact) {
-          if (['importBackupJSON', 'startEmptyFactory'].includes(body.command.name))
-            return json({ version: current.version + 1, reload: true });
-          const delta = stateDelta(current.data, state);
+          // A public lead may have arrived after this browser read. Accept the
+          // business command, but return a full reload instead of a delta over
+          // an incompatible inquiry list. Old operators also need a fresh
+          // projected state, not a delta over previously-unfiltered data.
+          const inquiryChanged = Number(body.inquiryRevision ?? 0) !== current.inquiryRevision;
+          const projectionChanged = user.role === 'OPERATOR' && body.stateProjection !== stateProjection;
+          if (inquiryChanged || projectionChanged || ['importBackupJSON', 'startEmptyFactory'].includes(body.command.name))
+            return json({ ...meta, version: nextVersion, reload: true });
+          const delta = stateDelta(filterFactoryStateForUser(current.data, user), visibleState);
           if (new TextEncoder().encode(JSON.stringify(delta)).byteLength > 96000)
-            return json({ version: current.version + 1, reload: true });
-          return json({ delta, baseVersion: current.version, version: current.version + 1 });
+            return json({ ...meta, version: nextVersion, reload: true });
+          return json({ ...meta, delta, baseVersion: current.version, version: nextVersion });
         }
-        return json({ state, version: current.version + 1 });
+        return json({ ...meta, state: visibleState, version: nextVersion });
       }
 
       if (url.pathname === '/api/factory/export' && request.method === 'POST') {
@@ -846,15 +829,18 @@ FROM factory_backups ORDER BY created_at DESC,version DESC,id DESC LIMIT 21 OFFS
         if (!backup) return json({ error: 'Backup not found.' }, 404);
         const current = await ensureFactoryState(env);
         if (body.expectedVersion !== current.version) return json({ error: 'Records changed. Refresh before restoring.' }, 409);
-        const nextVersion = current.version + 1;
-        let restored = await loadBackupState(env.DB, backup);
-        if (hasReservedSnapshotKey(restored)) {
-          return json({ error: 'Selected backup contains unsupported keys and cannot be restored.' }, 400);
-        }
+        let restored;
         try {
-          restored = preserveInvoiceNumbers(current.data, restored);
+          restored = await loadBackupState(env.DB, backup);
+          if (hasReservedSnapshotKey(restored))
+            return json({ error: 'Selected backup contains unsupported keys and cannot be restored.' }, 400);
+          restored = executeCommand(current.data, {
+            id: crypto.randomUUID(),
+            name: 'importBackupJSON',
+            args: [JSON.stringify(restored)],
+          }, user);
         } catch (error) {
-          return json({ error: error.message }, 400);
+          return json({ error: error.message || 'Backup could not be validated.' }, 400);
         }
         const updated = await saveCommand(env.DB, current, restored, user, {
           name: 'CLOUD_RESTORE',
@@ -867,7 +853,10 @@ FROM factory_backups ORDER BY created_at DESC,version DESC,id DESC LIMIT 21 OFFS
             409
           );
         }
-        return json({ version: nextVersion, state: restored });
+        // The public intake table is independent and must still be included
+        // after restoring factory records from an older checkpoint.
+        const finalSnapshot = await ensureFactoryState(env);
+        return json({ version: finalSnapshot.version, state: finalSnapshot.data, inquiryRevision: finalSnapshot.inquiryRevision, stateProjection: 'owner-v1' });
       }
 
       if (url.pathname === '/api/audit-logs' && request.method === 'GET') {

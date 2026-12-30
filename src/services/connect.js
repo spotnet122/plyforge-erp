@@ -6,7 +6,9 @@ import { applyDelta } from '../utils/stateDelta.js';
 export function connect(user, notify) {
   const prefix = 'plyforge.pending.' + user.id + '.';
   let confirmed = factoryStore.getState(),
-    confirmedVersion = factoryStore.remoteVersion;
+    confirmedVersion = factoryStore.remoteVersion,
+    confirmedInquiryRevision = Number(factoryStore.remoteInquiryRevision || 0),
+    stateProjection = factoryStore.remoteStateProjection || '';
   const pending = [],
     damaged = [];
   try {
@@ -54,7 +56,7 @@ export function connect(user, notify) {
       while (pending.length) {
         status('Saving changes…');
         const first = pending[0];
-        let saved = await apiClient.saveFactoryState(first, AbortSignal.timeout?.(35000));
+        let saved = await apiClient.saveFactoryState({ ...first, inquiryRevision: confirmedInquiryRevision, stateProjection }, AbortSignal.timeout?.(35000));
         if (!active) return;
         if (saved?.delta && saved.baseVersion === confirmedVersion) {
           saved.state = applyDelta(confirmed, saved.delta);
@@ -65,6 +67,10 @@ export function connect(user, notify) {
         if (!saved?.state || !saved.version) throw Error('We could not confirm the save. Try again.');
         confirmed = saved.state;
         confirmedVersion = saved.version;
+        confirmedInquiryRevision = Number(saved.inquiryRevision || 0);
+        stateProjection = saved.stateProjection || stateProjection;
+        factoryStore.remoteInquiryRevision = confirmedInquiryRevision;
+        factoryStore.remoteStateProjection = stateProjection;
         if (pending.length === 1) factoryStore.applyRemoteState(saved.state, saved.version);
         else factoryStore.remoteVersion = saved.version;
 
@@ -79,6 +85,12 @@ export function connect(user, notify) {
     }
   }
   factoryStore.stage = (command, version) => {
+    if (!pending.length && version !== confirmedVersion) {
+      confirmed = factoryStore.getState();
+      confirmedVersion = version;
+      confirmedInquiryRevision = Number(factoryStore.remoteInquiryRevision || 0);
+      stateProjection = factoryStore.remoteStateProjection || stateProjection;
+    }
     const row = { command, expectedVersion: version + pending.length };
     try {
       localStorage.setItem(prefix + command.id, JSON.stringify(row));

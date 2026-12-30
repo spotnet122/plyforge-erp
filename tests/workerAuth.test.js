@@ -39,7 +39,14 @@ test('Only two roles have operational access', () => {
     assert.equal(canWriteFactoryState(role), allowed);
     assert.equal(canManageUsers(role), role === 'OWNER');
     assert.equal(canApproveContractorPayout(role), allowed);
-    assert.equal(filterFactoryStateForUser(SEED_FACTORY_DATA, { role }), allowed ? SEED_FACTORY_DATA : null);
+    const view = filterFactoryStateForUser(SEED_FACTORY_DATA, { role });
+    if (role === 'OPERATOR') {
+      assert.notEqual(view, SEED_FACTORY_DATA);
+      assert.deepEqual(view.parties, SEED_FACTORY_DATA.parties);
+      assert.equal(view.finishedProducts[0].prodCostPerSqFt, undefined);
+    } else {
+      assert.equal(view, role === 'OWNER' ? SEED_FACTORY_DATA : null);
+    }
   }
 });
 test('analyzeFactory computes customer profit, cashflow and yield/rejection metrics', () => {
