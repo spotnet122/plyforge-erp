@@ -584,7 +584,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
         </div>
 
         <main className="no-print flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 w-full">
-          <div className="max-w-7xl w-full mx-auto min-w-0">
+          <div className="w-full min-w-0">
             <React.Suspense fallback={<p className="p-4 text-sm text-stone-600">Loading...</p>}>
               {newer && (
                 <div className="mb-3 text-xs rounded-xl bg-amber-100 text-amber-950 p-3">

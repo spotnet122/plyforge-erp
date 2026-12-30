@@ -2,7 +2,7 @@ import { invoiceBeforeTax, salesBreakdown, payrollCorrectionPayments } from '../
 import { backupName, backupSize } from '../utils/recordMessages.js';
 import { stockRegister } from '../utils/registers.js';
 import { missingInvoiceIssuerFields } from '../utils/invoicePrint.js';
-import { AppModal, DataCard, DataTable, Field, KpiRow, TabBar, StatusBadge, themeOf } from '../components/ErpUI.jsx';
+import { AppModal, DataCard, DataTable, Field, KpiRow, PageHeader, TabBar, StatusBadge, themeOf } from '../components/ErpUI.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Palette, Settings, Download, Upload, RotateCcw, Trash2, Plus, Coins, FileSpreadsheet, ShieldCheck, Layers } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
@@ -512,69 +512,88 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
         </div>
       )}
 
-      {/* TAB 3: OWNER-ONLY SETTINGS (CLEAN TABBED GROUPS) */}
+      {/* TAB 3: OWNER-ONLY SETTINGS (FULL-WIDTH ALIGNED TABBED GROUPS) */}
       {subTab === 'themes' && activeRole === 'OWNER' && (
-        <div className="space-y-4">
-          <TabBar
+        <div className="space-y-4 w-full">
+          <PageHeader
+            icon={Settings}
+            iconCls="bg-slate-200 text-slate-800"
+            title="Settings"
+            subtitle="Owner-only controls: staff access, GST & company profile, themes, and online backups."
             theme={theme}
-            active={settingsTab}
-            onChange={setSettingsTab}
-            accentCls="bg-slate-900 text-white shadow-sm"
-            items={[
-              { id: 'access', label: 'Staff & Access' },
-              { id: 'profile', label: 'GST & Profile' },
-              { id: 'themes', label: 'Themes' },
-              { id: 'backups', label: 'Backups & Safety' },
-            ]}
+            tabs={
+              <TabBar
+                theme={theme}
+                active={settingsTab}
+                onChange={setSettingsTab}
+                accentCls="bg-slate-900 text-white shadow-sm"
+                items={[
+                  { id: 'access', label: 'Staff & Access' },
+                  { id: 'profile', label: 'GST & Profile' },
+                  { id: 'themes', label: 'Themes' },
+                  { id: 'backups', label: 'Backups & Safety' },
+                ]}
+              />
+            }
           />
-          <div className="grid grid-cols-1 gap-4 items-start">
-          <div className={settingsTab === 'profile' ? 'hidden' : 'space-y-4'}>
-            <div className={`${settingsTab === 'access' ? '' : 'hidden'} ${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs border-t-4 border-t-indigo-600 max-w-2xl`}>
-              <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Staff, Operator Access &amp; Logs</h3>
-              <p className={theme.textMuted}>
-                Manage the single Operator account, reset codes, permissions, and review the full factory activity log.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {onOpenUserAdmin && (
-                  <button
-                    type="button"
-                    onClick={onOpenUserAdmin}
-                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black cursor-pointer"
-                  >
-                    Open Staff &amp; Access Manager
-                  </button>
-                )}
-                {onLogout && (
-                  <button
-                    type="button"
-                    onClick={onLogout}
-                    className="px-3.5 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-black cursor-pointer"
-                  >
-                    Sign Out
-                  </button>
-                )}
+          <div className="grid grid-cols-1 gap-4 w-full">
+          <div className={settingsTab === 'profile' ? 'hidden' : 'space-y-4 w-full'}>
+            <div className={`${settingsTab === 'access' ? 'grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch' : 'hidden'} w-full`}>
+              <div className={`${theme.cardBg} h-full flex flex-col justify-between rounded-2xl p-5 space-y-3 text-xs border-t-4 border-t-indigo-600`}>
+                <div className="space-y-2">
+                  <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Staff, Operator Access &amp; Logs</h3>
+                  <p className={theme.textMuted}>
+                    Manage the single Operator account, reset codes, permissions, and review the full factory activity log.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  {onOpenUserAdmin && (
+                    <button
+                      type="button"
+                      onClick={onOpenUserAdmin}
+                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black cursor-pointer"
+                    >
+                      Open Staff &amp; Access Manager
+                    </button>
+                  )}
+                  {onLogout && (
+                    <button
+                      type="button"
+                      onClick={onLogout}
+                      className="px-4 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-black cursor-pointer"
+                    >
+                      Sign Out
+                    </button>
+                  )}
+                </div>
               </div>
-              <label className={`flex items-start gap-2 pt-2 border-t border-stone-200/70 cursor-pointer ${theme.textSoft}`}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(data.settings?.trackContractorInternals)}
-                  onChange={(e) => {
-                    factoryStore.updateSettings({ trackContractorInternals: e.target.checked });
-                    showToast(e.target.checked ? 'Contractor internal tracking enabled.' : 'Contractor internal tracking kept OFF.');
-                  }}
-                  className="mt-0.5"
-                />
-                <span>
-                  <strong className={theme.textMain}>Track contractor internal labour (optional)</strong>
-                  <span className="block text-[11px] opacity-80">Keep OFF unless you want to track contractor&apos;s own workers.</span>
-                </span>
-              </label>
+              <div className={`${theme.cardBg} h-full flex flex-col justify-between rounded-2xl p-5 space-y-3 text-xs border-t-4 border-t-amber-500`}>
+                <div className="space-y-2">
+                  <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Optional Workflow Preferences</h3>
+                  <p className={theme.textMuted}>Keep factory operations focused strictly on what you track daily.</p>
+                </div>
+                <label className={`flex items-start gap-2.5 p-3 rounded-xl cursor-pointer ${theme.subtleBg} ${theme.textSoft}`}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(data.settings?.trackContractorInternals)}
+                    onChange={(e) => {
+                      factoryStore.updateSettings({ trackContractorInternals: e.target.checked });
+                      showToast(e.target.checked ? 'Contractor internal tracking enabled.' : 'Contractor internal tracking kept OFF.');
+                    }}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <strong className={theme.textMain}>Track contractor internal labour (optional)</strong>
+                    <span className="block text-[11px] opacity-80 mt-0.5">Keep OFF unless you want to track contractor&apos;s own workers.</span>
+                  </span>
+                </label>
+              </div>
             </div>
-            <div className={`${settingsTab === 'themes' ? '' : 'hidden'} ${theme.cardBg} rounded-2xl p-4 space-y-3 max-w-2xl`}>
+            <div className={`${settingsTab === 'themes' ? '' : 'hidden'} ${theme.cardBg} rounded-2xl p-5 space-y-3 w-full`}>
               <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
                 <Palette className="w-4 h-4 text-orange-500" /> Personal theme on this device
               </h3>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
                 {THEME_ORDER.map((key) => {
                   const t = ERP_THEMES[key];
                   const active = activeThemeKey === t.id;
@@ -601,7 +620,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
               </div>
             </div>
 
-            <div className={`${settingsTab === 'backups' ? '' : 'hidden'} ${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs max-w-3xl`}>
+            <div className={`${settingsTab === 'backups' ? '' : 'hidden'} ${theme.cardBg} rounded-2xl p-5 space-y-3 text-xs w-full`}>
               <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Data Backup &amp; Restore</h3>
               <div className="flex flex-wrap gap-2">
                 {activeRole === 'OWNER' && (
@@ -700,7 +719,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
             </div>
           </div>
 
-          <form onSubmit={handleSaveSettings} className={`${settingsTab === 'profile' ? '' : 'hidden'} ${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs max-w-3xl`}>
+          <form onSubmit={handleSaveSettings} className={`${settingsTab === 'profile' ? '' : 'hidden'} ${theme.cardBg} rounded-2xl p-5 space-y-3 text-xs w-full`}>
             <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
               <Settings className="w-4 h-4 text-amber-600" /> Factory Profile, Prefixes &amp; Invoice Footer
             </h3>
