@@ -2,6 +2,7 @@ import { invoiceBeforeTax, salesBreakdown, payrollCorrectionPayments } from '../
 import { backupName, backupSize } from '../utils/recordMessages.js';
 import { stockRegister } from '../utils/registers.js';
 import { missingInvoiceIssuerFields } from '../utils/invoicePrint.js';
+import { AppModal, DataCard, DataTable, Field, KpiRow, TabBar, StatusBadge, themeOf } from '../components/ErpUI.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Palette, Settings, Download, Upload, RotateCcw, Trash2, Plus, Coins, FileSpreadsheet, ShieldCheck, Layers } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
@@ -29,7 +30,14 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
   const [internalSubTab, setInternalSubTab] = useState('accounts'); // 'accounts' | 'ca' | 'themes'
   const subTab = controlledSubTab || internalSubTab;
   const setSubTab = onSubTabChange || setInternalSubTab;
-  const fileRef = useRef(null);
+  const [fileRefError, setFileRefError] = useState('');
+  const [settingsTab, setSettingsTab] = useState('access'); // 'access' | 'profile' | 'themes' | 'backups'
+  const [showExpModal, setShowExpModal] = useState(false);
+  const [voidExp, setVoidExp] = useState(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [expSearch, setExpSearch] = useState('');
+  const [fileRef] = [useRef(null)];
+  void fileRefError; void setFileRefError;
   const [cloudBackups, setCloudBackups] = useState([]);
   const [backupBusy, setBackupBusy] = useState(false);
 
@@ -108,6 +116,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
       factoryStore.addExpense(expForm);
       showToast(`Expense recorded: ${fmtINR(expForm.amount)}`);
       setExpForm({ ...expForm, title: '', amount: '' });
+      setShowExpModal(false);
     } catch (err) {
       showToast(err.message, true);
     }
@@ -207,40 +216,92 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
       {/* TAB 1: EXPENSES */}
       {subTab === 'accounts' && (
         <div className="space-y-4">
-          <div className={`grid grid-cols-2 ${activeRole === 'OWNER' ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3`}>
-            {activeRole === 'OWNER' && (
-              <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-emerald-500 min-w-0`}>
-                <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Sales before tax</span>
-                <div className="text-lg font-black font-mono text-emerald-600 truncate mt-0.5">{fmtINR(pnl.sales.total)}</div>
-                <p className={`mt-1 text-[11px] ${theme.textMuted}`}>
-                  Goods {fmtINR(pnl.sales.goods)} · Loading &amp; freight {fmtINR(pnl.sales.charges)}
-                </p>
-              </div>
-            )}
-            <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-indigo-600 min-w-0`}>
-              <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>GST Output Tax</span>
-              <div className="text-lg font-black font-mono text-indigo-600 truncate mt-0.5">{fmtINR(pnl.gstOut)}</div>
-            </div>
-            <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-amber-500 min-w-0`}>
-              <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Factory Expenses</span>
-              <div className="text-lg font-black font-mono text-amber-600 truncate mt-0.5">{fmtINR(pnl.expTotal)}</div>
-            </div>
-            <div className={`${theme.cardBg} rounded-2xl p-3.5 border-l-4 border-l-cyan-600 min-w-0`}>
-              <span className={`text-[10px] font-bold uppercase block truncate ${theme.textMuted}`}>Net Payroll Paid</span>
-              <div className="text-lg font-black font-mono text-cyan-600 truncate mt-0.5">{fmtINR(pnl.payrollPaid)}</div>
-              <p className={`text-[11px] mt-1 ${theme.textMuted}`}>Corrections paid {fmtINR(pnl.payrollCorrectionsPaid)} · Recovered {fmtINR(pnl.payrollRecovered)}</p>
-            </div>
-          </div>
+          <KpiRow
+            theme={theme}
+            cols={`grid-cols-2 ${activeRole === 'OWNER' ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}
+            items={[
+              ...(activeRole === 'OWNER'
+                ? [{ label: 'Sales Before Tax', value: fmtINR(pnl.sales.total), hint: `Goods ${fmtINR(pnl.sales.goods)} · Chg ${fmtINR(pnl.sales.charges)}`, tone: 'emerald' }]
+                : []),
+              { label: 'GST Output Tax', value: fmtINR(pnl.gstOut), hint: 'Net of credit notes', tone: 'indigo' },
+              { label: 'Factory Expenses', value: fmtINR(pnl.expTotal), hint: `${data.expenses.filter((e) => e.status !== 'VOID').length} active entries`, tone: 'amber' },
+              { label: 'Net Payroll Paid', value: fmtINR(pnl.payrollPaid), hint: `Corr ${fmtINR(pnl.payrollCorrectionsPaid)} · Rec ${fmtINR(pnl.payrollRecovered)}`, tone: 'sky' },
+            ]}
+          />
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            <form onSubmit={handleAddExpense} className={`lg:col-span-4 ${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs`}>
-              <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Log Factory Expense</h3>
-              <select
-                aria-label="Expense category"
-                value={expForm.category}
-                onChange={(e) => setExpForm({ ...expForm, category: e.target.value })}
-                className={`w-full px-2.5 py-2 rounded-xl font-semibold ${theme.inputBg}`}
+          <DataCard
+            theme={theme}
+            title="Factory Expense Book"
+            subtitle="All daily expenses grouped in one clean searchable table."
+            search={expSearch}
+            onSearch={setExpSearch}
+            searchPlaceholder="Search category, title, date..."
+            toolbar={
+              <button
+                type="button"
+                onClick={() => setShowExpModal(true)}
+                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
+                <Plus className="w-4 h-4" /> Log Expense
+              </button>
+            }
+          >
+            <DataTable
+              theme={theme}
+              minWidth="min-w-[640px]"
+              emptyText="No expenses logged yet. Click Log Expense."
+              headers={[
+                { label: 'Date' },
+                { label: 'Category' },
+                { label: 'Particulars' },
+                { label: 'Mode' },
+                { label: 'Amount', align: 'right' },
+                { label: 'Action', align: 'right' },
+              ]}
+              rows={data.expenses
+                .filter((exp) => exp.status !== 'VOID')
+                .filter((exp) => !expSearch.trim() || [exp.category, exp.title, exp.date, exp.mode].join(' ').toLowerCase().includes(expSearch.trim().toLowerCase()))
+                .map((exp) => (
+                  <tr key={exp.id} className={theme.tableRowHover}>
+                    <td className={`px-3.5 py-2.5 whitespace-nowrap ${theme.textMuted}`}>{exp.date}</td>
+                    <td className="px-3.5 py-2.5"><StatusBadge tone="amber">{exp.category}</StatusBadge></td>
+                    <td className="px-3.5 py-2.5 font-bold">{exp.title}</td>
+                    <td className="px-3.5 py-2.5">{exp.mode}</td>
+                    <td className="px-3.5 py-2.5 text-right font-mono font-black text-rose-600 tabular-nums">{fmtINR(exp.amount)}</td>
+                    <td className="px-3.5 py-2.5 text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVoidExp(exp);
+                          setVoidReason('');
+                        }}
+                        className="px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        title="Void expense"
+                      >
+                        <Trash2 className="w-3 h-3" /> Void
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+            />
+          </DataCard>
+
+          <AppModal
+            open={showExpModal}
+            title="Log Factory Expense"
+            theme={theme}
+            maxWidth="max-w-md"
+            onClose={() => setShowExpModal(false)}
+            onSubmit={handleAddExpense}
+            footer={
+              <>
+                <button type="button" onClick={() => setShowExpModal(false)} className={`px-3 py-2 rounded-xl text-xs font-bold cursor-pointer ${theme.subtleBg}`}>Cancel</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black cursor-pointer">Save Expense</button>
+              </>
+            }
+          >
+            <Field label="Expense Category">
+              <select value={expForm.category} onChange={(e) => setExpForm({ ...expForm, category: e.target.value })} className={`w-full px-3 py-2 rounded-xl text-xs ${theme.inputBg}`}>
                 <option>Electricity / DG Diesel</option>
                 <option>Machine Maintenance</option>
                 <option>Labour Tea &amp; Welfare</option>
@@ -248,93 +309,55 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
                 <option>Freight / Transport</option>
                 <option>Office / Misc</option>
               </select>
-              <input
-                aria-label="Particulars"
-                type="text"
-                placeholder="Particulars"
-                value={expForm.title}
-                onChange={(e) => setExpForm({ ...expForm, title: e.target.value })}
-                className={`w-full px-2.5 py-2 rounded-xl ${theme.inputBg}`}
-                required
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  aria-label="Amount ₹"
-                  type="number"
-                  min="1"
-                  placeholder="Amount ₹"
-                  value={expForm.amount}
-                  onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })}
-                  className={`px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`}
-                  required
-                />
-                <select
-                  aria-label="Expense payment method"
-                  value={expForm.mode}
-                  onChange={(e) => setExpForm({ ...expForm, mode: e.target.value })}
-                  className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}
-                >
+            </Field>
+            <Field label="Particulars">
+              <input required type="text" placeholder="What was paid?" value={expForm.title} onChange={(e) => setExpForm({ ...expForm, title: e.target.value })} className={`w-full px-3 py-2 rounded-xl text-xs ${theme.inputBg}`} />
+            </Field>
+            <div className="grid grid-cols-3 gap-2">
+              <Field label="Amount ₹">
+                <input required type="number" min="1" value={expForm.amount} onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl text-xs font-mono font-bold ${theme.inputBg}`} />
+              </Field>
+              <Field label="Mode">
+                <select value={expForm.mode} onChange={(e) => setExpForm({ ...expForm, mode: e.target.value })} className={`w-full px-2.5 py-2 rounded-xl text-xs ${theme.inputBg}`}>
                   <option>Cash</option>
                   <option>UPI</option>
                   <option>Bank</option>
                 </select>
-              </div>
-              <input
-                aria-label="Date"
-                type="date"
-                value={expForm.date}
-                onChange={(e) => setExpForm({ ...expForm, date: e.target.value })}
-                className={`w-full px-2.5 py-1.5 rounded-xl ${theme.inputBg}`}
-              />
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black uppercase cursor-pointer flex items-center justify-center gap-1"
-              >
-                <Plus className="w-4 h-4" /> Record Expense
-              </button>
-            </form>
-
-            <div className={`lg:col-span-8 ${theme.cardBg} rounded-2xl overflow-hidden`}>
-              <div className="px-4 py-2.5 border-b border-stone-200/70">
-                <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Factory Expense Book</h3>
-              </div>
-              <div className={`divide-y ${theme.divideCls}`}>
-                {data.expenses
-                  .filter((exp) => exp.status !== 'VOID')
-                  .map((exp) => (
-                    <div key={exp.id} className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${theme.tableRowHover}`}>
-                      <div className="min-w-0">
-                        <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-black">{exp.category}</span>
-                        <div className={`font-bold truncate mt-0.5 ${theme.textMain}`}>{exp.title}</div>
-                        <div className={`text-[10px] ${theme.textMuted}`}>
-                          {exp.date} • {exp.mode}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
-                        <strong className="font-mono text-rose-600">{fmtINR(exp.amount)}</strong>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const reason = window.prompt('Reason to void this expense');
-                            if (reason === null) return;
-                            try {
-                              factoryStore.deleteExpense(exp.id, reason);
-                              showToast('Expense voided with a reason.');
-                            } catch (error) {
-                              showToast(error.message, true);
-                            }
-                          }}
-                          className="text-stone-400 hover:text-rose-600 cursor-pointer"
-                          title="Void expense with reason"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-              </div>
+              </Field>
+              <Field label="Date">
+                <input required type="date" value={expForm.date} onChange={(e) => setExpForm({ ...expForm, date: e.target.value })} className={`w-full px-2 py-2 rounded-xl text-xs ${theme.inputBg}`} />
+              </Field>
             </div>
-          </div>
+          </AppModal>
+
+          <AppModal
+            open={Boolean(voidExp)}
+            title="Void Expense"
+            subtitle={voidExp ? `${voidExp.title} · ${fmtINR(voidExp.amount)}` : ''}
+            theme={theme}
+            maxWidth="max-w-sm"
+            onClose={() => setVoidExp(null)}
+            onSubmit={(e) => {
+              e.preventDefault();
+              try {
+                factoryStore.deleteExpense(voidExp.id, voidReason);
+                setVoidExp(null);
+                showToast('Expense voided with a reason.');
+              } catch (err) {
+                showToast(err.message, true);
+              }
+            }}
+            footer={
+              <>
+                <button type="button" onClick={() => setVoidExp(null)} className={`px-3 py-2 rounded-xl text-xs font-bold cursor-pointer ${theme.subtleBg}`}>Cancel</button>
+                <button type="submit" className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-black cursor-pointer">Confirm Void</button>
+              </>
+            }
+          >
+            <Field label="Reason (required)">
+              <input required type="text" value={voidReason} onChange={(e) => setVoidReason(e.target.value)} className={`w-full px-3 py-2 rounded-xl text-xs ${theme.inputBg}`} />
+            </Field>
+          </AppModal>
         </div>
       )}
 
@@ -489,11 +512,24 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
         </div>
       )}
 
-      {/* TAB 3: OWNER-ONLY SETTINGS (STAFF ACCESS, THEMES, GST, BACKUPS, PREFERENCES) */}
+      {/* TAB 3: OWNER-ONLY SETTINGS (CLEAN TABBED GROUPS) */}
       {subTab === 'themes' && activeRole === 'OWNER' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          <div className="lg:col-span-5 space-y-4">
-            <div className={`${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs border-t-4 border-t-indigo-600`}>
+        <div className="space-y-4">
+          <TabBar
+            theme={theme}
+            active={settingsTab}
+            onChange={setSettingsTab}
+            accentCls="bg-slate-900 text-white shadow-sm"
+            items={[
+              { id: 'access', label: 'Staff & Access' },
+              { id: 'profile', label: 'GST & Profile' },
+              { id: 'themes', label: 'Themes' },
+              { id: 'backups', label: 'Backups & Safety' },
+            ]}
+          />
+          <div className="grid grid-cols-1 gap-4 items-start">
+          <div className={settingsTab === 'profile' ? 'hidden' : 'space-y-4'}>
+            <div className={`${settingsTab === 'access' ? '' : 'hidden'} ${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs border-t-4 border-t-indigo-600 max-w-2xl`}>
               <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Staff, Operator Access &amp; Logs</h3>
               <p className={theme.textMuted}>
                 Manage the single Operator account, reset codes, permissions, and review the full factory activity log.
@@ -523,7 +559,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
                 </span>
               </label>
             </div>
-            <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
+            <div className={`${settingsTab === 'themes' ? '' : 'hidden'} ${theme.cardBg} rounded-2xl p-4 space-y-3 max-w-2xl`}>
               <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
                 <Palette className="w-4 h-4 text-orange-500" /> Personal theme on this device
               </h3>
@@ -554,7 +590,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
               </div>
             </div>
 
-            <div className={`${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs`}>
+            <div className={`${settingsTab === 'backups' ? '' : 'hidden'} ${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs max-w-3xl`}>
               <h3 className={`text-xs font-black uppercase tracking-wider ${theme.textMain}`}>Data Backup &amp; Restore</h3>
               <div className="flex flex-wrap gap-2">
                 {activeRole === 'OWNER' && (
@@ -653,7 +689,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
             </div>
           </div>
 
-          <form onSubmit={handleSaveSettings} className={`lg:col-span-7 ${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs`}>
+          <form onSubmit={handleSaveSettings} className={`${settingsTab === 'profile' ? '' : 'hidden'} ${theme.cardBg} rounded-2xl p-4 space-y-2.5 text-xs max-w-3xl`}>
             <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
               <Settings className="w-4 h-4 text-amber-600" /> Factory Profile, Prefixes &amp; Invoice Footer
             </h3>
@@ -791,6 +827,7 @@ export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme,
               Save Settings
             </button>
           </form>
+          </div>
         </div>
       )}
     </div>

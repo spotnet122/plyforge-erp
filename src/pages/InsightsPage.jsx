@@ -20,12 +20,19 @@ export default function InsightsPage({ data, theme = {}, activeRole = 'OWNER', s
   };
 
   const [area, setArea] = useState('All');
-  const [periodMode, setPeriodMode] = useState('ALL'); // 'ALL' | 'MONTH' | 'CUSTOM'
+  const [periodMode, setPeriodMode] = useState(isOwner ? 'ALL' : 'DAILY'); // 'DAILY' | 'WEEKLY' | 'MONTH' | 'ALL' | 'CUSTOM'
   const [fromDate, setFromDate] = useState(`${currentMonthISO()}-01`);
   const [toDate, setToDate] = useState(todayISO());
 
   const activePeriod = useMemo(() => {
-    if (periodMode === 'MONTH') return { fromDate: `${currentMonthISO()}-01`, toDate: todayISO() };
+    const today = todayISO();
+    if (periodMode === 'DAILY') return { fromDate: today, toDate: today };
+    if (periodMode === 'WEEKLY') {
+      const d = new Date(`${today}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() - 6);
+      return { fromDate: d.toISOString().slice(0, 10), toDate: today };
+    }
+    if (periodMode === 'MONTH') return { fromDate: `${currentMonthISO()}-01`, toDate: today };
     if (periodMode === 'CUSTOM') return { fromDate, toDate };
     return {};
   }, [periodMode, fromDate, toDate]);
@@ -79,22 +86,30 @@ export default function InsightsPage({ data, theme = {}, activeRole = 'OWNER', s
             <BarChart3 className="w-4 h-4" />
           </span>
           <div className="min-w-0">
-            <h2 className={`text-base sm:text-lg font-black truncate ${t.textMain}`}>{isOwner ? 'Profit & Deep Analytics' : 'Production & Waste Stats'}</h2>
+            <h2 className={`text-base sm:text-lg font-black truncate ${t.textMain}`}>{isOwner ? 'Profit & Deep Analytics' : 'Daily & Weekly Work Analytics'}</h2>
             <p className={`text-[11px] truncate ${t.textMuted}`}>
               {isOwner
                 ? 'Simple view of profit, margins, customer earnings & action alerts.'
-                : 'Output, rejection, stock movement, contractor waste & alerts.'}
+                : 'Daily and 7-day output, rejection, waste, drying, and operational alerts (no profit/margin data).'}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <div className={`flex items-center gap-1 p-1 rounded-xl border border-violet-500/20 ${t.subtleBg}`}>
-            {[
-              { id: 'ALL', label: 'All Time' },
-              { id: 'MONTH', label: 'This Month' },
-              { id: 'CUSTOM', label: 'Custom Dates' },
-            ].map((p) => (
+            {(isOwner
+              ? [
+                  { id: 'DAILY', label: 'Today' },
+                  { id: 'WEEKLY', label: '7 Days' },
+                  { id: 'MONTH', label: 'This Month' },
+                  { id: 'ALL', label: 'All Time' },
+                  { id: 'CUSTOM', label: 'Custom' },
+                ]
+              : [
+                  { id: 'DAILY', label: 'Daily (Today)' },
+                  { id: 'WEEKLY', label: 'Weekly (7 Days)' },
+                ]
+            ).map((p) => (
               <button
                 key={p.id}
                 type="button"

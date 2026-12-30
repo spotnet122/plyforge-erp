@@ -1,6 +1,7 @@
 import EntryDialog from '../components/EntryDialog.jsx';
 import { payWindow, wages } from '../utils/reconciliation.js';
 import { Crew } from '../components/Operations.jsx';
+import { AppModal, DataCard, DataTable, Field, StatusBadge } from '../components/ErpUI.jsx';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Users, CheckCircle2, HandCoins, Wallet, Plus, Printer, Calendar } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
@@ -16,6 +17,7 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
 
   const [entryError, setEntryError] = useState('');
   const [showAddEmp, setShowAddEmp] = useState(false);
+  const [showAdvModal, setShowAdvModal] = useState(false);
   const [newEmp, setNewEmp] = useState({
     name: '',
     phone: '',
@@ -83,6 +85,7 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
       const emp = data.employees.find((x) => x.id === advForm.empId);
       showToast(`Recorded ${fmtINR(advForm.amount)} Kharchi Advance for ${emp?.name}`);
       setAdvForm({ ...advForm, amount: '' });
+      setShowAdvModal(false);
     } catch (err) {
       showToast(err.message, true);
     }
@@ -411,109 +414,94 @@ export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', on
 
       {/* TAB 2: KHARCHI ADVANCE */}
       {subTab === 'advance' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          <form onSubmit={handleGiveAdvance} className={`lg:col-span-4 ${theme.cardBg} rounded-2xl p-4 space-y-2.5 border-t-4 border-t-rose-500 text-xs`}>
-            <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${theme.textMain}`}>
-              <HandCoins className="w-4 h-4 text-rose-500" /> Record Kharchi Advance
-            </h3>
-            <select
-              aria-label="Worker"
-              value={advForm.empId}
-              onChange={(e) => setAdvForm({ ...advForm, empId: e.target.value })}
-              className={`w-full px-2.5 py-2 rounded-xl font-bold ${theme.inputBg}`}
-            >
-              {data.employees.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.name} (Due: {fmtINR(e.advanceBalance)})
-                </option>
-              ))}
-            </select>
-            <label>
-              Worker supplied by
-              <select
-                className={'w-full p-2 rounded-lg ' + theme.inputBg}
-                value={newEmp.sourceId || ''}
-                onChange={(e) => setNewEmp({ ...newEmp, sourceId: e.target.value, inContract: !!e.target.value })}
+        <div className="space-y-4">
+          <DataCard
+            theme={theme}
+            title="Advance (Kharchi) Ledger"
+            subtitle={`Total Pending Advances: ${fmtINR(totalPendingAdv)}`}
+            toolbar={
+              <button
+                type="button"
+                onClick={() => setShowAdvModal(true)}
+                className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
               >
-                <option value="">Company</option>
-                {data.contractors.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
+                + Give Kharchi
+              </button>
+            }
+          >
+            <DataTable
+              theme={theme}
+              minWidth="min-w-[560px]"
+              emptyText="No kharchi advances recorded yet."
+              headers={[
+                { label: 'Date' },
+                { label: 'Employee' },
+                { label: 'Mode' },
+                { label: 'Note' },
+                { label: 'Amount', align: 'right' },
+              ]}
+              rows={data.advances.map((adv) => (
+                <tr key={adv.id} className={theme.tableRowHover}>
+                  <td className={`px-3.5 py-2.5 whitespace-nowrap ${theme.textMuted}`}>{adv.date}</td>
+                  <td className="px-3.5 py-2.5 font-extrabold">{adv.empName}</td>
+                  <td className="px-3.5 py-2.5"><StatusBadge tone="sky">{adv.mode}</StatusBadge></td>
+                  <td className={`px-3.5 py-2.5 ${theme.textMuted}`}>{adv.note || '—'}</td>
+                  <td className="px-3.5 py-2.5 text-right font-mono font-black text-rose-600 tabular-nums">+{fmtINR(adv.amount)}</td>
+                </tr>
+              ))}
+            />
+          </DataCard>
+
+          <AppModal
+            open={showAdvModal}
+            title="Record Kharchi Advance"
+            theme={theme}
+            maxWidth="max-w-md"
+            onClose={() => setShowAdvModal(false)}
+            onSubmit={handleGiveAdvance}
+            footer={
+              <>
+                <button type="button" onClick={() => setShowAdvModal(false)} className={`px-3 py-2 rounded-xl text-xs font-bold cursor-pointer ${theme.subtleBg}`}>Cancel</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-black cursor-pointer">Give Kharchi</button>
+              </>
+            }
+          >
+            <Field label="Employee">
+              <select
+                required
+                value={advForm.empId}
+                onChange={(e) => setAdvForm({ ...advForm, empId: e.target.value })}
+                className={`w-full px-3 py-2 rounded-xl text-xs font-bold ${theme.inputBg}`}
+              >
+                <option value="">Select worker</option>
+                {data.employees.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name} (Due: {fmtINR(e.advanceBalance)})
                   </option>
                 ))}
               </select>
-            </label>
-            {newEmp.sourceId && (
-              <label className="block">
-                <input type="checkbox" checked={!!newEmp.inContract} onChange={(e) => setNewEmp({ ...newEmp, inContract: e.target.checked })} /> Wages included
-                in contract · block separate payroll
-              </label>
-            )}
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                aria-label="Amount ₹"
-                type="number"
-                min="1"
-                placeholder="Amount ₹"
-                value={advForm.amount}
-                onChange={(e) => setAdvForm({ ...advForm, amount: e.target.value })}
-                className={`px-2.5 py-2 rounded-xl font-mono font-bold ${theme.inputBg}`}
-                required
-              />
-              <select
-                aria-label="Advance payment method"
-                value={advForm.mode}
-                onChange={(e) => setAdvForm({ ...advForm, mode: e.target.value })}
-                className={`px-2.5 py-2 rounded-xl ${theme.inputBg}`}
-              >
-                <option>Cash</option>
-                <option>UPI</option>
-                <option>Bank</option>
-              </select>
+            </Field>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Field label="Amount ₹">
+                <input required type="number" min="1" value={advForm.amount} onChange={(e) => setAdvForm({ ...advForm, amount: e.target.value })} className={`w-full px-3 py-2 rounded-xl text-xs font-mono font-bold ${theme.inputBg}`} />
+              </Field>
+              <Field label="Mode">
+                <select value={advForm.mode} onChange={(e) => setAdvForm({ ...advForm, mode: e.target.value })} className={`w-full px-3 py-2 rounded-xl text-xs ${theme.inputBg}`}>
+                  <option>Cash</option>
+                  <option>UPI</option>
+                  <option>Bank</option>
+                </select>
+              </Field>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                aria-label="Date"
-                type="date"
-                value={advForm.date}
-                onChange={(e) => setAdvForm({ ...advForm, date: e.target.value })}
-                className={`px-2.5 py-1.5 rounded-xl ${theme.inputBg}`}
-              />
-              <input
-                aria-label="Note"
-                type="text"
-                placeholder="Note"
-                value={advForm.note}
-                onChange={(e) => setAdvForm({ ...advForm, note: e.target.value })}
-                className={`px-2.5 py-1.5 rounded-xl ${theme.inputBg}`}
-              />
+            <div className="grid grid-cols-2 gap-2.5">
+              <Field label="Date">
+                <input required type="date" value={advForm.date} onChange={(e) => setAdvForm({ ...advForm, date: e.target.value })} className={`w-full px-3 py-2 rounded-xl text-xs ${theme.inputBg}`} />
+              </Field>
+              <Field label="Note">
+                <input type="text" placeholder="Optional" value={advForm.note} onChange={(e) => setAdvForm({ ...advForm, note: e.target.value })} className={`w-full px-3 py-2 rounded-xl text-xs ${theme.inputBg}`} />
+              </Field>
             </div>
-            <button type="submit" className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black uppercase cursor-pointer">
-              Give Kharchi
-            </button>
-          </form>
-
-          <div className={`lg:col-span-8 ${theme.cardBg} rounded-2xl overflow-hidden`}>
-            <div className="px-4 py-2.5 border-b border-stone-200/70 flex justify-between items-center text-xs">
-              <h3 className={`font-black ${theme.textMain}`}>Advance Ledger</h3>
-              <span className="font-mono font-black text-rose-600">Pending: {fmtINR(totalPendingAdv)}</span>
-            </div>
-            <div className={`divide-y ${theme.divideCls}`}>
-              {data.advances.map((adv) => (
-                <div key={adv.id} className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${theme.tableRowHover}`}>
-                  <div className="min-w-0">
-                    <div className={`font-extrabold truncate ${theme.textMain}`}>{adv.empName}</div>
-                    <div className={`text-[10px] truncate ${theme.textMuted}`}>
-                      {adv.date} • {adv.mode} • {adv.note}
-                    </div>
-                  </div>
-                  <span className="font-mono font-black text-rose-600 bg-rose-100 px-2 py-0.5 rounded-lg shrink-0 whitespace-nowrap">
-                    +{fmtINR(adv.amount)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+          </AppModal>
         </div>
       )}
 

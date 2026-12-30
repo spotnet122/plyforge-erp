@@ -27,6 +27,7 @@ import PriceComparison from '../components/PriceComparison';
 import { analyzeDealerComparison } from '../utils/ceoIntelligence';
 import { whatsappLink } from '../utils/sharing';
 import { calcItemTotals, calcBillTotals, fmtINR, todayISO } from '../utils/plywoodMath';
+import { DataCard, DataTable, StatusBadge } from '../components/ErpUI.jsx';
 import { blankDocumentDraft, findInquirySku, inquiryReference } from '../utils/inquiryDraft.js';
 import { missingInvoiceIssuerFields } from '../utils/invoicePrint.js';
 
@@ -1408,75 +1409,71 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
 
       {/* TAB 4: PARTY KHATA + PASSBOOK STATEMENT */}
       {subTab === 'khata' && (
-        <div className="space-y-3">
-          <div className="flex justify-between items-center gap-2">
-            <span className={`text-xs font-bold ${theme.textSoft}`}>
-              Market Udhaar Due:{' '}
-              <strong className="text-rose-600 font-mono text-sm">{fmtINR(data.parties.reduce((a, p) => a + Number(p.balance || 0), 0))}</strong>
-            </span>
+        <DataCard
+          theme={theme}
+          title="Party Due & Khata Register"
+          subtitle={`Total Market Due: ${fmtINR(data.parties.reduce((a, p) => a + Number(p.balance || 0), 0))}`}
+          toolbar={
             <button
               type="button"
               onClick={() => setShowAddParty(true)}
-              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold flex items-center gap-1 shrink-0 cursor-pointer"
+              className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
-              <Users className="w-3.5 h-3.5" /> Add Dealer
+              <Users className="w-3.5 h-3.5" /> + Add Dealer
             </button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {data.parties.map((p) => {
+          }
+        >
+          <DataTable
+            theme={theme}
+            minWidth="min-w-[720px]"
+            emptyText="No dealers / parties added yet. Click + Add Dealer."
+            headers={[
+              { label: 'Dealer / Party' },
+              { label: 'City & Mobile' },
+              { label: 'GSTIN' },
+              { label: 'Limit', align: 'right' },
+              { label: 'Balance', align: 'right' },
+              { label: 'Status', align: 'center' },
+              { label: 'Actions', align: 'right' },
+            ]}
+            rows={data.parties.map((p) => {
               const pct = Math.min(100, Math.round((Number(p.balance || 0) / Math.max(1, Number(p.creditLimit || 1))) * 100));
               return (
-                <div
-                  key={p.id}
-                  className={`${theme.cardBg} rounded-2xl p-4 space-y-2.5 border-l-4 ${p.balance > 0 ? 'border-l-rose-500' : 'border-l-emerald-500'}`}
-                >
-                  <div className="flex justify-between items-start gap-2">
-                    <div className="min-w-0">
-                      <h4 className={`font-black text-sm truncate ${theme.textMain}`}>{p.name}</h4>
-                      <div className={`text-[11px] truncate ${theme.textMuted}`}>
-                        {p.city} • {p.phone}
-                      </div>
-                      {p.gstin && <div className="text-[10px] font-mono text-indigo-600 font-bold">GSTIN: {p.gstin}</div>}
-                    </div>
-                    <div className="text-right shrink-0">
-                      <span className={`text-[9px] font-bold uppercase block ${theme.textMuted}`}>Balance</span>
-                      <div className={`text-base font-black font-mono ${p.balance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>{fmtINR(p.balance)}</div>
-                    </div>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-stone-200 overflow-hidden">
-                    <div className={`h-full rounded-full ${pct > 85 ? 'bg-rose-500' : 'bg-amber-500'}`} style={{ width: `${pct}%` }} />
-                  </div>
-                  <div className="flex flex-wrap justify-between items-center gap-2 text-[11px]">
-                    <span className={theme.textMuted}>
-                      Limit: {fmtINR(p.creditLimit)} ({pct}%)
-                    </span>
-                    <div className="flex items-center gap-1.5">
+                <tr key={p.id} className={theme.tableRowHover}>
+                  <td className="px-3.5 py-2.5 font-black whitespace-nowrap">{p.name}</td>
+                  <td className={`px-3.5 py-2.5 text-[11px] ${theme.textSoft}`}>{[p.city, p.phone].filter(Boolean).join(' · ') || '—'}</td>
+                  <td className="px-3.5 py-2.5 font-mono text-[10px] text-indigo-700">{p.gstin || '—'}</td>
+                  <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">{fmtINR(p.creditLimit)}</td>
+                  <td className={`px-3.5 py-2.5 text-right font-mono font-black tabular-nums ${p.balance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>{fmtINR(p.balance)}</td>
+                  <td className="px-3.5 py-2.5 text-center">
+                    <StatusBadge tone={pct > 85 ? 'rose' : p.balance > 0 ? 'amber' : 'emerald'}>{p.balance > 0 ? `${pct}% used` : 'Clear'}</StatusBadge>
+                  </td>
+                  <td className="px-3.5 py-2.5 text-right whitespace-nowrap space-x-1">
+                    <button
+                      type="button"
+                      onClick={() => onPreviewPassbook(p)}
+                      className="px-2 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <BookOpen className="w-3 h-3" /> Passbook
+                    </button>
+                    {p.balance > 0 && (
                       <button
                         type="button"
-                        onClick={() => onPreviewPassbook(p)}
-                        className="px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-800 font-bold flex items-center gap-1 cursor-pointer"
+                        onClick={() => {
+                          setPayModalParty(p);
+                          setPayAmt(String(p.balance));
+                        }}
+                        className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <BookOpen className="w-3 h-3" /> Passbook
+                        <Wallet className="w-3 h-3" /> Collect
                       </button>
-                      {p.balance > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPayModalParty(p);
-                            setPayAmt(String(p.balance));
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Wallet className="w-3 h-3" /> Collect
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                    )}
+                  </td>
+                </tr>
               );
             })}
-          </div>
-        </div>
+          />
+        </DataCard>
       )}
 
       {/* Modals */}

@@ -75,7 +75,8 @@ const NAV_ITEMS = [
   { id: 'stock', label: 'Godown Stock', icon: Layers, dot: 'bg-blue-400', roles: ['OWNER', 'OPERATOR'] },
   { id: 'billing', label: 'Sales & Bills', icon: Receipt, dot: 'bg-indigo-400', roles: ['OWNER', 'OPERATOR'] },
   { id: 'accounts', label: 'Hisab & Staff', icon: Coins, dot: 'bg-rose-400', roles: ['OWNER', 'OPERATOR'] },
-  { id: 'insights', label: 'Profit & Advice', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER', 'OPERATOR'] },
+  { id: 'ops', label: 'Daily & Weekly', icon: BarChart3, dot: 'bg-cyan-400', roles: ['OPERATOR'] },
+  { id: 'insights', label: 'Profit & Advice', icon: BarChart3, dot: 'bg-violet-400', roles: ['OWNER'] },
   { id: 'settings', label: 'Settings', icon: Settings, dot: 'bg-slate-400', roles: ['OWNER'] },
 ];
 
@@ -683,28 +684,29 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                   onOpenUserAdmin={() => setShowUserAdmin(true)}
                 />
               )}
-              {activeNav === 'insights' && (
+              {activeNav === 'ops' && activeRole === 'OPERATOR' && (
+                <InsightsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
+              )}
+              {activeNav === 'insights' && activeRole === 'OWNER' && (
                 <div className="space-y-4">
-                  {activeRole === 'OWNER' && (
-                    <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-violet-950/10 border border-violet-500/20 w-fit">
-                      {[
-                        { id: 'ceo', label: 'Profit Summary & Advice' },
-                        { id: 'analytics', label: 'Deep Analytics' },
-                      ].map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => setProfitSubTab(t.id)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap cursor-pointer transition ${
-                            profitSubTab === t.id ? 'bg-violet-600 text-white shadow' : `${theme.textSoft} hover:bg-violet-500/10`
-                          }`}
-                        >
-                          {t.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {activeRole === 'OWNER' && profitSubTab === 'ceo' ? (
+                  <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-violet-950/10 border border-violet-500/20 w-fit">
+                    {[
+                      { id: 'ceo', label: 'Profit Summary & Advice' },
+                      { id: 'analytics', label: 'Deep Analytics' },
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setProfitSubTab(t.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap cursor-pointer transition ${
+                          profitSubTab === t.id ? 'bg-violet-600 text-white shadow' : `${theme.textSoft} hover:bg-violet-500/10`
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                  {profitSubTab === 'ceo' ? (
                     <div className="space-y-4">
                       <Briefing data={data} theme={theme} go={handleNavigate} />
                       <FactoryCEOPage
