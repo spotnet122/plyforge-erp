@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import FlowText from './FlowText.jsx';
 import { BookOpen, Copy, Search, CheckCircle2, AlertTriangle, ShieldAlert, ArrowRight } from 'lucide-react';
 
 const GUIDE_SECTIONS = [
@@ -66,8 +67,8 @@ const GUIDE_SECTIONS = [
     tone: 'amber',
     steps: [
       {
-        en: 'Sidebar Menu (Left / Mobile "Menu" button): Jump between Home, Purchase & Raw, Contractors, Godown Stock, Sales & Bills, Hisab & Staff, and Daily & Weekly (Operator) or Profit & Advice + Settings (Owner).',
-        hi: 'साइडबार मेनू (बाएँ तरफ / मोबाइल में Menu बटन): Home, Purchase & Raw, Contractors, Godown Stock, Sales & Bills, Hisab & Staff और Daily & Weekly (Operator) या Profit & Advice + Settings (Owner) पर सीधे जाएँ।',
+        en: 'Sidebar Menu (Left / Mobile "Menu" button): Jump between Home, Purchase & Raw, Contractors, Godown Stock, Sales & Bills, Accounts & Staff, and Daily & Weekly (Operator) or Profit & Advice + Settings (Owner).',
+        hi: 'साइडबार मेनू (बाएँ तरफ / मोबाइल में Menu बटन): Home, Purchase & Raw, Contractors, Godown Stock, Sales & Bills, Accounts & Staff और Daily & Weekly (Operator) या Profit & Advice + Settings (Owner) पर सीधे जाएँ।',
         tags: ['Home', 'Menu', 'Sidebar'],
       },
       {
@@ -282,7 +283,7 @@ const GUIDE_SECTIONS = [
   {
     id: 'accounts',
     badge: '07',
-    enTitle: 'Hisab & Staff (Expenses, Haziri, Salary & CA)',
+    enTitle: 'Accounts & Staff (Expenses, Haziri, Salary & CA)',
     hiTitle: 'हिसाब और स्टाफ़ (खर्च, हाज़िरी, सैलरी और CA)',
     enSummary: 'Left tabs: Expenses | Staff & Haziri. Right side: CA Export with Month picker.',
     hiSummary: 'बाएँ टैब: Expenses | Staff & Haziri। दाएँ तरफ: CA Export और Month चुनने का विकल्प।',
@@ -351,7 +352,7 @@ const GUIDE_SECTIONS = [
     hiSummary: 'हर दिन ये 6 छोटे काम करें ताकि स्टॉक, कैश और हिसाब हमेशा 100% सही रहें।',
     tone: 'violet',
     steps: [
-      { en: 'Morning 1 — Mark Haziri (P / Half / A) for all own factory workers in Hisab & Staff → Staff & Haziri.', hi: 'सुबह 1 — अपने सभी कर्मचारियों की हाज़िरी (P / Half / A) Staff & Haziri में लगाएँ।', tags: ['Morning'] },
+      { en: 'Morning 1 — Mark Haziri (P / Half / A) for all own factory workers in Accounts & Staff → Staff & Haziri.', hi: 'सुबह 1 — अपने सभी कर्मचारियों की हाज़िरी (P / Half / A) Staff & Haziri में लगाएँ।', tags: ['Morning'] },
       { en: 'Morning 2 — Check Godown Stock low-stock alerts & Open Purchase Orders (Purchase & Raw).', hi: 'सुबह 2 — Godown Stock में कम स्टॉक अलर्ट और Purchase & Raw में खुले PO जाँचें।', tags: ['Morning'] },
       { en: 'Daytime 1 — Receive every arriving truck against its PO (with Driver, Vehicle No, Bill No & Reject Qty).', hi: 'दिन में 1 — हर आने वाली गाड़ी का माल PO से Receive करें (ड्राइवर, गाड़ी नंबर, बिल नंबर और रिजेक्ट सहित)।', tags: ['Daytime'] },
       { en: 'Daytime 2 — Record Drying lots & Give Raw Material to contractors; raise Sales Bills & Delivery Slips immediately.', hi: 'दिन में 2 — सूखे लॉट और ठेकेदार को दिया माल लिखें; बिक्री का बिल और डिलीवरी स्लिप तुरंत बनाएँ।', tags: ['Daytime'] },
@@ -566,14 +567,14 @@ export function OperatorGuideContent({ theme = {}, showToast }) {
                     {sec.badge}
                   </span>
                   <div className="min-w-0">
-                    {lang !== 'hi' && <h3 className={`text-sm font-black leading-snug ${main}`}>{sec.enTitle}</h3>}
+                    {lang !== 'hi' && <h3 className={`text-sm font-black leading-snug ${main}`}><FlowText text={sec.enTitle} /></h3>}
                     {lang !== 'en' && (
                       <h4 className={`${lang === 'both' ? `text-xs font-extrabold ${soft}` : `text-sm font-black ${main}`} leading-snug`}>
-                        {sec.hiTitle}
+                        <FlowText text={sec.hiTitle} />
                       </h4>
                     )}
-                    {lang !== 'hi' && <p className={`text-[11px] mt-0.5 ${muted}`}>{sec.enSummary}</p>}
-                    {lang !== 'en' && <p className={`text-[11px] ${muted}`}>{sec.hiSummary}</p>}
+                    {lang !== 'hi' && <p className={`text-[11px] mt-0.5 ${muted}`}><FlowText text={sec.enSummary} /></p>}
+                    {lang !== 'en' && <p className={`text-[11px] ${muted}`}><FlowText text={sec.hiSummary} /></p>}
                   </div>
                 </div>
               </div>
@@ -585,8 +586,8 @@ export function OperatorGuideContent({ theme = {}, showToast }) {
                     {sec.tabs.map((tab) => (
                       <div key={tab.name} className={`rounded-xl p-2.5 border ${subtle} h-full`}>
                         <div className="text-[11px] font-black font-mono text-amber-700">{tab.name}</div>
-                        {lang !== 'hi' && <p className={`text-[11px] mt-0.5 ${main}`}>{tab.descEn}</p>}
-                        {lang !== 'en' && <p className={`text-[11px] mt-0.5 ${soft}`}>{tab.descHi}</p>}
+                        {lang !== 'hi' && <p className={`text-[11px] mt-0.5 ${main}`}><FlowText text={tab.descEn} /></p>}
+                        {lang !== 'en' && <p className={`text-[11px] mt-0.5 ${soft}`}><FlowText text={tab.descHi} /></p>}
                       </div>
                     ))}
                   </div>
@@ -599,8 +600,8 @@ export function OperatorGuideContent({ theme = {}, showToast }) {
                       <div className="flex items-start gap-2">
                         <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${step.req ? 'text-amber-600' : 'text-emerald-600'}`} />
                         <div className="space-y-1 min-w-0 flex-1 text-xs leading-relaxed">
-                          {lang !== 'hi' && <p className={`font-semibold ${main}`}>{step.en}</p>}
-                          {lang !== 'en' && <p className={`${lang === 'both' ? soft : `font-semibold ${main}`}`}>{step.hi}</p>}
+                          {lang !== 'hi' && <p className={`font-semibold ${main}`}><FlowText text={step.en} /></p>}
+                          {lang !== 'en' && <p className={`${lang === 'both' ? soft : `font-semibold ${main}`}`}><FlowText text={step.hi} /></p>}
                         </div>
                       </div>
                       {(step.tags?.length || step.req) && (

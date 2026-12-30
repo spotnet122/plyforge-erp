@@ -1,3 +1,4 @@
+import { useERPRoute } from './utils/erpNavigation.js';
 import { draftDescription } from './utils/recordMessages.js';
 import { todayISO } from './utils/plywoodMath.js';
 import { connect } from './services/connect.js';
@@ -350,7 +351,9 @@ export default function App() {
 }
 
 function FactoryApp({ data, authUser, onLogout, saving }) {
-  const [activeNav, setActiveNav] = useState('dashboard');
+  const activeRole = authUser?.role || 'OPERATOR';
+  const [route, navigate] = useERPRoute(activeRole);
+  const activeNav = route.page;
   const [showGuide, setShowGuide] = useState(false);
   const [newer, setNewer] = useState(false);
   useEffect(() => {
@@ -373,11 +376,11 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
     };
   }, []);
   const [showUserAdmin, setShowUserAdmin] = useState(false);
-  const [initialBillMode, setInitialBillMode] = useState('GST');
-  const [salesSubTab, setSalesSubTab] = useState('new');
-  const [accountsSubTab, setAccountsSubTab] = useState('accounts');
+  const accountsSubTab = activeNav === 'accounts' ? route.view : 'accounts';
+  const profitSubTab = activeNav === 'insights' ? route.view : 'radar';
+  const setAccountsSubTab = view => navigate({view});
+  const setProfitSubTab = view => navigate({view});
   const [caMonth, setCaMonth] = useState(() => todayISO().slice(0, 7));
-  const [profitSubTab, setProfitSubTab] = useState('radar');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const wasSaving = React.useRef(saving);
@@ -432,36 +435,37 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
   };
   const activeThemeKey = personalTheme || data.settings?.activeTheme || 'teak';
   const theme = ERP_THEMES[activeThemeKey] || ERP_THEMES.teak;
-  const activeRole = authUser?.role || data.settings?.activeRole || 'OWNER';
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(activeRole));
-
-  useEffect(() => {
-    if (!visibleNav.some((n) => n.id === activeNav)) {
-      setActiveNav(visibleNav[0]?.id || 'dashboard');
-    }
-  }, [activeRole, activeNav, visibleNav]);
 
   const handleNavigate = (navId) => {
     const mapped =
-      navId === 'dispatch' ? { nav: 'billing', sales: 'more' }
-      : navId === 'workforce' ? { nav: 'accounts', accounts: 'staff' }
-      : navId === 'ceo' ? { nav: activeRole === 'OWNER' ? 'insights' : 'dashboard', profit: 'radar' }
-      : { nav: navId };
-    if (visibleNav.some((n) => n.id === mapped.nav)) {
-      if (mapped.sales) setSalesSubTab(mapped.sales);
-      if (mapped.accounts) setAccountsSubTab(mapped.accounts);
-      if (mapped.profit) setProfitSubTab(mapped.profit);
-      setActiveNav(mapped.nav);
+      navId === 'dispatch' ? { page: 'billing', view: 'delivery' }
+      : navId === 'workforce' ? { page: 'accounts', view: 'staff' }
+      : navId === 'ceo' ? { page: activeRole === 'OWNER' ? 'insights' : 'dashboard', view: 'radar' }
+      : { page: navId };
+    if (visibleNav.some((n) => n.id === mapped.page)) {
+      navigate(mapped);
       setMobileMenuOpen(false);
     }
   };
 
   const handleStartBill = (mode) => {
-    setInitialBillMode(mode);
-    setSalesSubTab('new');
-    setActiveNav('billing');
+    navigate({ page: 'billing', view: 'new', mode });
     setMobileMenuOpen(false);
   };
+
+  useEffect(() => {
+    const closeOverlay = () => {
+      setMobileMenuOpen(false);
+      setShowUserAdmin(false);
+      setShowGuide(false);
+      setPreviewBill(null);
+      setPreviewPayslip(null);
+      setPreviewPassbookParty(null);
+    };
+    window.addEventListener('popstate', closeOverlay);
+    return () => window.removeEventListener('popstate', closeOverlay);
+  }, []);
 
   return (
     <div className={`print-shell h-dvh max-h-dvh w-full overflow-hidden flex ${theme.canvasBg} transition-colors duration-200`}>
@@ -626,16 +630,17 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                   <DashboardPage data={data} theme={theme} activeRole={activeRole} onNavigate={handleNavigate} onStartBill={handleStartBill} />
                 </div>
               )}
-              {activeNav === 'production' && <ProductionPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
-              {activeNav === 'contractor' && <ContractorPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
-              {activeNav === 'stock' && <StockPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
+              {activeNav === 'production' && <ProductionPage controlledTab={route.view} onTabChange={view => navigate({view})} data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
+              {activeNav === 'contractor' && <ContractorPage controlledTab={route.view} onTabChange={view => navigate({view})} data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
+              {activeNav === 'stock' && <StockPage controlledTab={route.view} onTabChange={view => navigate({view})} data={data} theme={theme} activeRole={activeRole} showToast={showToast} />}
               {activeNav === 'billing' && (
                 <BillingPage
                   data={data}
                   theme={theme}
                   activeRole={activeRole}
-                  initialBillType={initialBillMode}
-                  initialSubTab={salesSubTab}
+                  initialBillType={route.mode || 'GST'}
+                  initialSubTab={route.view}
+                  onNavigationChange={navigate}
                   onPreviewBill={setPreviewBill}
                   onPreviewPassbook={setPreviewPassbookParty}
                   showToast={showToast}
@@ -688,7 +693,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                     </div>
                   </div>
                   {accountsSubTab === 'staff' ? (
-                    <WorkforcePage data={data} theme={theme} activeRole={activeRole} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />
+                    <WorkforcePage controlledTab={route.detail} onTabChange={detail => navigate({detail})} data={data} theme={theme} activeRole={activeRole} onPreviewPayslip={setPreviewPayslip} showToast={showToast} />
                   ) : (
                     <>
                       {accountsSubTab === 'accounts' && <Books data={data} theme={theme} showToast={showToast} />}
@@ -709,7 +714,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                 </div>
               )}
               {activeNav === 'ops' && activeRole === 'OPERATOR' && (
-                <InsightsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
+                <InsightsPage controlledPeriod={route.period} onPeriodChange={period => navigate({period})} data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
               )}
               {activeNav === 'insights' && activeRole === 'OWNER' && (
                 <div className="space-y-4">
@@ -759,7 +764,7 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                       />
                     </div>
                   ) : (
-                    <InsightsPage data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
+                    <InsightsPage controlledPeriod={route.period} onPeriodChange={period => navigate({period})} data={data} theme={theme} activeRole={activeRole} showToast={showToast} />
                   )}
                 </div>
               )}
@@ -772,6 +777,8 @@ function FactoryApp({ data, authUser, onLogout, saving }) {
                   activeRole={activeRole}
                   showToast={showToast}
                   controlledSubTab="themes"
+                  controlledSettingsTab={route.view}
+                  onSettingsTabChange={view => navigate({view})}
                   onOpenUserAdmin={() => setShowUserAdmin(true)}
                   onLogout={onLogout}
                 />

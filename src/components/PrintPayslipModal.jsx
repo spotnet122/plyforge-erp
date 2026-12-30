@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react';
 import React from 'react';
 import { X, Printer, Wallet, Send } from 'lucide-react';
 import { fmtINR } from '../utils/plywoodMath';
@@ -101,7 +102,7 @@ export default function PrintPayslipModal({ payout, settings, employees = [], on
 
           {payout.corrections?.map((c) => (
             <div key={c.id} className="text-xs">
-              Correction on {c.recordedOn} for {c.date} · {c.before.status} ({c.before.otHours}h) → {c.after.status} ({c.after.otHours}h) · {c.reason} ·
+              Correction on {c.recordedOn} for {c.date} · {c.before.status} ({c.before.otHours}h) <ArrowRight aria-hidden="true" className="inline-block size-3 align-middle" /> {c.after.status} ({c.after.otHours}h) · {c.reason} ·
               estimated difference {fmtINR(c.estimatedDifference)} · {correctionState(c).label} · original payment unchanged
               {c.settlement && ` · Settled ${c.settlement.date} · ${c.settlement.mode || 'noncash'} · Ref ${c.settlement.reference}`}
             </div>

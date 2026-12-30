@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react';
 import { ModalTrigger } from './ErpUI.jsx';
 import React, { useMemo, useState } from 'react';
 import { Copy, MessageCircle, Settings2, TrendingUp, AlertTriangle, Users, Fuel, PackageX } from 'lucide-react';
@@ -246,7 +247,7 @@ export default function CEOIntelligencePanel({ data, theme = {}, day = todayISO(
             {mp.demandGap.weeklyCapacity ?? 'needs attendance + output'}
             {mp.demandGap.status === 'SHORT_STAFF' && (
               <span className="block font-bold mt-0.5">
-                Shortfall: {mp.demandGap.gap7d} sheets → add ~{mp.demandGap.extraWorkerDaysNeeded} worker-days / OT / contractor shift.
+                Shortfall: {mp.demandGap.gap7d} sheets <ArrowRight aria-hidden="true" className="inline-block size-3.5 align-middle" /> add ~{mp.demandGap.extraWorkerDaysNeeded} worker-days / OT / contractor shift.
               </span>
             )}
             {mp.demandGap.status === 'IDLE' && (

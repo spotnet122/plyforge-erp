@@ -1,3 +1,4 @@
+import { ArrowRight, ArrowLeftRight } from 'lucide-react';
 import { dispatchLines } from '../utils/dispatch.js';
 import { Mode } from '../components/Operations.jsx';
 import { dueFor } from '../utils/finance.js';
@@ -31,21 +32,20 @@ import { DataCard, DataTable, StatusBadge } from '../components/ErpUI.jsx';
 import { blankDocumentDraft, findInquirySku, inquiryReference } from '../utils/inquiryDraft.js';
 import { missingInvoiceIssuerFields } from '../utils/invoicePrint.js';
 
-export default function BillingPage({ data, theme, activeRole = 'OWNER', initialBillType = 'GST', initialSubTab, onPreviewBill, onPreviewPassbook, showToast, extraDeliveryContent = null }) {
+export default function BillingPage({ data, theme, activeRole = 'OWNER', initialBillType = 'GST', initialSubTab, onNavigationChange, onPreviewBill, onPreviewPassbook, showToast, extraDeliveryContent = null }) {
   const isOwner = activeRole === 'OWNER';
-  const [subTab, setSubTab] = useState(initialSubTab === 'more' ? 'delivery' : initialSubTab || 'new'); // 'new' | 'register' | 'khata' | 'delivery' | 'quotes' | 'inquiries'
-  const [billType, setBillType] = useState(initialBillType); // 'GST' | 'NON_GST' | 'QUOTE'
+  const [localSubTab, setLocalSubTab] = useState(initialSubTab === 'more' ? 'delivery' : initialSubTab || 'new');
+  const [localBillType, setLocalBillType] = useState(initialBillType);
+  const subTab = onNavigationChange ? initialSubTab || 'new' : localSubTab;
+  const billType = onNavigationChange ? initialBillType : localBillType;
+  const setSubTab = view => onNavigationChange ? onNavigationChange({view}) : setLocalSubTab(view);
+  const setBillType = mode => onNavigationChange ? onNavigationChange({mode}) : setLocalBillType(mode);
+  const openQuote = () => {
+    if (onNavigationChange) onNavigationChange({view: 'new', mode: 'QUOTE'});
+    else { setLocalBillType('QUOTE'); setLocalSubTab('new'); }
+  };
   const [registerFilter, setRegisterFilter] = useState('ALL');
   const [billSearch, setBillSearch] = useState('');
-
-  useEffect(() => {
-    setBillType(initialBillType);
-    setSubTab('new');
-  }, [initialBillType]);
-
-  useEffect(() => {
-    if (initialSubTab) setSubTab(initialSubTab === 'more' ? 'delivery' : initialSubTab);
-  }, [initialSubTab]);
 
   // Builder State
   const [date, setDate] = useState(todayISO());
@@ -124,6 +124,9 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
       '. Complete these details in Settings → GST & Profile before issuing this document. Continue saving anyway?'
     );
   };
+  useEffect(() => {
+    if (sourceInquiryId && billType !== 'QUOTE') resetDocument();
+  }, [billType, sourceInquiryId]);
   useEffect(() => setInquiryReviewed(false), [sourceInquiryId, items]);
   useEffect(() => setLineError(''), [selectedProdId, draftSheets, draftRate, draftDisc, billType, items]);
 
@@ -618,7 +621,7 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
 
             {/* 2-Row Item Adder */}
             <div className={`${theme.cardBg} rounded-2xl p-4 space-y-3`}>
-              <span className={`text-xs font-black uppercase tracking-wider block ${theme.textMain}`}>2. Add products (Auto Sheet ↔ Sq.Ft)</span>
+              <span className={`text-xs font-black uppercase tracking-wider block ${theme.textMain}`}>2. Add products (Auto Sheet <ArrowLeftRight aria-hidden="true" className="inline-block size-3 align-middle" /> Sq.Ft)</span>
               <div className="space-y-2 text-xs">
                 <div className="grid grid-cols-12 gap-2">
                   <div className="col-span-8 sm:col-span-9">
@@ -1106,8 +1109,7 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
                 onClick={() => {
                   if (!confirmFreshDraft()) return;
                   resetDocument();
-                  setBillType('QUOTE');
-                  setSubTab('new');
+                  openQuote();
                 }}
                 className="text-[11px] font-bold text-teal-600 cursor-pointer"
               >
@@ -1131,7 +1133,7 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
                       <div className="text-right font-mono">
                         <strong className={`text-sm ${theme.textMain}`}>{fmtINR(q.grandTotal)}</strong>
                         <div className={`text-[10px] font-bold ${q.status === 'CONVERTED' ? 'text-emerald-600' : 'text-teal-600'}`}>
-                          {q.status === 'CONVERTED' ? `→ ${q.convertedBillNo}` : q.status === 'ORDERED' ? `→ ${q.orderNumber}` : 'OPEN QUOTE'}
+                          {q.status === 'CONVERTED' || q.status === 'ORDERED' ? <><ArrowRight aria-hidden="true" className="inline-block size-3 align-middle" /> {q.status === 'CONVERTED' ? q.convertedBillNo : q.orderNumber}</> : 'OPEN QUOTE'}
                         </div>
                       </div>
                     </div>
@@ -1386,8 +1388,7 @@ export default function BillingPage({ data, theme, activeRole = 'OWNER', initial
                             setPartyId(party.id);
                             setSourceInquiryId(inq.id);
                             if (Number(inq.qty) > 0) setDraftSheets(String(inq.qty));
-                            setBillType('QUOTE');
-                            setSubTab('new');
+                            openQuote();
                             showToast('Loaded ' + inquiryReference(inq) + ' for ' + party.name + '. Review and save the quotation.');
                           } catch (err) {
                             showToast(err.message, true);

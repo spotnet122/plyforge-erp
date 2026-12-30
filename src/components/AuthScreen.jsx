@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, Lock, ShieldCheck, UserPlus, ArrowRight, WifiOff } from 'lucide-react';
+import { KeyRound, Lock, ShieldCheck, UserPlus, ArrowRight, ArrowLeft, WifiOff } from 'lucide-react';
 import { apiClient } from '../services/apiClient';
 
 
@@ -124,7 +124,7 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
               <p className="text-xs text-stone-500">Owner &amp; Computer Operator</p>
             </div>
           </div>
-          <a href="./" className="text-xs font-bold text-[#183f35] hover:underline">← Website</a>
+          <a href="./" className="text-xs font-bold text-[#183f35] hover:underline"><ArrowLeft aria-hidden="true" className="inline-block size-3.5 align-middle" /> Website</a>
         </div>
 
         {!apiAvailable && (
@@ -186,7 +186,7 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
                 <p className="text-stone-600">Enter your registered mobile number or email. Check your email for a code valid for 15 minutes. Operators can also ask the Owner for a code.</p>
                 <input aria-label="Mobile or Email" required className="w-full rounded-xl border border-stone-300 px-3 py-2.5" placeholder="Mobile or Email" value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })} />
                 <button disabled={busy} className="w-full rounded-xl bg-[#183f35] py-2.5 font-black text-white cursor-pointer">{busy ? 'Sending...' : 'Request Reset Code'}</button>
-                <button type="button" onClick={() => setMode('login')} className="w-full text-center font-bold text-stone-600 hover:underline cursor-pointer">← Back to Sign In</button>
+                <button type="button" onClick={() => setMode('login')} className="w-full text-center font-bold text-stone-600 hover:underline cursor-pointer"><ArrowLeft aria-hidden="true" className="inline-block size-3.5 align-middle" /> Back to Sign In</button>
               </form>
             )}
 
@@ -197,7 +197,7 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
                 <button disabled={busy} className="w-full rounded-xl bg-[#183f35] py-2.5 font-black text-white flex items-center justify-center gap-1.5 cursor-pointer">
                   <KeyRound className="size-4" /> {busy ? 'Updating...' : 'Set New Password'}
                 </button>
-                <button type="button" onClick={() => setMode('login')} className="w-full text-center font-bold text-stone-600 hover:underline cursor-pointer">← Back to Sign In</button>
+                <button type="button" onClick={() => setMode('login')} className="w-full text-center font-bold text-stone-600 hover:underline cursor-pointer"><ArrowLeft aria-hidden="true" className="inline-block size-3.5 align-middle" /> Back to Sign In</button>
               </form>
             )}
 
@@ -210,7 +210,7 @@ export default function AuthScreen({ initialized, apiAvailable, mustResetUser, o
                 <button disabled={busy} className="w-full rounded-xl bg-[#183f35] py-2.5 font-black text-white cursor-pointer">{busy ? 'Saving...' : 'Update Password & Enter'}</button>
                 {onSignOut && (
                   <button type="button" onClick={onSignOut} className="w-full text-center font-bold text-stone-600 hover:underline cursor-pointer">
-                    ← Sign out / Switch account
+                    <ArrowLeft aria-hidden="true" className="inline-block size-3.5 align-middle" /> Sign out / Switch account
                   </button>
                 )}
               </form>

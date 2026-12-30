@@ -26,11 +26,13 @@ function gstRegister(data) {
     }));
   return [...bills.map((b) => ({ ...b, subTaxable: invoiceBeforeTax(b) })), ...notes];
 }
-export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme, activeRole = 'OWNER', showToast, controlledSubTab, onSubTabChange, onOpenUserAdmin, onLogout, controlledMonth, onMonthChange }) {
+export default function AccountsPage({ chooseTheme, activeThemeKey, data, theme, activeRole = 'OWNER', showToast, controlledSubTab, onSubTabChange, onOpenUserAdmin, onLogout, controlledMonth, onMonthChange, controlledSettingsTab, onSettingsTabChange }) {
   const [internalSubTab, setInternalSubTab] = useState('accounts'); // 'accounts' | 'ca' | 'themes'
   const subTab = controlledSubTab || internalSubTab;
   const setSubTab = onSubTabChange || setInternalSubTab;
-  const [settingsTab, setSettingsTab] = useState('access'); // 'access' | 'profile' | 'themes' | 'backups'
+  const [localSettingsTab, setLocalSettingsTab] = useState('access');
+  const settingsTab = controlledSettingsTab || localSettingsTab;
+  const setSettingsTab = onSettingsTabChange || setLocalSettingsTab; // 'access' | 'profile' | 'themes' | 'backups'
   const [showExpModal, setShowExpModal] = useState(false);
   const [voidExp, setVoidExp] = useState(null);
   const [voidReason, setVoidReason] = useState('');

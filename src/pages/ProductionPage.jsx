@@ -19,14 +19,16 @@ function purchaseTotal(form, item) {
 const poTone = (status) =>
   status === 'Received' ? 'emerald' : status === 'Part received' ? 'amber' : status === 'Closed' ? 'stone' : 'sky';
 
-export default function ProductionPage({ data, theme, showToast }) {
+export default function ProductionPage({ controlledTab, onTabChange, data, theme, showToast }) {
   const t = themeOf(theme);
   const inputCls = `w-full px-3 py-2 rounded-xl text-xs ${t.inputBg}`;
   const btnPrimary = 'px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap';
   const btnTeal = 'px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap';
   const btnSubtle = `px-3 py-2 rounded-xl text-xs font-bold cursor-pointer transition whitespace-nowrap ${t.subtleBg} ${t.textSoft}`;
 
-  const [tab, setTab] = useState('po'); // 'po' | 'suppliers' | 'raw' | 'bills'
+  const [localTab, setLocalTab] = useState('po');
+  const tab = controlledTab || localTab;
+  const setTab = onTabChange || setLocalTab; // 'po' | 'suppliers' | 'raw' | 'bills'
   const [search, setSearch] = useState('');
 
   // Modal state (only one modal open at a time)

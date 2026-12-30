@@ -5,7 +5,7 @@ import { todayISO, fmtINR, round2, exportRowsToCSV } from '../utils/plywoodMath.
 import { sum, dueFor, priceJob } from '../utils/finance.js';
 import { forecast, bookRows, briefing, custody } from '../utils/control.js';
 import { ModalTrigger } from './ErpUI.jsx';
-import { Printer, Download, ArrowUpRight, CheckCircle2 } from 'lucide-react';
+import { Printer, Download, ArrowUpRight, ArrowLeft, ArrowRight, CheckCircle2 } from 'lucide-react';
 const OperatorGuideContent = React.lazy(() => import('./OperatorGuide.jsx'));
 
 function panel(t) {
@@ -89,7 +89,7 @@ export function Report({ title, company, headers, rows, summary, slip = false })
           <div className="ops-paper fixed inset-0 z-[180] overflow-auto bg-white text-slate-950 p-6 text-xs">
             <section className="max-w-4xl mx-auto space-y-4">
               <nav className="print:hidden flex gap-5">
-                <button onClick={() => setPrint(false)}>← Close</button>
+                <button onClick={() => setPrint(false)}><ArrowLeft aria-hidden="true" className="inline-block size-3.5 align-middle" /> Close</button>
                 <button className="font-bold" onClick={() => window.print()}>
                   Print / PDF
                 </button>
@@ -712,7 +712,7 @@ export function Briefing({ data, theme, go, compact = false }) {
       )}
       {remainingAlerts.length > (compact ? 2 : 6) && !more && (
         <button type="button" className="text-xs font-bold text-indigo-700 hover:underline cursor-pointer" onClick={() => (compact ? go('ceo') : set(true))}>
-          Review all {alerts.length} items →
+          Review all {alerts.length} items <ArrowRight aria-hidden="true" className="inline-block size-3.5 align-middle" />
         </button>
       )}
       {!compact && (

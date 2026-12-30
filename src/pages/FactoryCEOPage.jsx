@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { capacityPlan, dailyActual, factoryExceptions } from '../utils/factoryCEO.js';
@@ -108,7 +109,7 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
                   <td className="px-3.5 py-2 font-mono font-bold text-teal-700">{v.grnNumber} · {v.orderNumber}</td>
                   <td className="px-3.5 py-2"><strong>{v.rawName}</strong> <span className="opacity-70">({v.supplierName})</span></td>
                   <td className="px-3.5 py-2">{[v.broughtBy, v.vehicleNo].filter(Boolean).join(' · ') || '—'}</td>
-                  <td className="px-3.5 py-2 text-right font-mono">{fmtINR(v.orderedRate)} → {fmtINR(v.actualRate)}</td>
+                  <td className="px-3.5 py-2 text-right font-mono">{fmtINR(v.orderedRate)} <ArrowRight aria-hidden="true" className="inline-block size-3 align-middle" /> {fmtINR(v.actualRate)}</td>
                   <td className="px-3.5 py-2 text-right">
                     <StatusBadge tone={v.rateDiff > 0 ? 'rose' : v.pendingAfter > 0 ? 'amber' : 'emerald'}>
                       {v.rateDiff !== 0 ? `${v.rateDiff > 0 ? '+' : ''}${fmtINR(v.valueDiff)}` : ''} {v.pendingAfter > 0 ? `${v.pendingAfter} short` : ''}

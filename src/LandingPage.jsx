@@ -10,7 +10,6 @@ import {
   Flame,
   Hammer,
   Layers3,
-  Lock,
   PackageCheck,
   PhoneCall,
   Ruler,
@@ -298,12 +297,6 @@ export default function LandingPage() {
             >
               Request Quote
             </a>
-            <a
-              href="?app=1"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#183f35] bg-[#183f35] px-4 py-2 text-white shadow-xs transition hover:bg-[#0f2922]"
-            >
-              <Lock className="size-3.5" /> Staff Login
-            </a>
           </nav>
         </div>
       </header>
@@ -387,7 +380,7 @@ export default function LandingPage() {
                       <span className="inline-block rounded-full bg-emerald-400 px-2.5 py-0.5 text-[10px] font-black text-[#09211b]">IS:710 BWP</span>
                       <p className="mt-1 text-base font-black text-white">Marine Plywood</p>
                     </div>
-                    <span className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-bold text-amber-200 backdrop-blur-xs">Quote →</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-bold text-amber-200 backdrop-blur-xs">Quote <ArrowRight aria-hidden="true" className="size-3" /></span>
                   </div>
                 </button>
                 <button
@@ -976,13 +969,12 @@ export default function LandingPage() {
               <li><a href="#process" className="hover:text-white">Quality Process</a></li>
               <li><a href="#faq" className="hover:text-white">Buyer FAQ</a></li>
               <li><a href="#inquiry" className="hover:text-white">Request Quotation</a></li>
-              <li><a href="?app=1" className="font-bold text-amber-300 hover:underline">Staff Portal →</a></li>
+              <li><a href="?app=1" className="inline-flex items-center gap-1 font-bold text-amber-300 hover:underline">Staff Portal <ArrowRight aria-hidden="true" className="size-3.5" /></a></li>
             </ul>
           </div>
         </div>
         <div className="mx-auto mt-6 flex max-w-7xl flex-wrap items-center justify-between gap-2 text-[11px] text-stone-400">
           <span>© {new Date().getFullYear()} SSM Infratech. All rights reserved.</span>
-          <span>Public showcase • Factory rates &amp; private records stay secured inside the Staff Portal.</span>
         </div>
       </footer>
 
@@ -991,8 +983,8 @@ export default function LandingPage() {
         <a href="#products" className="flex-1 rounded-xl border border-[#183f35] bg-white py-2.5 text-center text-xs font-black text-[#183f35]">
           Products
         </a>
-        <a href="#inquiry" className="flex-1 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 py-2.5 text-center text-xs font-black text-[#122a23] shadow-sm">
-          Bulk Quote →
+        <a href="#inquiry" className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 py-2.5 text-center text-xs font-black text-[#122a23] shadow-sm">
+          Bulk Quote <ArrowRight aria-hidden="true" className="size-3.5" />
         </a>
       </div>
     </div>

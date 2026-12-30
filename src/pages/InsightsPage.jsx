@@ -5,7 +5,7 @@ import { analyzeFactory } from '../utils/factoryInsights';
 import { analyzeEfficiencyAndTraps } from '../utils/ceoIntelligence';
 import { currentMonthISO, exportRowsToCSV, fmtINR, todayISO } from '../utils/plywoodMath';
 
-export default function InsightsPage({ data, theme = {}, activeRole = 'OWNER', showToast }) {
+export default function InsightsPage({ data, theme = {}, activeRole = 'OWNER', showToast, controlledPeriod, onPeriodChange }) {
   const isOwner = activeRole === 'OWNER';
   const t = {
     cardBg: theme.cardBg || 'bg-white border border-stone-200 shadow-sm',
@@ -20,7 +20,9 @@ export default function InsightsPage({ data, theme = {}, activeRole = 'OWNER', s
   };
 
   const [area, setArea] = useState('All');
-  const [periodMode, setPeriodMode] = useState(isOwner ? 'ALL' : 'DAILY'); // 'DAILY' | 'WEEKLY' | 'MONTH' | 'ALL' | 'CUSTOM'
+  const [localPeriod, setLocalPeriod] = useState(isOwner ? 'ALL' : 'DAILY');
+  const periodMode = controlledPeriod || localPeriod;
+  const setPeriodMode = onPeriodChange || setLocalPeriod; // 'DAILY' | 'WEEKLY' | 'MONTH' | 'ALL' | 'CUSTOM'
   const [fromDate, setFromDate] = useState(`${currentMonthISO()}-01`);
   const [toDate, setToDate] = useState(todayISO());
 

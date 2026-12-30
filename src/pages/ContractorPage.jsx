@@ -10,14 +10,16 @@ import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
 const statusTone = (status) =>
   status === 'SETTLED' ? 'emerald' : status === 'APPROVED' ? 'indigo' : status === 'RECEIVED' ? 'amber' : 'sky';
 
-export default function ContractorPage({ data, theme, activeRole = 'OWNER', showToast }) {
+export default function ContractorPage({ controlledTab, onTabChange, data, theme, activeRole = 'OWNER', showToast }) {
   const t = themeOf(theme);
   const inputCls = `w-full px-3 py-2 rounded-xl text-xs ${t.inputBg}`;
   const btnPrimary = 'px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap';
   const btnGreen = 'px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap';
   const btnSubtle = `px-3 py-2 rounded-xl text-xs font-bold cursor-pointer transition whitespace-nowrap ${t.subtleBg} ${t.textSoft}`;
 
-  const [tab, setTab] = useState('contractors'); // 'dry' | 'contractors' | 'receive' | 'hisab' | 'rework'
+  const [localTab, setLocalTab] = useState('contractors');
+  const tab = controlledTab || localTab;
+  const setTab = onTabChange || setLocalTab; // 'dry' | 'contractors' | 'receive' | 'hisab' | 'rework'
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState(null); // 'dry' | 'addContractor' | 'issue' | 'receive' | 'adj' | 'jobDetail' | 'pay' | 'rework'
   const [modalError, setModalError] = useState('');

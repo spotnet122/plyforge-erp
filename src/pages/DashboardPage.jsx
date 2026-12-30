@@ -7,6 +7,7 @@ import {
   Users,
   AlertTriangle,
   ArrowUpRight,
+  ArrowRight,
   Wallet,
   TrendingUp,
   FilePlus2,
@@ -339,7 +340,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
           toolbar={
             showCommercial ? (
               <button type="button" onClick={() => onNavigate('billing')} className="text-[11px] font-bold text-indigo-600 cursor-pointer">
-                View All →
+                View All <ArrowRight aria-hidden="true" className="inline-block size-3.5 align-middle" />
               </button>
             ) : null
           }
@@ -377,7 +378,7 @@ export default function DashboardPage({ data, theme, activeRole = 'OWNER', onNav
           title="Recent Contractor Jobs"
           toolbar={
             <button type="button" onClick={() => onNavigate('contractor')} className="text-[11px] font-bold text-amber-600 cursor-pointer">
-              Contractors →
+              Contractors <ArrowRight aria-hidden="true" className="inline-block size-3.5 align-middle" />
             </button>
           }
         >

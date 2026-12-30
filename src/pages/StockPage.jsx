@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { Layers, Plus, Download, Minus } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
@@ -5,14 +6,16 @@ import { PLYWOOD_GRADES, GRADE_MAP, SHEET_SIZES, THICKNESS_LIST, fmtINR, exportR
 import { confirmedStockRate } from '../utils/stockRateEntry';
 import { AppModal, DataCard, DataTable, Field, KpiRow, PageHeader, StatusBadge, TabBar, themeOf } from '../components/ErpUI.jsx';
 
-export default function StockPage({ data, theme, activeRole = 'OWNER', showToast }) {
+export default function StockPage({ controlledTab, onTabChange, data, theme, activeRole = 'OWNER', showToast }) {
   const t = themeOf(theme);
   const isOwner = activeRole === 'OWNER';
   const inputCls = `w-full px-3 py-2 rounded-xl text-xs ${t.inputBg}`;
   const btnPrimary = 'px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap';
   const btnSubtle = `px-3 py-2 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap ${t.subtleBg} ${t.textSoft}`;
 
-  const [tab, setTab] = useState('stock'); // 'stock' | 'history'
+  const [localTab, setLocalTab] = useState('stock');
+  const tab = controlledTab || localTab;
+  const setTab = onTabChange || setLocalTab; // 'stock' | 'history'
   const [search, setSearch] = useState('');
   const [gradeFilter, setGradeFilter] = useState('ALL');
   const [thickFilter, setThickFilter] = useState('ALL');
@@ -310,7 +313,7 @@ export default function StockPage({ data, theme, activeRole = 'OWNER', showToast
               <tr key={item.id} className={t.tableRowHover}>
                 <td className={`px-3.5 py-2.5 whitespace-nowrap ${t.textMuted}`}>{item.date}</td>
                 <td className="px-3.5 py-2.5 font-bold">{item.productName || item.name}</td>
-                <td className="px-3.5 py-2.5 text-right font-mono">{item.beforeQty ?? '—'} → {item.afterQty ?? '—'}</td>
+                <td className="px-3.5 py-2.5 text-right font-mono">{item.beforeQty ?? '—'} <ArrowRight aria-hidden="true" className="inline-block size-3 align-middle" /> {item.afterQty ?? '—'}</td>
                 <td className="px-3.5 py-2.5 text-right">
                   <StatusBadge tone={Number(item.delta || 0) >= 0 ? 'emerald' : 'rose'}>
                     {Number(item.delta || 0) >= 0 ? '+' : ''}{item.delta}

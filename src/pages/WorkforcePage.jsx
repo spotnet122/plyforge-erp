@@ -9,8 +9,10 @@ import { currentMonthISO, fmtINR, todayISO } from '../utils/plywoodMath';
 import { analyzeManpowerAndDemand } from '../utils/ceoIntelligence';
 import { correctionState } from '../utils/workforceAudit.js';
 
-export default function WorkforcePage({ data, theme, activeRole = 'OPERATOR', onPreviewPayslip, showToast }) {
-  const [subTab, setSubTab] = useState('haziri');
+export default function WorkforcePage({ controlledTab, onTabChange, data, theme, activeRole = 'OPERATOR', onPreviewPayslip, showToast }) {
+  const [localTab, setLocalTab] = useState('haziri');
+  const subTab = controlledTab || localTab;
+  const setSubTab = onTabChange || setLocalTab;
   const [attDate, setAttDate] = useState(todayISO());
   const [payFilter, setPayFilter] = useState('ALL');
   const [payMonth, setPayMonth] = useState(currentMonthISO());

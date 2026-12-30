@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Search, X } from 'lucide-react';
+import FlowText from './FlowText.jsx';
 
 const TONE_MAP = {
   emerald: 'bg-emerald-100 text-emerald-800 border-emerald-200',
@@ -127,7 +128,7 @@ export function DataCard({ title, subtitle, search, onSearch, searchPlaceholder 
     <section className={`${t.cardBg} h-full flex flex-col rounded-2xl overflow-hidden`}>
       <div className={`px-4 py-3 border-b ${t.isDark ? 'border-amber-900/35' : 'border-stone-200/80'} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5`}>
         <div className="min-w-0">
-          <h3 className={`text-xs font-black uppercase tracking-wider truncate ${t.textMain}`}>{title}</h3>
+          <h3 className={`text-xs font-black uppercase tracking-wider truncate ${t.textMain}`}><FlowText text={title} /></h3>
           {subtitle && <p className={`text-[11px] truncate ${t.textMuted}`}>{subtitle}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -166,7 +167,7 @@ export function DataTable({ headers, rows, emptyText = 'No records found.', minW
                 key={h.label}
                 className={`px-3.5 py-2.5 text-[10px] font-black uppercase tracking-wider whitespace-nowrap ${h.align === 'right' ? 'text-right' : h.align === 'center' ? 'text-center' : 'text-left'}`}
               >
-                {h.label}
+                <FlowText text={h.label} />
               </th>
             ))}
           </tr>
