@@ -190,8 +190,8 @@ const GUIDE_SECTIONS = [
     ],
     rules: [
       {
-        en: 'No Internal Press Steps: We do NOT track contractor internal press cycles or contractor employee attendance here. Focus strictly on: Raw Issued → Ready Received + Reject + Return + Waste → Net Hisab.',
-        hi: 'आंतरिक प्रेस की झंझट नहीं: ठेकेदार अंदर कैसे प्रेस चलाता है या उसके अपने कितने मज़दूर हैं, यह यहाँ भरने की ज़रूरत नहीं है। सिर्फ़: दिया कच्चा माल → मिला तैयार/रिजेक्ट/वापसी/वेस्ट → पक्का हिसाब।',
+        en: 'Optional Press Usage: In Receive Ready, click Add Round for each completed press round; record its start and end (IST) and optionally the machine name. Leave it empty if not supplied. Hisab & Pay → Approve/View shows all recorded rounds and timings. These records never change stock, contractor charges or payment. Contractor employee attendance is not tracked here.',
+        hi: 'प्रेस उपयोग (वैकल्पिक): Receive Ready में हर पूरे प्रेस राउंड के लिए Add Round दबाएँ; शुरू और बंद होने का समय (IST) और चाहें तो मशीन का नाम दर्ज करें। ठेकेदार जानकारी न दे तो खाली छोड़ें। Hisab & Pay → Approve/View में हर राउंड और उसका समय दिखेगा। इससे स्टॉक, ठेकेदार की मजदूरी या पेमेंट नहीं बदलते। ठेकेदार के मज़दूरों की हाज़िरी यहाँ दर्ज नहीं होती।',
       },
       {
         en: 'Do NOT double-count salaries: Workers already covered under a contractor bill must NEVER be paid again in Staff & Haziri.',

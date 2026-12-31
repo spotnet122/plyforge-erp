@@ -1,3 +1,4 @@
+import { normalizePressUsage } from './pressUsage.js';
 import { calcBillTotals, calcItemTotals, round2 } from './plywoodMath.js';
 import { dueFor } from './finance.js';
 import { stockRegister } from './registers.js';
@@ -152,6 +153,15 @@ export function validateBackupIntegrity(state) {
     for (const [i,row] of rows.entries()) {
       const path = key+'.'+(row.id||i);
       numericalRecords(row,path,key,key==='creditNotes');
+      if (key === 'contractJobs' && present(row, 'pressUsageRounds')) {
+        try {
+          const normalized = normalizePressUsage(row.pressUsageRounds, row.date, row.receivedOn);
+          if (normalized.length !== row.pressUsageRounds.length || normalized.some((usage,i) => {
+            const stored = row.pressUsageRounds[i];
+            return usage.start !== stored.start || usage.end !== stored.end || usage.machine !== stored.machine || usage.durationMinutes !== stored.durationMinutes;
+          })) fail(path+'.pressUsageRounds');
+        } catch { fail(path+'.pressUsageRounds'); }
+      }
       if (['bills','quotations','salesOrders'].includes(key)) salesDocument(row,path);
       if (key === 'purchaseBills') {
         if (comparable(row,['totalAmt','paidAmt','creditAmt'])) equal(row,'totalAmt',round2(row.paidAmt+row.creditAmt),path);

@@ -75,6 +75,48 @@ async function openApp({ env }, role) {
   return {page,main,go,settled,errors,apiCalls};
 }
 
+async function testPressUsage({page,main,go,settled,role,state,waitReceipt}) {
+  // Complete a contractor job through the actual UI; press records are optional
+  // metadata, and must survive the authoritative Worker/D1 write and reload.
+  await go('Contractors');
+  await main.getByRole('button',{name:/Receive Ready/}).and(main.locator('button[aria-pressed]')).click();
+  const issued = (await state()).contractJobs.find(j=>j.id==='demo-job-issued');
+  const issuedRow = main.getByRole('row').filter({hasText:issued.number});
+  await issuedRow.getByRole('button',{name:'Receive Ready',exact:true}).click();
+  const receiptDialog = page.getByRole('dialog',{name:/Receive Ready Goods/});
+  await receiptDialog.locator('label').filter({hasText:/^Product/}).locator('select').selectOption('fp1');
+  await receiptDialog.getByLabel('Accepted',{exact:true}).fill('25');
+  await receiptDialog.getByLabel('Rejected',{exact:true}).fill('1');
+  await receiptDialog.getByRole('button',{name:'+ Add Size',exact:true}).click();
+  const usedInputs=receiptDialog.getByLabel('Used',{exact:true});
+  await usedInputs.nth(0).fill('500');
+  await usedInputs.nth(1).fill('100');
+  for (let i=1;i<=2;i++) {
+    await receiptDialog.getByRole('button',{name:'Add Round',exact:true}).click();
+    await receiptDialog.getByLabel('Press / Machine (optional) – Round '+i,{exact:true}).fill('Press 1');
+    await receiptDialog.getByLabel('Start (IST) – Round '+i,{exact:true}).fill(issued.date+(i===1?'T08:00':'T08:30'));
+    await receiptDialog.getByLabel('End (IST) – Round '+i,{exact:true}).fill(issued.date+(i===1?'T08:30':'T09:15'));
+  }
+  await receiptDialog.getByRole('button',{name:'Record Receipt',exact:true}).click();
+  const recorded = await waitReceipt(d=>d.contractJobs.find(j=>j.id===issued.id)?.status==='RECEIVED');
+  const savedJob=recorded.contractJobs.find(j=>j.id===issued.id);
+  assert.equal(savedJob.charge,875);
+  assert.deepEqual(savedJob.pressUsageRounds.map(r=>r.durationMinutes),[30,45]);
+  await receiptDialog.waitFor({state:'detached'});
+  await settled();
+  await page.reload();
+  const hisabRow=main.getByRole('row').filter({hasText:issued.number});
+  await hisabRow.getByText('Press rounds: 2',{exact:true}).waitFor();
+  await hisabRow.getByRole('button',{name:'Approve',exact:true}).click();
+  const details=page.getByRole('dialog',{name:new RegExp(issued.number)});
+  assert.match(await details.innerText(),/Round 1 · Press 1/);
+  assert.match(await details.innerText(),/Round 2 · Press 1/);
+  assert.match(await details.innerText(),/Total press time: 75 min/);
+  assert.match(await details.innerText(),/08:00.*08:30/);
+  await details.getByRole('button',{name:'Cancel',exact:true}).click();
+  console.log(role,'optional contractor press rounds persisted and visible after reload; charge unchanged');
+}
+
 try {
   for (const role of ['OWNER','OPERATOR']) {
     const ctx = await makeFixture();
@@ -90,6 +132,12 @@ try {
       throw Error('Expected isolated Worker mutation did not reach D1');
     };
     try {
+      if (process.env.PLYFORGE_PRESS_ONLY === '1') {
+        await page.setViewportSize({width:320,height:844});
+        await testPressUsage({page,main,go,settled,role,state,waitReceipt});
+        assert.deepEqual(errors,[]);
+        continue;
+      }
       const gets=(path,since=0)=>apiCalls.slice(since).filter(c=>c.path==='/api/factory/'+path&&c.method==='GET');
       const homeText=async()=>{
         await main.getByText('Recent Sales Bills',{exact:true}).waitFor();
@@ -271,13 +319,15 @@ try {
       await page.waitForFunction(key=>localStorage.getItem(key)===null,key);
       assert.equal(apiCalls.slice(beforePending).filter(c=>c.path==='/api/factory/state'&&c.method==='PUT').length,1);
       console.log(role,'pending draft bypasses bootstrap, waits for Retry, then persists exactly once');
+      await testPressUsage({page,main,go,settled,role,state,waitReceipt});
       assert.deepEqual(errors,[]);
     } finally {
       await page.close();
       ctx.env.sql.close();
     }
   }
-  console.log('Verified',results.length,'module/viewport traversals and 30 contractor tab hit tests.');
+  if (process.env.PLYFORGE_PRESS_ONLY === '1') console.log('Verified optional press usage for Owner and Operator.');
+  else console.log('Verified',results.length,'module/viewport traversals and 30 contractor tab hit tests.');
 } finally {
   await browser.close();
 }

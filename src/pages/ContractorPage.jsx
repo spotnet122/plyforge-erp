@@ -3,6 +3,7 @@ import { Hammer, Plus, Send, PackageCheck, Wallet, Eye } from 'lucide-react';
 import { factoryStore } from '../services/factoryStore';
 import { JobLedger, JobRates, JobBalance, Mode } from '../components/Operations.jsx';
 import { AppModal, DataCard, DataTable, Field, KpiRow, PageHeader, StatusBadge, TabBar, themeOf } from '../components/ErpUI.jsx';
+import { MAX_PRESS_ROUNDS } from '../utils/pressUsage.js';
 import { contractorSettlement } from '../utils/handover.js';
 import { contractorAccountSummary, undriedReceiptQty } from '../utils/workforceAudit.js';
 import { fmtINR, round2, todayISO } from '../utils/plywoodMath';
@@ -33,6 +34,7 @@ export default function ContractorPage({ controlledTab, onTabChange, data, theme
   const [activeJob, setActiveJob] = useState(null);
   const [outputDraft, setOutputDraft] = useState({ productId: '', goodQty: '', rejectedQty: '' });
   const [outputs, setOutputs] = useState([]);
+  const [pressUsageRounds, setPressUsageRounds] = useState([]);
   const [used, setUsed] = useState({});
   const [returns, setReturns] = useState({});
   const [waste, setWaste] = useState({});
@@ -90,6 +92,7 @@ export default function ContractorPage({ controlledTab, onTabChange, data, theme
     setActiveJob(job);
     setOutputDraft({ productId: '', goodQty: '', rejectedQty: '' });
     setOutputs([]);
+    setPressUsageRounds([]);
     setUsed({});
     setReturns({});
     setWaste({});
@@ -157,6 +160,7 @@ export default function ContractorPage({ controlledTab, onTabChange, data, theme
       factoryStore.receiveContractJob({
         jobId: activeJob.id,
         outputs,
+        pressUsageRounds,
         rawUsed: used,
         rateLines: lines,
         expenseIds: costs,
@@ -506,6 +510,7 @@ export default function ContractorPage({ controlledTab, onTabChange, data, theme
                     <td className="px-3.5 py-2.5 whitespace-nowrap">
                       <div className="font-mono font-black">{job.number}</div>
                       <div className={`text-[10px] ${t.textMuted}`}>{job.receivedOn || job.date}</div>
+                      {!!job.pressUsageRounds?.length && <div className={`text-[10px] ${t.textSoft}`}>Press rounds: {job.pressUsageRounds.length}</div>}
                     </td>
                     <td className="px-3.5 py-2.5 font-bold whitespace-nowrap">{job.contractorName}</td>
                     <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
@@ -891,6 +896,26 @@ export default function ContractorPage({ controlledTab, onTabChange, data, theme
               </div>
             </div>
 
+            <section className={`rounded-xl p-3 space-y-2 ${t.subtleBg}`} aria-label="Optional press usage">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <div className="text-xs font-black">Press Usage (Optional)</div>
+                  <p className={`text-[11px] ${t.textMuted}`}>Add one entry per round. Times are IST; no effect on payment or stock.</p>
+                </div>
+                <button type="button" disabled={pressUsageRounds.length >= MAX_PRESS_ROUNDS} onClick={() => setPressUsageRounds(rows => [...rows, { machine: '', start: '', end: '' }])} className={`${btnSubtle} disabled:opacity-50`}><Plus className="w-3 h-3 inline" /> Add Round</button>
+              </div>
+              {pressUsageRounds.map((round, index) => {
+                const change = (key, value) => setPressUsageRounds(rows => rows.map((row, i) => i === index ? { ...row, [key]: value } : row));
+                return <div key={index} className="rounded-lg border border-stone-400/30 p-2 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold"><span>Round {index + 1}</span><button type="button" aria-label={`Remove round ${index + 1}`} onClick={() => setPressUsageRounds(rows => rows.filter((_, i) => i !== index))} className="text-rose-600 cursor-pointer">Remove</button></div>
+                  <Field label={`Press / Machine (optional) – Round ${index + 1}`}><input type="text" maxLength={80} value={round.machine} onChange={e => change('machine', e.target.value)} className={inputCls} placeholder="e.g. Press 1" /></Field>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <Field label={`Start (IST) – Round ${index + 1}`}><input type="datetime-local" min={activeJob.date + 'T00:00'} max={todayISO() + 'T23:59'} value={round.start} onChange={e => change('start', e.target.value)} className={inputCls} /></Field>
+                    <Field label={`End (IST) – Round ${index + 1}`}><input type="datetime-local" min={activeJob.date + 'T00:00'} max={todayISO() + 'T23:59'} value={round.end} onChange={e => change('end', e.target.value)} className={inputCls} /></Field>
+                  </div>
+                </div>;
+              })}
+            </section>
             <JobRates data={data} lines={lines} setLines={setLines} costs={costs} setCosts={setCosts} field={inputCls} selectedJob={activeJob} outputs={outputs} />
           </>
         )}
@@ -961,6 +986,21 @@ export default function ContractorPage({ controlledTab, onTabChange, data, theme
                 <strong>Finished Goods:</strong> {activeJob.outputs.map((o) => `${o.name} (${o.sizeId}) OK ${o.goodQty}, Rej ${o.rejectedQty}`).join(' · ')}
               </div>
             )}
+            <section aria-label="Press usage record" className={`rounded-xl p-3 space-y-2 text-xs ${t.subtleBg}`}>
+              <div className="font-black">Press Usage — {activeJob.pressUsageRounds?.length || 0} recorded rounds (IST)</div>
+              {!!activeJob.pressUsageRounds?.length ? (
+                <div className="space-y-1">
+                  {activeJob.pressUsageRounds.map((round, index) => (
+                    <div key={index} className="rounded-lg border border-stone-400/30 p-2">
+                      <strong>Round {index + 1}{round.machine ? ` · ${round.machine}` : ''}</strong>
+                      <div className="font-mono text-[11px]">Start: {round.start.replace('T', ' ')} · End: {round.end.replace('T', ' ')}</div>
+                      <div>{round.durationMinutes} min</div>
+                    </div>
+                  ))}
+                  <div className="font-bold">Total press time: {activeJob.pressUsageRounds.reduce((sum, round) => sum + round.durationMinutes, 0)} min</div>
+                </div>
+              ) : <div className={t.textMuted}>No optional press rounds recorded.</div>}
+            </section>
             <JobBalance job={activeJob} field={inputCls} button={btnPrimary} run={(fn, msg) => { try { fn(); showToast(msg); } catch (e) { setModalError(e.message); } }} />
             {activeWarnings.length > 0 && (
               <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-amber-950">

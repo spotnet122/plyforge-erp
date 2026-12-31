@@ -38,3 +38,7 @@
 - Wait for the save confirmation before printing or closing. Retry interrupted saves on the same device and account. The server checks command IDs. If the version changed, download the drafts. Verify the file opens and includes the expected records. Clear drafts separately after verification. Reconcile against current entries before entering any missing changes.
 - Cloud restores and workspace replacements create a pre-change checkpoint. Use the latest **Before CLOUD_RESTORE** entry to undo a mistaken cloud restore. Compare totals and stock before allowing new entries. Restoration changes factory records, while user accounts and audit history stay separate.
 - The Worker reads old JSON and paged records. New writes use factory_records and checkpoint chunks. Retain a full database backup including the inquiries, records, legacy pages, backup metadata and chunk tables. Manual exports contain factory data and merged inquiries. Access accounts are outside the JSON. A full disaster recovery must use a verified database backup.
+
+## Optional contractor press usage
+
+- In Contractors → Receive Ready, Add Round records each completed press round with start/end (IST) and optional machine name; leave blank when unavailable. Hisab & Pay → Approve/View shows each round and total machine minutes. This is informational only, independent of output counts, approval, contractor charges, stock and payments. Legacy press runs are preserved separately.

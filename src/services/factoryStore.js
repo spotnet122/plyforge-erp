@@ -1,3 +1,4 @@
+import { normalizePressUsage } from '../utils/pressUsage.js';
 import { normalizeCEORuleSetting } from '../utils/ceoRules.js';
 import { returnStock, priceJob, sum, dueFor, checkNumber, returnLines, applyReceipt } from '../utils/finance.js';
 import { contractorSettlement } from '../utils/handover.js';
@@ -994,9 +995,10 @@ export class FactoryStore {
     return job;
   }
 
-  receiveContractJob({ jobId, outputs, rawReturns = [], rawWaste = [], rawUsed, rateLines = [], expenseIds = [] }) {
+  receiveContractJob({ jobId, outputs, rawReturns = [], rawWaste = [], rawUsed, rateLines = [], expenseIds = [], pressUsageRounds = [] }) {
     const job = (this.data.contractJobs || []).find((item) => item.id === jobId);
     if (!job || job.status !== 'ISSUED') throw new Error('Select an issued job.');
+    const usage = normalizePressUsage(pressUsageRounds, job.date);
     if (job.workflow === 'SAME_SITE') {
       const byProduct = new Map();
       for (const run of job.pressRuns || []) {
@@ -1071,6 +1073,7 @@ export class FactoryStore {
       expenseIds,
       overhead,
       outputs: countedOutputs,
+      ...(usage.length ? { pressUsageRounds: usage } : {}),
       rawReturns: accounting,
       charge,
       status: 'RECEIVED',
