@@ -19,8 +19,8 @@ const GUIDE_SECTIONS = [
         req: true,
       },
       {
-        en: '2. Dry / Sort (Own Factory Staff): Go to Contractors → 1. Drying / Sorting → record usable dry quantity, drying loss, and own worker hours for wet core/raw lots.',
-        hi: '2. सुखाना / छँटाई (खुद के स्टाफ़ से): Contractors → 1. Drying / Sorting में जाएँ → गीले कोर/माल की सूखी सही मात्रा, सुखाने का नुकसान और खुद के लेबर के घंटे भरें।',
+        en: '2. Dry / Sort (Own Staff — Optional): Use Contractors → 1. Drying / Sorting only when your own workers dry wet lots. If the contractor dries it themselves, skip straight to 2. Contractors → Give Raw.',
+        hi: '2. सुखाना / छँटाई (खुद का स्टाफ़ — वैकल्पिक): जब अपने मज़दूर माल सुखाएँ तभी Contractors → 1. Drying / Sorting भरें। अगर ठेकेदार खुद सुखाता है तो सीधे 2. Contractors → Give Raw पर जाएँ।',
         tags: ['Contractors', '1. Drying / Sorting', 'Record Drying'],
       },
       {
@@ -121,8 +121,8 @@ const GUIDE_SECTIONS = [
         req: true,
       },
       {
-        en: 'Option B — One-Step Direct Purchase: No PO made earlier? Click "Direct Purchase" → pick existing material/supplier OR type a brand-new Material Name + custom Unit (e.g. Kg, Sheet, Bundle, Sq.Ft) and new Supplier Name in one single popup!',
-        hi: 'तरीका B — सीधी खरीद (Direct Purchase): पहले PO नहीं बना था? "Direct Purchase" दबाएँ → पुराना माल/सप्लायर चुनें, या एक ही फॉर्म में नया माल + कस्टम यूनिट (Kg, Sheet, Bundle, Sq.Ft) और नया सप्लायर तुरंत जोड़ दें!',
+        en: 'Option B — One-Step Direct Purchase: No PO made earlier? Click "Direct Purchase" (first button) → pick existing material/supplier OR add a brand-new Material Name + custom Unit (e.g. Ltr for Resin, KG, Sq.Ft, CFT / Ghan Foot, Sheets) and new Supplier in one popup!',
+        hi: 'तरीका B — सीधी खरीद (Direct Purchase): पहले PO नहीं बना था? पहला बटन "Direct Purchase" दबाएँ → पुराना माल/सप्लायर चुनें, या एक ही फॉर्म में नया माल + कस्टम यूनिट (Ltr जैसे Resin, KG, Sq.Ft, CFT / घन फुट, Sheets) और नया सप्लायर तुरंत जोड़ दें!',
         tags: ['Direct Purchase', 'Additional Purchase Details'],
       },
       {
@@ -147,7 +147,7 @@ const GUIDE_SECTIONS = [
     hiSummary: 'खुद के स्टाफ़ से सुखाना, ठेकेदार को कच्चा माल देना, तैयार/रिजेक्ट/वेस्ट माल लेना और पक्का हिसाब।',
     tone: 'orange',
     tabs: [
-      { name: '1. Drying / Sorting', descEn: 'Own factory workers drying wet raw lots before contractor issue.', descHi: 'खुद के कर्मचारियों से गीला माल सुखाना/छाँटना।' },
+      { name: '1. Drying / Sorting', descEn: 'Optional: only when own workers dry wet lots before contractor issue.', descHi: 'वैकल्पिक: सिर्फ़ जब अपने मज़दूर गीला माल सुखाएँ।' },
       { name: '2. Contractors', descEn: 'Add contractors & click Give Raw to issue material.', descHi: 'ठेकेदार जोड़ें और Give Raw से कच्चा माल दें।' },
       { name: '3. Receive Ready', descEn: 'Receive ready sheets, rejects, unused returns & waste.', descHi: 'तैयार माल, रिजेक्ट, बचा लौटा माल और वेस्ट चढ़ाएँ।' },
       { name: '4. Hisab & Pay', descEn: 'Check material balance, Approve QC, and Pay Contractor.', descHi: 'माल का हिसाब मिलाएँ, Approve करें और भुगतान करें।' },
@@ -155,8 +155,8 @@ const GUIDE_SECTIONS = [
     ],
     steps: [
       {
-        en: 'Step 1 — Record Drying / Sorting (Own Staff): Open "1. Drying / Sorting" → click "Record Drying" on an undried GRN lot → enter Usable Dry Qty, Loss/Short Qty, Date, and Own Worker Hours. Keep own drying workers separate from contractor labour.',
-        hi: 'स्टेप 1 — सुखाना / छँटाई दर्ज करें: "1. Drying / Sorting" में बिना सूखे लॉट पर "Record Drying" दबाएँ → सूखी सही मात्रा, सुखाने का नुकसान, तारीख और अपने कर्मचारियों के घंटे भरें।',
+        en: 'Step 1 — Record Drying / Sorting (Own Staff — Optional): Open "1. Drying / Sorting" only if your own staff dried the lot (enter Usable Dry Qty & Own Worker Hours). If the contractor dries raw material themselves, skip straight to "2. Contractors → Give Raw".',
+        hi: 'स्टेप 1 — सुखाना / छँटाई (खुद का स्टाफ़ — वैकल्पिक): अपने मज़दूर माल सुखाएँ तभी "1. Drying / Sorting" भरें (सूखी मात्रा व अपने मज़दूरों के घंटे)। अगर ठेकेदार खुद सुखाता है तो इसे छोड़कर सीधे "2. Contractors → Give Raw" पर जाएँ।',
         tags: ['1. Drying / Sorting', 'Record Drying'],
       },
       {
@@ -337,8 +337,8 @@ const GUIDE_SECTIONS = [
         tags: ['Daily & Weekly', 'Daily (Today)', 'Weekly (7 Days)'],
       },
       {
-        en: 'Owner Only (Locked for Operator): "Profit & Advice" (Growth Radar, Decisions & Actions, Cash vs Margin, Capacity Planner, Deep Analytics) and "Settings" (Staff & Access, Company & GST, Themes, Backups & Restore) are strictly Owner-only.',
-        hi: 'सिर्फ़ Owner के लिए (Operator के पास लॉक): "Profit & Advice" (मुनाफ़ा, अलर्ट, कैश बनाम मार्जिन, प्लानर) और "Settings" (स्टाफ़ लॉगिन, कंपनी/GST, थीम, बैकअप/रिस्टोर) सिर्फ़ Owner खोल सकते हैं।',
+        en: 'Owner Only (Locked for Operator): "Profit & Advice" (Est. Net Operating Profit Bridge, Door vs Ply Profit Mix, Raw Material Burn & Days-Left Radar, Press Scale from Add Round, PO Diffs, Contractor Waste %, Decisions, Cash vs Margin, Capacity Planner, Deep Analytics) and "Settings" (Staff & Access, Company & GST, Themes, Backups & Restore) are strictly Owner-only.',
+        hi: 'सिर्फ़ Owner के लिए (Operator के पास लॉक): "Profit & Advice" (Net Operating Profit Bridge, Door vs Ply Profit Mix, Raw Material Burn / Days Left, Press Scale, PO फर्क, ठेकेदार वेस्ट %, अलर्ट, कैश बनाम मार्जिन, प्लानर) और "Settings" (स्टाफ़ लॉगिन, कंपनी/GST, थीम, बैकअप/रिस्टोर) सिर्फ़ Owner खोल सकते हैं।',
         tags: ['Profit & Advice', 'Settings'],
       },
     ],
