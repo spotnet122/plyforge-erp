@@ -854,6 +854,8 @@ export function formatDailyCEOBrief(data = {}, asOf = todayISO()) {
   const todayInsights = analyzeFactory(data, asOf, { fromDate: asOf, toDate: asOf });
   const playbook = buildCEOPlaybook(data, asOf);
   const mp = playbook.manpower;
+  const allInsights = analyzeFactory(data, asOf);
+  const g = allInsights.growth;
   const lines = [
     `*${factoryName} — Daily CEO Brief (${asOf})*`,
     `Gross bills (before tax): ${fmtINR(todayInsights.metrics.documentSales.grossBeforeTax)} | Credits: ${fmtINR(todayInsights.metrics.documentSales.creditsBeforeTax)} | Net: ${fmtINR(todayInsights.metrics.documentSales.netBeforeTax)}`,
@@ -862,6 +864,24 @@ export function formatDailyCEOBrief(data = {}, asOf = todayISO()) {
     `Customer dues: ${fmtINR(todayInsights.metrics.receivables)} | Pay suppliers: ${fmtINR(todayInsights.metrics.supplierDues)} | Pay contractors: ${fmtINR(todayInsights.metrics.contractorDues)} | Due back from suppliers: ${fmtINR(todayInsights.metrics.supplierRefundsDue)}`,
     `Yield: ${todayInsights.metrics.yieldPct}% | Reject: ${todayInsights.metrics.rejectionPct}%`,
   ];
+  if (g.profitBridge.estNetOperating !== null) {
+    lines.push(
+      `Operating Profit (all-time est., after exp ${fmtINR(g.profitBridge.expenses)} & wages ${fmtINR(g.profitBridge.ownWages)}): ${fmtINR(g.profitBridge.estNetOperating)}` +
+        (g.profitBridge.netMarginPct !== null ? ` (${g.profitBridge.netMarginPct}%)` : '')
+    );
+  }
+  if (g.pressScale.rounds > 0) {
+    lines.push(
+      `Press Scale: ${g.pressScale.rounds} round(s), ${g.pressScale.totalHours}h` +
+        (g.pressScale.avgSheetsPerRound !== null ? ` · ${g.pressScale.avgSheetsPerRound} sh/round` : '') +
+        (g.pressScale.avgMinutesPerRound !== null ? ` · ${g.pressScale.avgMinutesPerRound} min/round` : '') +
+        ` | Door ${g.pressScale.doorGoodQty} / Ply ${g.pressScale.plyGoodQty}`
+    );
+  }
+  const burnAlerts = g.rawBurn.filter((r) => r.daysLeft !== null && r.daysLeft <= 14);
+  if (burnAlerts.length) {
+    lines.push(`Raw Low-Runway: ${burnAlerts.map((r) => `${r.name} ~${r.daysLeft}d (${r.stockQty} ${r.unit})`).join(', ')}`);
+  }
 
   if (mp.latestDay) {
     lines.push(

@@ -291,8 +291,8 @@ export default function ContractorPage({ controlledTab, onTabChange, data, theme
         <div className="space-y-4">
           <DataCard
             theme={theme}
-            title="Raw Lots Ready for Drying / Sorting (Own Factory Staff)"
-            subtitle="Record usable dry quantity and own worker hours before giving to contractors."
+            title="Raw Lots Ready for Drying / Sorting (Own Staff — Optional)"
+            subtitle="Use only when your own workers dry raw lots. If contractor dries it themselves, skip straight to 2. Contractors → Give Raw."
             toolbar={
               <button type="button" onClick={() => openDry()} disabled={!undriedLots.length} className={`${btnPrimary} disabled:opacity-50`}>
                 <Plus className="w-3.5 h-3.5" /> Record Drying

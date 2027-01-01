@@ -5,6 +5,11 @@ import { round2, todayISO } from './plywoodMath.js';
 
 const daysSince = (date, asOf) =>
   Math.max(0, Math.floor((Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86400000));
+const addDaysISO = (date, delta) => {
+  const ms = Date.parse(`${date}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return todayISO();
+  return new Date(ms + delta * 86400000).toISOString().slice(0, 10);
+};
 
 export function analyzeFactory(data, asOf = todayISO(), period = {}) {
   const findings = [];
@@ -534,8 +539,14 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
     else if (last && daysSince(last, asOf) > 30) partySegments.inactive.push({ ...p, lastBillDate: last, idleDays: daysSince(last, asOf) });
   }
 
-  // Contractor accountability summary
+  // Contractor accountability + Press Usage scale intelligence (reads pressUsageRounds & legacy pressRuns)
   const contractorMap = new Map();
+  let totalPressRounds = 0;
+  let totalPressMinutes = 0;
+  let pressJobsGoodQty = 0;
+  let doorGoodQty = 0;
+  let plyGoodQty = 0;
+
   for (const job of (data.contractJobs || []).filter((j) => inPeriod(j.date))) {
     const rec = contractorMap.get(job.contractorId) || {
       contractorId: job.contractorId,
@@ -547,30 +558,183 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
       rejectedQty: 0,
       wasteValue: 0,
       charge: 0,
+      pressRounds: 0,
+      pressMinutes: 0,
+      pressGoodQty: 0,
     };
     rec.jobs += 1;
     if (job.status === 'ISSUED') rec.issuedJobs += 1;
     rec.issuedValue += (job.materials || []).reduce((s, m) => s + Number(m.qty || 0) * Number(m.unitCost || 0), 0);
-    rec.goodQty += (job.outputs || []).reduce((s, o) => s + Number(o.goodQty || 0), 0);
+    const jobGood = (job.outputs || []).reduce((s, o) => s + Number(o.goodQty || 0), 0);
+    rec.goodQty += jobGood;
     rec.rejectedQty += (job.outputs || []).reduce((s, o) => s + Number(o.rejectedQty || 0), 0);
+    for (const o of job.outputs || []) {
+      const p = products.get(o.productId);
+      const isDoor = /DOOR/i.test(String(p?.category || p?.grade || o.name || ''));
+      if (isDoor) doorGoodQty += Number(o.goodQty || 0);
+      else plyGoodQty += Number(o.goodQty || 0);
+    }
     rec.wasteValue += (job.rawReturns || []).reduce(
       (s, r) => s + Number(r.wasteQty || 0) * Number((job.materials || []).find((m) => m.rawId === r.rawId)?.unitCost || 0),
       0
     );
     rec.charge += Number(job.charge || 0);
+
+    const rounds = Array.isArray(job.pressUsageRounds) ? job.pressUsageRounds : [];
+    const jobRounds = rounds.length;
+    const jobMinutes = rounds.reduce((s, r) => s + Number(r.durationMinutes || 0), 0);
+    if (jobRounds > 0) {
+      rec.pressRounds += jobRounds;
+      rec.pressMinutes += jobMinutes;
+      rec.pressGoodQty += jobGood;
+      totalPressRounds += jobRounds;
+      totalPressMinutes += jobMinutes;
+      pressJobsGoodQty += jobGood;
+    }
     contractorMap.set(job.contractorId, rec);
   }
   const contractors = [...contractorMap.values()].map((c) => {
     const out = c.goodQty + c.rejectedQty;
+    const wastePct = c.issuedValue > 0 ? round2((c.wasteValue / c.issuedValue) * 100) : 0;
+    if (wastePct >= 5 && c.wasteValue >= 500) {
+      add(
+        'High',
+        'Contractor',
+        `${c.name} raw material waste is ${wastePct}%`,
+        `Waste ₹${round2(c.wasteValue)} out of ₹${round2(c.issuedValue)} issued.`,
+        'Verify raw usage and return counts on next receipt before approving.',
+        c.name
+      );
+    }
     return {
       ...c,
       issuedValue: round2(c.issuedValue),
       wasteValue: round2(c.wasteValue),
+      wastePct,
       charge: round2(c.charge),
+      pressMinutes: round2(c.pressMinutes),
       rejectPct: out > 0 ? round2((c.rejectedQty / out) * 100) : 0,
       costPerSheet: c.goodQty > 0 ? round2(c.charge / c.goodQty) : null,
+      avgSheetsPerRound: c.pressRounds > 0 ? round2(c.pressGoodQty / c.pressRounds) : null,
     };
   });
+
+  // Press scale & production speed intelligence (derived from contractor pressUsageRounds)
+  const pressScale = {
+    rounds: totalPressRounds,
+    totalMinutes: round2(totalPressMinutes),
+    totalHours: round2(totalPressMinutes / 60),
+    doorGoodQty,
+    plyGoodQty,
+    avgMinutesPerRound: totalPressRounds > 0 ? round2(totalPressMinutes / totalPressRounds) : null,
+    avgSheetsPerRound: totalPressRounds > 0 ? round2(pressJobsGoodQty / totalPressRounds) : null,
+    avgSheetsPerHour: totalPressMinutes > 0 ? round2((pressJobsGoodQty * 60) / totalPressMinutes) : null,
+  };
+
+  // Door vs Ply product mix profitability
+  const productMix = {
+    door: { label: 'Flush Doors', qty: 0, revenue: 0, estimatedCost: 0, estimatedMargin: null, marginPct: null },
+    ply: { label: 'Plywood / Board', qty: 0, revenue: 0, estimatedCost: 0, estimatedMargin: null, marginPct: null },
+  };
+  let doorCostQty = 0;
+  let plyCostQty = 0;
+  for (const p of productsRanked) {
+    const prod = products.get(p.productId);
+    const isDoor = /DOOR/i.test(String(prod?.category || prod?.grade || p.name || ''));
+    const b = isDoor ? productMix.door : productMix.ply;
+    b.qty += Number(p.qty || 0);
+    b.revenue += Number(p.revenue || 0);
+    if (p.estimatedMargin !== null) {
+      b.estimatedCost += Number(p.estimatedCost || 0);
+      if (isDoor) doorCostQty += p.qty;
+      else plyCostQty += p.qty;
+    }
+  }
+  for (const [k, b] of Object.entries(productMix)) {
+    b.revenue = round2(b.revenue);
+    b.estimatedCost = round2(b.estimatedCost);
+    const hasCost = k === 'door' ? doorCostQty > 0 : plyCostQty > 0;
+    b.estimatedMargin = hasCost ? round2(b.revenue - b.estimatedCost) : null;
+    b.marginPct = hasCost && b.revenue > 0 ? round2(((b.revenue - b.estimatedCost) / b.revenue) * 100) : null;
+  }
+
+  // Raw Material burn rate & Days-Left stock radar (tailored for <10 raw items: CFT, Ghan Foot, Sq.Ft, KG, Ltr)
+  const rawUse30 = new Map();
+  const rawIssuedAll = new Map();
+  const rawWasteAll = new Map();
+  const cutoff30 = addDaysISO(asOf || todayISO(), -30);
+  for (const job of data.contractJobs || []) {
+    const in30 = !job.date || job.date >= cutoff30;
+    for (const m of job.materials || []) {
+      rawIssuedAll.set(m.rawId, (rawIssuedAll.get(m.rawId) || 0) + Number(m.qty || 0));
+    }
+    for (const r of job.rawReturns || []) {
+      const usedVal = Number(r.usedQty || 0);
+      const wasteVal = Number(r.wasteQty || 0);
+      rawWasteAll.set(r.rawId, (rawWasteAll.get(r.rawId) || 0) + wasteVal);
+      if (in30) rawUse30.set(r.rawId, (rawUse30.get(r.rawId) || 0) + usedVal + wasteVal);
+    }
+  }
+  const rawBurn = (data.rawMaterials || []).map((rm) => {
+    const stockQty = round2(Number(rm.stockQty || 0));
+    const used30d = round2(rawUse30.get(rm.id) || 0);
+    const totalIssued = round2(rawIssuedAll.get(rm.id) || 0);
+    const totalWaste = round2(rawWasteAll.get(rm.id) || 0);
+    const avgDailyUsed = used30d > 0 ? round2(used30d / 30) : 0;
+    const daysLeft = avgDailyUsed > 0 ? Math.floor(stockQty / avgDailyUsed) : null;
+    const wastePct = totalIssued > 0 ? round2((totalWaste / totalIssued) * 100) : 0;
+    const minQty = Number(rm.minQty || 0);
+    const status =
+      stockQty <= 0 || (daysLeft !== null && daysLeft <= 7) || (minQty > 0 && stockQty <= minQty)
+        ? 'CRITICAL'
+        : daysLeft !== null && daysLeft <= 14
+          ? 'LOW'
+          : avgDailyUsed > 0
+            ? 'OK'
+            : 'NO_DATA';
+    if (daysLeft !== null && daysLeft <= 14) {
+      add(
+        daysLeft <= 7 ? 'High' : 'Medium',
+        'Raw Stock',
+        `${rm.name} will last ~${daysLeft} day${daysLeft === 1 ? '' : 's'} at current burn`,
+        `Stock ${stockQty} ${rm.unit} · avg burn ${avgDailyUsed} ${rm.unit}/day (${used30d} ${rm.unit} in 30d).`,
+        `Order ${rm.unit} before production stops.`,
+        rm.name
+      );
+    }
+    return {
+      id: rm.id,
+      name: rm.name,
+      unit: rm.unit,
+      stockQty,
+      avgCost: round2(Number(rm.avgCost || 0)),
+      used30d,
+      avgDailyUsed,
+      daysLeft,
+      totalIssued,
+      totalWaste,
+      wastePct,
+      status,
+    };
+  });
+
+  // Operating Profit Bridge (ex-tax revenue − SKU cost − factory expenses − own staff wages)
+  const contractorChargesPeriod = round2(contractors.reduce((s, c) => s + Number(c.charge || 0), 0));
+  const grossEstMargin = costCoverage > 0 ? round2(costCoverage - estimatedCost) : null;
+  const estNetOperating =
+    grossEstMargin !== null ? round2(grossEstMargin - periodExpenses - activeWages) : null;
+  const profitBridge = {
+    salesExTax: round2(salesExTax),
+    costCoverage: round2(costCoverage),
+    estimatedCost: round2(estimatedCost),
+    grossEstMargin,
+    contractorCharges: contractorChargesPeriod,
+    expenses: periodExpenses,
+    ownWages: activeWages,
+    estNetOperating,
+    netMarginPct:
+      estNetOperating !== null && costCoverage > 0 ? round2((estNetOperating / costCoverage) * 100) : null,
+  };
 
   return {
     findings,
@@ -580,6 +744,10 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
       poVariances,
       expenseSpikes,
       contractors,
+      pressScale,
+      productMix,
+      rawBurn,
+      profitBridge,
       staffing: { activeStaffCount, activeWages, dryingHours, openOrdersQty, verdict: staffingVerdict },
       partySegments,
     },

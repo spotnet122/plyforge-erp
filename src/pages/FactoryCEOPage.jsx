@@ -100,12 +100,107 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
           <KpiRow
             theme={t}
             items={[
+              {
+                label: 'Est. Net Operating Profit',
+                value: growthAll.profitBridge.estNetOperating !== null ? fmtINR(growthAll.profitBridge.estNetOperating) : '—',
+                hint: growthAll.profitBridge.netMarginPct !== null ? `${growthAll.profitBridge.netMarginPct}% net · after exp & wages` : 'Add SKU costs to compute',
+                tone: growthAll.profitBridge.estNetOperating > 0 ? 'emerald' : growthAll.profitBridge.estNetOperating < 0 ? 'rose' : 'sky',
+              },
               { label: 'PO Diff Bills', value: growthAll.poVariances.length, hint: 'Rate / qty mismatches', tone: growthAll.poVariances.length ? 'amber' : 'emerald' },
-              { label: 'Pending Contractor', value: growthAll.contractors.reduce((s, c) => s + c.issuedJobs, 0), hint: `${growthAll.contractors.length} active contractors`, tone: 'orange' },
-              { label: 'Expense Spikes', value: growthAll.expenseSpikes.length, hint: '25%+ jump vs last month', tone: growthAll.expenseSpikes.length ? 'rose' : 'emerald' },
-              { label: 'Inactive Parties', value: growthAll.partySegments.inactive.length, hint: `${growthAll.partySegments.overdue.length} overdue dues`, tone: growthAll.partySegments.overdue.length ? 'rose' : 'sky' },
+              {
+                label: 'Raw Stock Alerts',
+                value: growthAll.rawBurn.filter((r) => r.status === 'CRITICAL' || r.status === 'LOW').length,
+                hint: `${growthAll.rawBurn.length} raw items tracked`,
+                tone: growthAll.rawBurn.some((r) => r.status === 'CRITICAL') ? 'rose' : 'emerald',
+              },
+              {
+                label: 'Press Scale (Sh / Round)',
+                value: growthAll.pressScale.avgSheetsPerRound ?? '—',
+                hint: `${growthAll.pressScale.rounds} rounds · ${growthAll.pressScale.totalHours}h`,
+                tone: 'indigo',
+              },
             ]}
           />
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+            <DataCard theme={t} title="Door vs Ply Profit Mix" subtitle="Exact sales & estimated margin split between Flush Doors and Plywood.">
+              <DataTable
+                theme={t}
+                minWidth="min-w-[360px]"
+                emptyText="Record Door or Ply sales to compare margins."
+                headers={[{ label: 'Line' }, { label: 'Sheets', align: 'right' }, { label: 'Sales', align: 'right' }, { label: 'Est. Profit / %', align: 'right' }]}
+                rows={[growthAll.productMix.door, growthAll.productMix.ply].map((m) => (
+                  <tr key={m.label}>
+                    <td className="px-3.5 py-2 font-bold">{m.label}</td>
+                    <td className="px-3.5 py-2 text-right font-mono">{m.qty}</td>
+                    <td className="px-3.5 py-2 text-right font-mono">{fmtINR(m.revenue)}</td>
+                    <td className="px-3.5 py-2 text-right font-mono font-bold">
+                      {m.estimatedMargin === null ? <StatusBadge tone="amber">Cost missing</StatusBadge> : `${fmtINR(m.estimatedMargin)} (${m.marginPct}%)`}
+                    </td>
+                  </tr>
+                ))}
+              />
+            </DataCard>
+
+            <DataCard theme={t} title="Profit Bridge & Press Speed" subtitle="Where your money goes from ex-tax sales to net operating profit.">
+              <div className="p-4 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs h-full">
+                <div className={`rounded-xl p-2.5 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}>
+                  <div className="text-[10px] font-bold uppercase opacity-70">Sales (Ex-Tax)</div>
+                  <div className="text-sm font-black font-mono mt-0.5">{fmtINR(growthAll.profitBridge.salesExTax)}</div>
+                </div>
+                <div className={`rounded-xl p-2.5 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}>
+                  <div className="text-[10px] font-bold uppercase opacity-70">Factory Expenses</div>
+                  <div className="text-sm font-black font-mono text-rose-700 mt-0.5">{fmtINR(growthAll.profitBridge.expenses)}</div>
+                </div>
+                <div className={`rounded-xl p-2.5 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}>
+                  <div className="text-[10px] font-bold uppercase opacity-70">Own Staff Wages</div>
+                  <div className="text-sm font-black font-mono text-amber-700 mt-0.5">{fmtINR(growthAll.profitBridge.ownWages)}</div>
+                </div>
+                <div className={`rounded-xl p-2.5 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}>
+                  <div className="text-[10px] font-bold uppercase opacity-70">Contractor Bills</div>
+                  <div className="text-sm font-black font-mono mt-0.5">{fmtINR(growthAll.profitBridge.contractorCharges)}</div>
+                </div>
+                <div className={`rounded-xl p-2.5 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}>
+                  <div className="text-[10px] font-bold uppercase opacity-70">Avg Sh / Hour</div>
+                  <div className="text-sm font-black font-mono text-indigo-700 mt-0.5">{growthAll.pressScale.avgSheetsPerHour ?? '—'}</div>
+                </div>
+                <div className={`rounded-xl p-2.5 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}>
+                  <div className="text-[10px] font-bold uppercase opacity-70">Avg Min / Round</div>
+                  <div className="text-sm font-black font-mono text-cyan-700 mt-0.5">{growthAll.pressScale.avgMinutesPerRound ?? '—'}</div>
+                </div>
+              </div>
+            </DataCard>
+          </div>
+
+          <DataCard theme={t} title="Raw Material Burn & Days-Left Radar" subtitle="Predicts when Resin (Ltr), Core/Face (Sq.Ft / CFT), or Glue (KG) will run out and flags high waste.">
+            <DataTable
+              theme={t}
+              minWidth="min-w-[680px]"
+              emptyText="Add raw materials in Purchase & Raw to track live burn & days left."
+              headers={[
+                { label: 'Raw Material' },
+                { label: 'Stock Qty', align: 'right' },
+                { label: 'Avg Rate', align: 'right' },
+                { label: '30d Burn / Day', align: 'right' },
+                { label: 'Waste %', align: 'right' },
+                { label: 'Days Left', align: 'center' },
+              ]}
+              rows={growthAll.rawBurn.map((r) => (
+                <tr key={r.id}>
+                  <td className="px-3.5 py-2 font-bold">{r.name}</td>
+                  <td className="px-3.5 py-2 text-right font-mono">{r.stockQty} <span className="opacity-70">{r.unit}</span></td>
+                  <td className="px-3.5 py-2 text-right font-mono">{fmtINR(r.avgCost)}/{r.unit}</td>
+                  <td className="px-3.5 py-2 text-right font-mono">{r.used30d > 0 ? `${r.avgDailyUsed} ${r.unit}/d` : '—'}</td>
+                  <td className="px-3.5 py-2 text-right"><StatusBadge tone={r.wastePct >= 5 ? 'rose' : 'emerald'}>{r.wastePct}%</StatusBadge></td>
+                  <td className="px-3.5 py-2 text-center">
+                    <StatusBadge tone={r.status === 'CRITICAL' ? 'rose' : r.status === 'LOW' ? 'amber' : r.status === 'OK' ? 'emerald' : 'stone'}>
+                      {r.daysLeft !== null ? `${r.daysLeft}d` : r.status === 'CRITICAL' ? 'Low' : 'No burn'}
+                    </StatusBadge>
+                  </td>
+                </tr>
+              ))}
+            />
+          </DataCard>
 
           <DataCard theme={t} title="PO vs Bill Differences" subtitle="Every mismatch between ordered PO and received bill.">
             <DataTable
@@ -135,18 +230,19 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
             />
           </DataCard>
 
-          <DataCard theme={t} title="Contractor Supply vs Output" subtitle="Catch contractors holding extra material or generating high rejects.">
+          <DataCard theme={t} title="Contractor Supply vs Output" subtitle="Catch contractors holding extra material, high waste/rejects, or slow press output.">
             <DataTable
               theme={t}
-              minWidth="min-w-[640px]"
+              minWidth="min-w-[740px]"
               emptyText="No contractor jobs recorded yet."
               headers={[
                 { label: 'Contractor' },
                 { label: 'Issued Value', align: 'right' },
                 { label: 'OK / Rejected', align: 'right' },
                 { label: 'Reject %', align: 'right' },
-                { label: 'Waste Value', align: 'right' },
-                { label: 'Pending Jobs', align: 'center' },
+                { label: 'Waste (₹ / %)', align: 'right' },
+                { label: 'Press Rounds / Time', align: 'right' },
+                { label: 'Pending', align: 'center' },
               ]}
               rows={growthAll.contractors.map((c) => (
                 <tr key={c.contractorId}>
@@ -154,7 +250,10 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
                   <td className="px-3.5 py-2 text-right font-mono">{fmtINR(c.issuedValue)}</td>
                   <td className="px-3.5 py-2 text-right font-mono">{c.goodQty} / {c.rejectedQty}</td>
                   <td className="px-3.5 py-2 text-right"><StatusBadge tone={c.rejectPct > 3 ? 'rose' : 'emerald'}>{c.rejectPct}%</StatusBadge></td>
-                  <td className="px-3.5 py-2 text-right font-mono">{fmtINR(c.wasteValue)}</td>
+                  <td className="px-3.5 py-2 text-right font-mono">{fmtINR(c.wasteValue)} <span className="opacity-70">({c.wastePct}%)</span></td>
+                  <td className="px-3.5 py-2 text-right font-mono">
+                    {c.pressRounds > 0 ? `${c.pressRounds}r · ${c.pressMinutes}m${c.avgSheetsPerRound ? ` (${c.avgSheetsPerRound}/r)` : ''}` : '—'}
+                  </td>
                   <td className="px-3.5 py-2 text-center"><StatusBadge tone={c.issuedJobs > 0 ? 'amber' : 'emerald'}>{c.issuedJobs}</StatusBadge></td>
                 </tr>
               ))}

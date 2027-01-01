@@ -445,11 +445,11 @@ export default function ProductionPage({ controlledTab, onTabChange, data, theme
         theme={theme}
         actions={
           <>
-            <button type="button" onClick={openCreatePo} className={btnTeal}>
-              <Plus className="w-4 h-4" /> Create PO
-            </button>
             <button type="button" onClick={openQuickBuy} className={btnPrimary}>
               <PackagePlus className="w-4 h-4" /> Direct Purchase
+            </button>
+            <button type="button" onClick={openCreatePo} className={btnTeal}>
+              <Plus className="w-4 h-4" /> Create PO
             </button>
           </>
         }
@@ -1163,7 +1163,7 @@ export default function ProductionPage({ controlledTab, onTabChange, data, theme
                 {['Fanthi', 'Core Veneer', 'Face Veneer', 'Timber', 'Glue / Chemical', 'Fuel', 'Packaging', 'Other'].map((x) => <option key={x} value={x} />)}
               </datalist>
               <datalist id="erp-raw-units">
-                {['CFT', 'Sheets', 'PCS', 'KG', 'Bundle', 'Litre', 'Ton', 'Sq.Ft', 'Bag', 'Drum'].map((x) => <option key={x} value={x} />)}
+                {['CFT', 'Ghan Foot', 'Sq.Ft', 'KG', 'Ltr', 'Litre', 'Sheets', 'PCS', 'Bundle', 'Ton', 'Bag', 'Drum'].map((x) => <option key={x} value={x} />)}
               </datalist>
             </div>
           )}
