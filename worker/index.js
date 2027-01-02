@@ -254,8 +254,12 @@ export default {
         const redirectRes = new Response(null, { status: 302, headers: { Location: `/ssmerp${qs ? `?${qs}` : ''}` } });
         return withSecurityHeaders(redirectRes, 'no-store', isHttps);
       }
+      if (url.pathname === '/ssmerp/') {
+        const cleanUrl = new URL(`/ssmerp${url.search}`, url.origin);
+        return withSecurityHeaders(new Response(null, { status: 301, headers: { Location: cleanUrl.toString() } }), 'no-store', isHttps);
+      }
       if (!env.ASSETS) return withSecurityHeaders(new Response('Not found', { status: 404 }), null, isHttps);
-      const isErpPath = url.pathname === '/ssmerp' || url.pathname === '/ssmerp/';
+      const isErpPath = url.pathname === '/ssmerp';
       const assetReq = isErpPath ? new Request(new URL('/index.html', url.origin), { method: request.method, headers: request.headers }) : request;
       const assetRes = await env.ASSETS.fetch(assetReq);
       const isImmutableAsset = url.pathname.startsWith('/assets/');
