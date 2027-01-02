@@ -242,6 +242,11 @@ export default {
     const isHttps = url.protocol === 'https:';
 
     if (!url.pathname.startsWith('/api/')) {
+      if (url.hostname === 'www.ssminfratech.in' && (request.method === 'GET' || request.method === 'HEAD')) {
+        const apexUrl = new URL(request.url);
+        apexUrl.hostname = 'ssminfratech.in';
+        return withSecurityHeaders(new Response(null, { status: 301, headers: { Location: apexUrl.toString() } }), 'public, max-age=86400', isHttps);
+      }
       if ((url.pathname === '/' || url.pathname === '/index.html') && url.searchParams.has('app')) {
         const nextParams = new URLSearchParams(url.search);
         nextParams.delete('app');
@@ -257,12 +262,25 @@ export default {
       if (isImmutableAsset && (assetRes.headers.get('Content-Type') || '').includes('text/html')) {
         return withSecurityHeaders(new Response('Asset not found', { status: 404 }), 'no-store', isHttps);
       }
+      const isSeoFile = url.pathname === '/sitemap.xml' || url.pathname === '/robots.txt' || url.pathname === '/site.webmanifest';
       const isPublicLanding = (url.pathname === '/' || url.pathname === '/index.html') && !url.searchParams.has('app');
       const cc = isImmutableAsset
         ? 'public, max-age=31536000, immutable'
-        : isPublicLanding
-          ? 'public, max-age=60, stale-while-revalidate=300'
-          : 'private, no-cache, must-revalidate';
+        : isSeoFile
+          ? 'public, max-age=3600'
+          : isPublicLanding
+            ? 'public, max-age=60, stale-while-revalidate=300'
+            : 'private, no-cache, must-revalidate';
+      if (isErpPath && (assetRes.headers.get('Content-Type') || '').includes('text/html')) {
+        const html = (await assetRes.text()).replace(
+          /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+          '<meta name="robots" content="noindex, nofollow" />'
+        );
+        const erpRes = new Response(html, { status: assetRes.status, headers: assetRes.headers });
+        const secured = withSecurityHeaders(erpRes, cc, isHttps);
+        secured.headers.set('X-Robots-Tag', 'noindex, nofollow');
+        return secured;
+      }
       const secured = withSecurityHeaders(assetRes, cc, isHttps);
       if (isErpPath) secured.headers.set('X-Robots-Tag', 'noindex, nofollow');
       return secured;

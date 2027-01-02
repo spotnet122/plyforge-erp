@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://ssminfratech.in/</loc>
+    <lastmod>2027-01-02</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <image:image>
+      <image:loc>https://ssminfratech.in/factory-hero.webp</image:loc>
+      <image:title>SSM Infratech Plywood &amp; Flush Door Manufacturing</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://ssminfratech.in/prod-marine.jpg</image:loc>
+      <image:title>Marine Plywood BWP IS:710 Grade</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://ssminfratech.in/prod-commercial.jpg</image:loc>
+      <image:title>Commercial Plywood MR IS:303 Grade</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://ssminfratech.in/prod-blockboard.jpg</image:loc>
+      <image:title>Blockboard IS:1659 and Shuttering Ply IS:4990</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://ssminfratech.in/prod-doors.jpg</image:loc>
+      <image:title>Flush Doors IS:2202 Grade</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://ssminfratech.in/ssm-logo.png</image:loc>
+      <image:title>SSM Infratech Logo</image:title>
+    </image:image>
+  </url>
+</urlset>

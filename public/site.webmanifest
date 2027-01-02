@@ -1,0 +1,14 @@
+{
+  "name": "SSM Infratech — Plywood, Blockboard & Flush Doors",
+  "short_name": "SSM Infratech",
+  "description": "IS-grade Marine Plywood (IS:710), Commercial Plywood (IS:303), Blockboard & Shuttering Ply, and Flush Doors (IS:2202) for dealers, builders, and furniture OEMs.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f3f0e9",
+  "theme_color": "#183f35",
+  "icons": [
+    { "src": "/favicon-192x192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/ssm-logo.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
