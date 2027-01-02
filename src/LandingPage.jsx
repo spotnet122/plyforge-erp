@@ -969,7 +969,6 @@ export default function LandingPage() {
               <li><a href="#process" className="hover:text-white">Quality Process</a></li>
               <li><a href="#faq" className="hover:text-white">Buyer FAQ</a></li>
               <li><a href="#inquiry" className="hover:text-white">Request Quotation</a></li>
-              <li><a href="?app=1" className="inline-flex items-center gap-1 font-bold text-amber-300 hover:underline">Staff Portal <ArrowRight aria-hidden="true" className="size-3.5" /></a></li>
             </ul>
           </div>
         </div>

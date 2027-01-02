@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readERPRoute,routeSearch,nextERPRoute} from '../src/utils/erpNavigation.js';
+import {ERP_PATH,isERPPath,readERPRoute,routeSearch,nextERPRoute} from '../src/utils/erpNavigation.js';
 test('ERP location defaults to dashboard and never enters the landing page during navigation',()=>{
  assert.deepEqual(readERPRoute('?app=1','OWNER'),{page:'dashboard',view:''});
  assert.equal(routeSearch('?app=1',{page:'production',view:'raw'},'OWNER'),'?app=1&page=production&view=raw');
  assert.equal(routeSearch('',{page:'stock',view:'history'},'OPERATOR'),'?app=1&page=stock&view=history');
+ assert.equal(ERP_PATH,'/ssmerp');
+ assert.equal(isERPPath('/ssmerp',''),true);
+ assert.equal(isERPPath('/ssmerp/',''),true);
+ assert.equal(isERPPath('/','?app=1'),true);
+ assert.equal(isERPPath('/',''),false);
+ assert.equal(routeSearch('?app=1',{page:'billing',view:'new'},'OWNER','/ssmerp'),'?page=billing&view=new&mode=GST');
 });
 test('tab, document mode, staff detail, analytics period round-trip through URL',()=>{
  const cases=[

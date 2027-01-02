@@ -242,8 +242,17 @@ export default {
     const isHttps = url.protocol === 'https:';
 
     if (!url.pathname.startsWith('/api/')) {
+      if ((url.pathname === '/' || url.pathname === '/index.html') && url.searchParams.has('app')) {
+        const nextParams = new URLSearchParams(url.search);
+        nextParams.delete('app');
+        const qs = nextParams.toString();
+        const redirectRes = new Response(null, { status: 302, headers: { Location: `/ssmerp${qs ? `?${qs}` : ''}` } });
+        return withSecurityHeaders(redirectRes, 'no-store', isHttps);
+      }
       if (!env.ASSETS) return withSecurityHeaders(new Response('Not found', { status: 404 }), null, isHttps);
-      const assetRes = await env.ASSETS.fetch(request);
+      const isErpPath = url.pathname === '/ssmerp' || url.pathname === '/ssmerp/';
+      const assetReq = isErpPath ? new Request(new URL('/index.html', url.origin), { method: request.method, headers: request.headers }) : request;
+      const assetRes = await env.ASSETS.fetch(assetReq);
       const isImmutableAsset = url.pathname.startsWith('/assets/');
       if (isImmutableAsset && (assetRes.headers.get('Content-Type') || '').includes('text/html')) {
         return withSecurityHeaders(new Response('Asset not found', { status: 404 }), 'no-store', isHttps);
@@ -254,7 +263,9 @@ export default {
         : isPublicLanding
           ? 'public, max-age=60, stale-while-revalidate=300'
           : 'private, no-cache, must-revalidate';
-      return withSecurityHeaders(assetRes, cc, isHttps);
+      const secured = withSecurityHeaders(assetRes, cc, isHttps);
+      if (isErpPath) secured.headers.set('X-Robots-Tag', 'noindex, nofollow');
+      return secured;
     }
 
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
