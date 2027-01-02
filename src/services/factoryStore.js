@@ -1571,8 +1571,8 @@ export class FactoryStore {
     const freeGoodsReason = String(input.freeGoodsReason || '').trim();
     if (items.some((line) => line.taxable === 0) && !freeGoodsReason)
       throw Error('Enter the reason for any free or fully discounted product.');
-    const loadingCharges = Number(input.loadingCharges || 0);
-    const freightCharges = Number(input.freightCharges || 0);
+    const loadingCharges = round2(Number(input.loadingCharges || 0));
+    const freightCharges = round2(Number(input.freightCharges || 0));
     const gstRate = type === 'NON_GST' ? 0 : Number(input.gstRate ?? this.data.settings.defaultGstRate);
     if (![loadingCharges, freightCharges, gstRate].every((n) => Number.isFinite(n) && n >= 0) || gstRate > 100) {
       throw new Error('Enter valid freight, loading and GST rate.');
@@ -1978,7 +1978,7 @@ export class FactoryStore {
     }
 
     const returnItems = valuedReturnLines(this.data, returnLines(bill, this.data.creditNotes, returnQtyByProduct));
-    const priorNotes = this.data.creditNotes.filter((n) => n.origBillNumber === bill.billNumber);
+    const priorNotes = (this.data.creditNotes || []).filter((n) => n.status !== 'VOID' && n.origBillNumber === bill.billNumber);
     const addCharges = includeCharges ? round2(Number(bill.freightCharges || 0) + Number(bill.loadingCharges || 0)) : 0;
     if (includeCharges && (priorNotes.some((n) => n.returnedCharges > 0) || !addCharges))
       throw Error('No uncredited charges remain.');
@@ -1987,7 +1987,7 @@ export class FactoryStore {
     if (returnItems.length === 0) throw Error('Select at least one returnable piece.');
 
     const isGst = bill.billType === 'GST';
-    const oldNotes = this.data.creditNotes.filter((n) => n.origBillNumber === bill.billNumber);
+    const oldNotes = priorNotes;
     const totalBase = round2(sum(oldNotes, (n) => n.subTaxable) + subTaxable);
     // Round each component cumulatively using the original invoice's split, so five part returns
     // settle exactly the original CGST, SGST and IGST rather than rounding each half again.
@@ -2015,9 +2015,7 @@ export class FactoryStore {
       restoreFinishedValue(fp, returnItems.filter((line) => line.productId === fp.id))
     );
 
-    const priorCredit = (this.data.creditNotes || [])
-      .filter((note) => note.origBillNumber === bill.billNumber)
-      .reduce((sum, note) => sum + Number(note.grandTotal || 0), 0);
+    const priorCredit = priorNotes.reduce((sum, note) => sum + Number(note.grandTotal || 0), 0);
     const billDue = Math.max(0, round2(Number(bill.grandTotal || 0) - Number(bill.paidAmount || 0) - priorCredit));
     const partyBalance = this.data.parties.find((p) => p.id === bill.partyId)?.balance || 0;
     if (billDue > round2(partyBalance)) throw Error('Reconcile earlier unallocated receipts before returning goods.');
@@ -2115,7 +2113,7 @@ export class FactoryStore {
       restoreByProd[it.productId] = (restoreByProd[it.productId] || 0) + Number(it.qty || 0);
     });
     for (const note of this.data.creditNotes || []) {
-      if (note.origBillNumber !== target.billNumber) continue;
+      if (note.status === 'VOID' || note.origBillNumber !== target.billNumber) continue;
       for (const item of note.items || []) {
         restoreByProd[item.productId] -= Number(item.qty || 0);
       }
@@ -2127,7 +2125,7 @@ export class FactoryStore {
     );
 
     const credited = (this.data.creditNotes || [])
-      .filter((note) => note.origBillNumber === target.billNumber)
+      .filter((note) => note.status !== 'VOID' && note.origBillNumber === target.billNumber)
       .reduce((total, note) => total + Number(note.grandTotal || 0), 0);
     const unpaid = round2(Math.max(0, Number(target.grandTotal || 0) - Number(target.paidAmount || 0) - credited));
     const parties = this.data.parties.map((p) =>

@@ -65,8 +65,8 @@ export function invoiceDescription(items = []) {
 // separately. Old notes without split metadata are deliberately not inferred.
 export function invoiceCreditSummary(bill, notes = []) {
   const related = bill?.billType === 'CREDIT_NOTE'
-    ? [notes.find((note) => note.id === bill.id) || bill]
-    : notes.filter((note) => bill && note.origBillNumber === bill.billNumber);
+    ? (bill.status === 'VOID' ? [] : [notes.find((note) => note.id === bill.id) || bill]).filter((n) => n.status !== 'VOID')
+    : notes.filter((note) => bill && note.status !== 'VOID' && note.origBillNumber === bill.billNumber);
   const entries = related.map((note) => {
     const value = round2(Number(note.grandTotal || 0));
     const hasSplit = note.appliedToBalance != null && note.refundDue != null;

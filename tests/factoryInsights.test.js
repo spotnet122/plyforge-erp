@@ -104,3 +104,83 @@ test('pressUsageRounds feed press scale, raw burn days-left, Door vs Ply mix and
   assert.ok(brief.includes('Press Scale: 2 round(s), 1.5h'));
   assert.ok(brief.includes('Raw Low-Runway: Resin Liquid ~10d'));
 });
+
+test('profitBridge excludes job-linked overhead and uses gross wages; productMix ignores uncosted revenue; rawBurn bounds asOf and avoids early rounding', async () => {
+  const { FactoryStore } = await import('../src/services/factoryStore.js');
+  const { createEmptyFactoryData } = await import('../src/data/emptyFactoryData.js');
+  const { todayISO } = await import('../src/utils/plywoodMath.js');
+  const today = todayISO();
+  const futureDate = new Date(Date.parse(`${today}T00:00:00Z`) + 10 * 86400000).toISOString().slice(0, 10);
+  const weekStart = new Date(Date.parse(`${today}T00:00:00Z`) - 6 * 86400000).toISOString().slice(0, 10);
+  const store = new FactoryStore(null);
+  store.importBackupJSON(JSON.stringify(createEmptyFactoryData()));
+
+  // Raw material with small decimal burn (0.4 Ltr in 30d -> unrounded 0.01333/day) + future job ignored
+  store.addRawMaterial({ name: 'Hardener', category: 'Glue / Chemical', unit: 'Ltr', stockQty: 1, minQty: 0, avgCost: 200 });
+  const raw = store.getState().rawMaterials[0];
+  store.addFinishedProduct({ name: 'Flush Door Costed', category: 'Flush Door', grade: 'DOOR', doorType: 'Flush', thickness: '32mm', sizeId: '7x3', sqftPerSheet: 21, sheetStock: 10, minStock: 0, ratePerSqFt: 100, prodCostPerSqFt: 60 });
+  store.addFinishedProduct({ name: 'Flush Door Uncosted', category: 'Flush Door', grade: 'DOOR', doorType: 'Flush', thickness: '32mm', sizeId: '7x3', sqftPerSheet: 21, sheetStock: 10, minStock: 0, ratePerSqFt: 100, prodCostPerSqFt: 0 });
+  const [doorCosted, doorUncosted] = store.getState().finishedProducts;
+  store.addParty({ name: 'Alpha Dealers', phone: '9876540001', city: 'Lucknow', creditLimit: 500000 });
+  const party = store.getState().parties[0];
+
+  // Sell 1 sheet of costed (21 sqft * 100 = 2100 rev, cost 1260, margin 840 = 40%) + 1 sheet of uncosted (2100 rev)
+  store.createBill({
+    partyId: party.id,
+    date: today,
+    billType: 'NON_GST',
+    paymentMode: 'Credit',
+    paidAmount: 0,
+    items: [
+      { productId: doorCosted.id, qty: 1, ratePerSqFt: 100, gstPct: 0 },
+      { productId: doorUncosted.id, qty: 1, ratePerSqFt: 100, gstPct: 0 },
+    ],
+  });
+
+  // One expense linked to a contractor job (must NOT be double-subtracted) + one unlinked expense
+  store.addExpense({ title: 'Press Freight', category: 'Freight', amount: 300, mode: 'Cash', date: today });
+  const linkedExp = store.getState().expenses[0];
+  store.addExpense({ title: 'Office Chai', category: 'Misc', amount: 100, mode: 'Cash', date: today });
+  store.addContractor({ name: 'C1', phone: '9876540002', ratePerSheet: 100 });
+  const ctr = store.getState().contractors[0];
+  const jPast = store.issueContractJob({ contractorId: ctr.id, date: today, process: 'DIRECT', materials: [{ rawId: raw.id, qty: 0.4 }] });
+  store.receiveContractJob({
+    jobId: jPast.id,
+    outputs: [{ productId: doorCosted.id, goodQty: 1, rejectedQty: 0 }],
+    rawUsed: { [raw.id]: 0.4 },
+    expenseIds: [linkedExp.id],
+  });
+  const jFuture = store.issueContractJob({ contractorId: ctr.id, date: today, process: 'DIRECT', materials: [{ rawId: raw.id, qty: 0.5 }] });
+  store.receiveContractJob({
+    jobId: jFuture.id,
+    outputs: [{ productId: doorCosted.id, goodQty: 1, rejectedQty: 0 }],
+    rawUsed: { [raw.id]: 0.5 },
+  });
+
+  // Employee with gross 550 and advance 200 -> netPaid 350; profitBridge must deduct gross 550
+  store.addEmployee({ name: 'Helper', phone: '9876540003', role: 'Drying', payType: 'DAILY', basePay: 550, otRatePerHr: 0 });
+  const emp = store.getState().employees[0];
+  store.setAttendance({ empId: emp.id, date: today, status: 'P', otHours: 0 });
+  store.recordAdvance({ empId: emp.id, amount: 200, mode: 'Cash', date: today });
+  store.settlePayroll({ empId: emp.id, periodLabel: `${weekStart} – ${today}`, from: weekStart, to: today, daysWorked: 1, otHours: 0, grossEarned: 550, advanceDeducted: 200, mode: 'Cash' });
+
+  const snapshot = structuredClone(store.getState());
+  snapshot.contractJobs.find((j) => j.id === jFuture.id).date = futureDate;
+  const report = analyzeFactory(snapshot, today);
+  assert.equal(report.growth.productMix.door.revenue, 4200);
+  assert.equal(report.growth.productMix.door.costCoveredRevenue, 2100);
+  assert.equal(report.growth.productMix.door.estimatedMargin, 840);
+  assert.equal(report.growth.productMix.door.marginPct, 40);
+  assert.equal(report.growth.productMix.door.hasUncostedSkus, true);
+
+  assert.equal(report.growth.profitBridge.expenses, 400);
+  assert.equal(report.growth.profitBridge.unlinkedExpenses, 100);
+  assert.equal(report.growth.profitBridge.linkedOverheadExcluded, 300);
+  assert.equal(report.growth.profitBridge.ownWages, 550);
+  assert.equal(report.growth.profitBridge.estNetOperating, 190); // 840 - 100 - 550
+
+  const burn = report.growth.rawBurn.find((r) => r.id === raw.id);
+  assert.equal(burn.used30d, 0.4); // excludes future-dated job
+  assert.equal(burn.avgDailyUsed, 0.013);
+  assert.equal(burn.daysLeft, 7); // floor(0.1 / (0.4/30)) = 7, NOT floor(0.1 / 0.01) = 10
+});

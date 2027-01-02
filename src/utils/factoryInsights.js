@@ -631,10 +631,10 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
     avgSheetsPerHour: totalPressMinutes > 0 ? round2((pressJobsGoodQty * 60) / totalPressMinutes) : null,
   };
 
-  // Door vs Ply product mix profitability
+  // Door vs Ply product mix profitability (costCoveredRevenue prevents uncosted SKUs from inflating margin %)
   const productMix = {
-    door: { label: 'Flush Doors', qty: 0, revenue: 0, estimatedCost: 0, estimatedMargin: null, marginPct: null },
-    ply: { label: 'Plywood / Board', qty: 0, revenue: 0, estimatedCost: 0, estimatedMargin: null, marginPct: null },
+    door: { label: 'Flush Doors', qty: 0, revenue: 0, costCoveredRevenue: 0, estimatedCost: 0, hasUncostedSkus: false, estimatedMargin: null, marginPct: null },
+    ply: { label: 'Plywood / Board', qty: 0, revenue: 0, costCoveredRevenue: 0, estimatedCost: 0, hasUncostedSkus: false, estimatedMargin: null, marginPct: null },
   };
   let doorCostQty = 0;
   let plyCostQty = 0;
@@ -645,26 +645,31 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
     b.qty += Number(p.qty || 0);
     b.revenue += Number(p.revenue || 0);
     if (p.estimatedMargin !== null) {
+      b.costCoveredRevenue += Number(p.revenue || 0);
       b.estimatedCost += Number(p.estimatedCost || 0);
       if (isDoor) doorCostQty += p.qty;
       else plyCostQty += p.qty;
+    } else if (Number(p.qty || 0) > 0) {
+      b.hasUncostedSkus = true;
     }
   }
   for (const [k, b] of Object.entries(productMix)) {
     b.revenue = round2(b.revenue);
+    b.costCoveredRevenue = round2(b.costCoveredRevenue);
     b.estimatedCost = round2(b.estimatedCost);
     const hasCost = k === 'door' ? doorCostQty > 0 : plyCostQty > 0;
-    b.estimatedMargin = hasCost ? round2(b.revenue - b.estimatedCost) : null;
-    b.marginPct = hasCost && b.revenue > 0 ? round2(((b.revenue - b.estimatedCost) / b.revenue) * 100) : null;
+    b.estimatedMargin = hasCost ? round2(b.costCoveredRevenue - b.estimatedCost) : null;
+    b.marginPct = hasCost && b.costCoveredRevenue > 0 ? round2(((b.costCoveredRevenue - b.estimatedCost) / b.costCoveredRevenue) * 100) : null;
   }
 
   // Raw Material burn rate & Days-Left stock radar (tailored for <10 raw items: CFT, Ghan Foot, Sq.Ft, KG, Ltr)
   const rawUse30 = new Map();
   const rawIssuedAll = new Map();
   const rawWasteAll = new Map();
-  const cutoff30 = addDaysISO(asOf || todayISO(), -30);
+  const effectiveAsOf = asOf || todayISO();
+  const cutoff30 = addDaysISO(effectiveAsOf, -30);
   for (const job of data.contractJobs || []) {
-    const in30 = !job.date || job.date >= cutoff30;
+    const in30 = !job.date || (job.date >= cutoff30 && job.date <= effectiveAsOf);
     for (const m of job.materials || []) {
       rawIssuedAll.set(m.rawId, (rawIssuedAll.get(m.rawId) || 0) + Number(m.qty || 0));
     }
@@ -680,8 +685,9 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
     const used30d = round2(rawUse30.get(rm.id) || 0);
     const totalIssued = round2(rawIssuedAll.get(rm.id) || 0);
     const totalWaste = round2(rawWasteAll.get(rm.id) || 0);
-    const avgDailyUsed = used30d > 0 ? round2(used30d / 30) : 0;
-    const daysLeft = avgDailyUsed > 0 ? Math.floor(stockQty / avgDailyUsed) : null;
+    const rawDailyUsed = used30d > 0 ? used30d / 30 : 0;
+    const avgDailyUsed = rawDailyUsed > 0 ? (rawDailyUsed < 1 ? Math.round(rawDailyUsed * 1000) / 1000 : round2(rawDailyUsed)) : 0;
+    const daysLeft = rawDailyUsed > 0 ? Math.floor(stockQty / rawDailyUsed) : null;
     const wastePct = totalIssued > 0 ? round2((totalWaste / totalIssued) * 100) : 0;
     const minQty = Number(rm.minQty || 0);
     const status =
@@ -718,11 +724,25 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
     };
   });
 
-  // Operating Profit Bridge (ex-tax revenue − SKU cost − factory expenses − own staff wages)
+  // Operating Profit Bridge: exclude job-linked overhead (already inside prodCostPerSqFt) and use gross wages
+  const linkedExpenseIds = new Set();
+  for (const job of data.contractJobs || []) {
+    for (const id of job.expenseIds || []) linkedExpenseIds.add(id);
+  }
+  const activeExpRows = (data.expenses || []).filter((e) => e.status !== 'VOID' && inPeriod(e.date));
+  const unlinkedExpenses = round2(
+    activeExpRows.filter((e) => !linkedExpenseIds.has(e.id)).reduce((s, e) => s + Number(e.amount || 0), 0)
+  );
+  const linkedOverheadExcluded = round2(periodExpenses - unlinkedExpenses);
+  const grossOwnWages = round2(
+    (data.salaryPayouts || [])
+      .filter((p) => inPeriod(p.date))
+      .reduce((s, p) => s + Number(p.grossEarned != null ? p.grossEarned : p.netPaid || 0), 0)
+  );
   const contractorChargesPeriod = round2(contractors.reduce((s, c) => s + Number(c.charge || 0), 0));
   const grossEstMargin = costCoverage > 0 ? round2(costCoverage - estimatedCost) : null;
   const estNetOperating =
-    grossEstMargin !== null ? round2(grossEstMargin - periodExpenses - activeWages) : null;
+    grossEstMargin !== null ? round2(grossEstMargin - unlinkedExpenses - grossOwnWages) : null;
   const profitBridge = {
     salesExTax: round2(salesExTax),
     costCoverage: round2(costCoverage),
@@ -730,7 +750,9 @@ export function analyzeFactory(data, asOf = todayISO(), period = {}) {
     grossEstMargin,
     contractorCharges: contractorChargesPeriod,
     expenses: periodExpenses,
-    ownWages: activeWages,
+    unlinkedExpenses,
+    linkedOverheadExcluded,
+    ownWages: grossOwnWages,
     estNetOperating,
     netMarginPct:
       estNetOperating !== null && costCoverage > 0 ? round2((estNetOperating / costCoverage) * 100) : null,

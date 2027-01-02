@@ -866,7 +866,7 @@ export function formatDailyCEOBrief(data = {}, asOf = todayISO()) {
   ];
   if (g.profitBridge.estNetOperating !== null) {
     lines.push(
-      `Operating Profit (all-time est., after exp ${fmtINR(g.profitBridge.expenses)} & wages ${fmtINR(g.profitBridge.ownWages)}): ${fmtINR(g.profitBridge.estNetOperating)}` +
+      `Operating Profit (all-time est., after unlinked exp ${fmtINR(g.profitBridge.unlinkedExpenses)} & gross wages ${fmtINR(g.profitBridge.ownWages)}): ${fmtINR(g.profitBridge.estNetOperating)}` +
         (g.profitBridge.netMarginPct !== null ? ` (${g.profitBridge.netMarginPct}%)` : '')
     );
   }

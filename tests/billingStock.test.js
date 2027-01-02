@@ -110,3 +110,27 @@ test('customer and invoice payments cannot silently exceed dues', () => {
   const bill = store.createBill(invoice);
   assert.throws(() => store.collectBillDue({ billId: bill.id, amount: 999 }), /exceeds/);
 });
+
+test('voided credit notes are ignored in returns, voidBill, invoiceCreditSummary, and extra charges round cleanly', async () => {
+  const { invoiceCreditSummary } = await import('../src/utils/invoicePrint.js');
+  const productId = invoice.items[0].productId;
+  const bill = store.createBill({
+    ...invoice,
+    loadingCharges: 100.555,
+    freightCharges: 49.444,
+    items: [{ ...invoice.items[0], qty: 2, sqftPerSheet: 32, ratePerSqFt: 1 }],
+  });
+  assert.equal(bill.loadingCharges, 100.56);
+  assert.equal(bill.freightCharges, 49.44);
+  const cn = store.createCreditNoteReturn({ origBillId: bill.id, returnQtyByProduct: { [productId]: 1 } });
+  // Mark credit note as VOID (e.g. legacy/audited voided CN) and verify it is ignored everywhere
+  const raw = JSON.parse(store.exportBackupJSON());
+  raw.creditNotes = raw.creditNotes.map((n) => (n.id === cn.id ? { ...n, status: 'VOID' } : n));
+  store.importBackupJSON(JSON.stringify(raw));
+  const summary = invoiceCreditSummary(bill, store.getState().creditNotes);
+  assert.equal(summary.creditTotal, 0);
+  assert.equal(summary.entries.length, 0);
+  const stockBeforeVoid = store.getState().finishedProducts[0].sheetStock;
+  store.voidBill(bill.id, 'Cancel after voided CN');
+  assert.equal(store.getState().finishedProducts[0].sheetStock, stockBeforeVoid + 2);
+});

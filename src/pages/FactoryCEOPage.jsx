@@ -135,7 +135,14 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
                     <td className="px-3.5 py-2 text-right font-mono">{m.qty}</td>
                     <td className="px-3.5 py-2 text-right font-mono">{fmtINR(m.revenue)}</td>
                     <td className="px-3.5 py-2 text-right font-mono font-bold">
-                      {m.estimatedMargin === null ? <StatusBadge tone="amber">Cost missing</StatusBadge> : `${fmtINR(m.estimatedMargin)} (${m.marginPct}%)`}
+                      {m.estimatedMargin === null ? (
+                        <StatusBadge tone="amber">Cost missing</StatusBadge>
+                      ) : (
+                        <>
+                          {fmtINR(m.estimatedMargin)} ({m.marginPct}%)
+                          {m.hasUncostedSkus && <span className="ml-1 text-[10px] font-normal text-amber-700" title="Computed only on SKUs with recorded cost">*</span>}
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -149,11 +156,14 @@ export default function FactoryCEOPage({ data, theme: t, showToast, onNavigate, 
                   <div className="text-sm font-black font-mono mt-0.5">{fmtINR(growthAll.profitBridge.salesExTax)}</div>
                 </div>
                 <div className={`rounded-xl p-2.5 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}>
-                  <div className="text-[10px] font-bold uppercase opacity-70">Factory Expenses</div>
-                  <div className="text-sm font-black font-mono text-rose-700 mt-0.5">{fmtINR(growthAll.profitBridge.expenses)}</div>
+                  <div className="text-[10px] font-bold uppercase opacity-70">Unlinked Expenses</div>
+                  <div className="text-sm font-black font-mono text-rose-700 mt-0.5">{fmtINR(growthAll.profitBridge.unlinkedExpenses)}</div>
+                  {growthAll.profitBridge.linkedOverheadExcluded > 0 && (
+                    <div className="text-[10px] opacity-65">{fmtINR(growthAll.profitBridge.linkedOverheadExcluded)} in job cost</div>
+                  )}
                 </div>
                 <div className={`rounded-xl p-2.5 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}>
-                  <div className="text-[10px] font-bold uppercase opacity-70">Own Staff Wages</div>
+                  <div className="text-[10px] font-bold uppercase opacity-70">Gross Staff Wages</div>
                   <div className="text-sm font-black font-mono text-amber-700 mt-0.5">{fmtINR(growthAll.profitBridge.ownWages)}</div>
                 </div>
                 <div className={`rounded-xl p-2.5 border ${t?.subtleBg || 'bg-stone-50 border-stone-200'}`}>
